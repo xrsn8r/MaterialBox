@@ -15,13 +15,24 @@ import app.materialbox.data.stremio.StremioStream
 /** Pure conversions between Stremio data and the app model. No Android or network here. */
 object ContentMapping {
 
+    /**
+     * IDs from anime databases. Each of these entries is a single season, unlike TVDB/IMDb/TMDB
+     * IDs (preferred for anime: one show with all its seasons), which only identify anime via type or genre.
+     */
     fun isAnimeId(id: String): Boolean =
         id.startsWith("kitsu:") || id.startsWith("anilist:") || id.startsWith("mal:") || id.startsWith("anidb:")
 
-    fun toMediaItem(preview: StremioMetaPreview, kind: MediaKind): MediaItem = MediaItem(
+    /** Anime when the addon says so (type "anime") or the ID comes from an anime database. */
+    fun kindOf(type: String, id: String): MediaKind = when {
+        type == "anime" || isAnimeId(id) -> MediaKind.ANIME
+        type == "movie" -> MediaKind.MOVIE
+        else -> MediaKind.SERIES
+    }
+
+    fun toMediaItem(preview: StremioMetaPreview): MediaItem = MediaItem(
         id = preview.id,
-        type = if (kind == MediaKind.ANIME) "anime" else preview.type,
-        kind = kind,
+        type = preview.type,
+        kind = kindOf(preview.type, preview.id),
         title = preview.name ?: preview.id,
         poster = preview.poster,
         background = preview.background,
@@ -52,8 +63,8 @@ object ContentMapping {
                         v.id.startsWith("tt") -> v.id
                         else -> null
                     }
-                    // Kitsu entries are already one season each; their "season" mirrors IMDb's and would split them.
-                    val season = if (item.kind == MediaKind.ANIME) 1 else (v.season ?: 1)
+                    // Kitsu-style entries are already one season each; their "season" mirrors IMDb's and would split them.
+                    val season = if (isAnimeId(item.id)) 1 else (v.season ?: 1)
                     EpisodeItem(
                         videoId = v.id,
                         season = season,
@@ -77,13 +88,16 @@ object ContentMapping {
                 .sortedWith(compareBy<Season> { it.number == 0 }.thenBy { it.number })
         }
 
+        // TVDB/IMDb anime often arrives from a generic "series" catalog; the genre gives it away.
+        val kind = if (meta.genres.orEmpty().any { it.equals("anime", ignoreCase = true) }) MediaKind.ANIME else item.kind
         return Details(
             item = item.copy(
+                kind = kind,
                 title = meta.name ?: item.title,
                 poster = meta.poster ?: item.poster,
                 background = meta.background ?: item.background,
             ),
-            streamType = if (isMovie) "movie" else "series",
+            streamType = if (isMovie) "movie" else meta.type.takeIf { it != "movie" } ?: "series",
             description = meta.description ?: item.description,
             background = meta.background ?: item.background,
             logo = meta.logo,
@@ -96,15 +110,30 @@ object ContentMapping {
         )
     }
 
+    /** Details for a movie whose addons serve no meta: the catalog entry is enough to play it. */
+    fun movieFromItem(item: MediaItem): Details = Details(
+        item = item,
+        streamType = "movie",
+        description = item.description,
+        background = item.background,
+        logo = null,
+        year = item.year,
+        runtime = null,
+        genres = emptyList(),
+        rating = null,
+        seasons = emptyList(),
+        movie = EpisodeItem(videoId = item.id, season = 0, number = 1, title = item.title, imdbVideoId = item.id.takeIf { it.startsWith("tt") }),
+    )
+
     /** IDs to request streams with, in order: the video's own ID, then its IMDb equivalent. */
-    fun streamIdCandidates(resource: StremioManifest.StreamResource, episode: EpisodeItem): List<String> =
+    fun streamIdCandidates(resource: StremioManifest.Resource, episode: EpisodeItem): List<String> =
         listOfNotNull(
             episode.videoId.takeIf { resource.supportsPrefix(it) },
             episode.imdbVideoId?.takeIf { resource.supportsPrefix(it) },
         ).distinct()
 
     /** Addons declare the types they serve; anime-focused addons often use "anime". */
-    fun resolveStreamType(resource: StremioManifest.StreamResource, type: String): String = when {
+    fun resolveStreamType(resource: StremioManifest.Resource, type: String): String = when {
         resource.types.isEmpty() || type in resource.types -> type
         "anime" in resource.types -> "anime"
         else -> type

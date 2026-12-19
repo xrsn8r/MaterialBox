@@ -14,6 +14,7 @@ import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.StreamOption
 import app.materialbox.data.stremio.StremioClient
+import app.materialbox.data.stremio.StremioCatalogDef
 import app.materialbox.data.stremio.StremioManifest
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -27,56 +28,68 @@ import java.io.IOException
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "materialbox")
 
-/** Built-in metadata sources. Streams always come from addons the user installs. */
-object Sources {
-    /** Community Anime Kitsu addon: anime catalogs, search and per-season episode lists. */
-    const val KITSU = "https://anime-kitsu.strem.fun"
-    /** Stremio's official metadata addon: movies and TV series by IMDb ID. */
-    const val CINEMETA = "https://v3-cinemeta.strem.io"
-}
+/** Thrown when there's nothing to show because no addon is installed yet. */
+class NoAddonsException : IOException("No addons installed")
 
-class ContentRepository(private val client: StremioClient) {
+/**
+ * Catalogs, search and details all come from the user's installed addons (e.g. an AIOStreams
+ * instance); MaterialBox has no built-in metadata source.
+ */
+class ContentRepository(private val client: StremioClient, private val addons: AddonRepository) {
 
+    private suspend fun installed(): List<InstalledAddon> =
+        addons.addons.first().ifEmpty { throw NoAddonsException() }
+
+    /** One row per browsable catalog, in the order the addons declare them. */
     suspend fun home(): List<HomeRow> = coroutineScope {
-        val rows = listOf(
-            async { row("Trending anime", Sources.KITSU, "anime", "kitsu-anime-trending", MediaKind.ANIME) },
-            async { row("Airing this season", Sources.KITSU, "anime", "kitsu-anime-airing", MediaKind.ANIME) },
-            async { row("Popular movies", Sources.CINEMETA, "movie", "top", MediaKind.MOVIE) },
-            async { row("Popular series", Sources.CINEMETA, "series", "top", MediaKind.SERIES) },
-            async { row("Top rated anime", Sources.KITSU, "anime", "kitsu-anime-rating", MediaKind.ANIME) },
-        ).awaitAll().filterNotNull()
-        if (rows.isEmpty()) throw IOException("Couldn't load any catalogs. Check your connection.")
+        val all = installed()
+        val rows = all.flatMap { addon ->
+            if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
+            addon.manifest.catalogs.filter { it.browsable }.map { cat ->
+                async { row(addon, cat, rowTitle(addon, cat, all.size), emptyMap()) }
+            }
+        }.awaitAll().filterNotNull()
+        if (rows.isEmpty() && all.any { it.manifest.catalogs.any { c -> c.browsable } }) {
+            throw IOException("Couldn't load any catalogs. Check your connection.")
+        }
         rows
     }
 
-    private suspend fun row(title: String, base: String, type: String, id: String, kind: MediaKind): HomeRow? =
-        runCatching { client.catalog(base, type, id) }.getOrNull()
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { HomeRow(title, it.map { p -> ContentMapping.toMediaItem(p, kind) }) }
-
-    /** Searches anime, movies and series in parallel; a failing source doesn't hide the others. */
+    /** Queries every catalog that accepts a search; a failing catalog doesn't hide the others. */
     suspend fun search(query: String): List<HomeRow> = coroutineScope {
-        val extra = mapOf("search" to query)
-        listOf(
-            async { searchRow("Anime", Sources.KITSU, "anime", "kitsu-anime-list", extra, MediaKind.ANIME) },
-            async { searchRow("Movies", Sources.CINEMETA, "movie", "top", extra, MediaKind.MOVIE) },
-            async { searchRow("Series", Sources.CINEMETA, "series", "top", extra, MediaKind.SERIES) },
-        ).awaitAll().filterNotNull()
+        val all = installed()
+        all.flatMap { addon ->
+            if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
+            addon.manifest.catalogs.filter { it.searchable }.map { cat ->
+                async { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("search" to query)) }
+            }
+        }.awaitAll().filterNotNull()
     }
 
-    private suspend fun searchRow(
-        title: String, base: String, type: String, id: String, extra: Map<String, String>, kind: MediaKind,
-    ): HomeRow? = runCatching { client.catalog(base, type, id, extra) }.getOrNull()
+    private suspend fun row(
+        addon: InstalledAddon, cat: StremioCatalogDef, title: String, extra: Map<String, String>,
+    ): HomeRow? = runCatching { client.catalog(addon.baseUrl, cat.type, cat.id, extra) }.getOrNull()
         ?.takeIf { it.isNotEmpty() }
-        ?.let { HomeRow(title, it.map { p -> ContentMapping.toMediaItem(p, kind) }) }
+        ?.let { HomeRow(title, it.map(ContentMapping::toMediaItem)) }
 
+    private fun rowTitle(addon: InstalledAddon, cat: StremioCatalogDef, addonCount: Int): String {
+        val name = cat.name?.takeIf { it.isNotBlank() } ?: cat.id
+        val type = cat.type.replaceFirstChar { it.uppercase() }
+        val base = if (name.contains(type, ignoreCase = true)) name else "$name · $type"
+        // Only name the addon when several are installed.
+        return if (addonCount > 1) "$base (${addon.manifest.name})" else base
+    }
+
+    /** Meta from the first addon that serves this type and ID; movies still play without one. */
     suspend fun details(item: MediaItem): Details {
-        val meta = if (item.kind == MediaKind.ANIME) {
-            client.meta(Sources.KITSU, "anime", item.id)
-        } else {
-            client.meta(Sources.CINEMETA, item.type, item.id)
-        } ?: throw IOException("No details found for ${item.title}")
-        return ContentMapping.toDetails(item, meta)
+        for (addon in installed()) {
+            val res = addon.manifest.metaResource ?: continue
+            if (!res.supportsType(item.type) || !res.supportsPrefix(item.id)) continue
+            val meta = runCatching { client.meta(addon.baseUrl, item.type, item.id) }.getOrNull() ?: continue
+            return ContentMapping.toDetails(item, meta)
+        }
+        if (item.kind == MediaKind.MOVIE) return ContentMapping.movieFromItem(item)
+        throw IOException("None of your addons provide episode details for ${item.title}.")
     }
 }
 
@@ -100,7 +113,10 @@ class AddonRepository(private val context: Context, private val client: StremioC
     suspend fun add(input: String): String {
         val url = StremioClient.normalizeManifestUrl(input)
         val (manifest, raw) = client.manifest(url)
-        if (manifest.streamResource == null) throw IOException("${manifest.name} doesn't provide streams")
+        if (listOf("catalog", "meta", "stream").all { manifest.resource(it) == null }) {
+            throw IOException("${manifest.name} provides no catalogs, details or streams" +
+                " (if it's configurable, copy the URL from its configuration page)")
+        }
         context.dataStore.edit {
             it[urlsKey] = it[urlsKey].orEmpty() + url
             it[manifestKey(url)] = raw
@@ -140,9 +156,9 @@ class StreamRepository(private val client: StremioClient) {
                     val streams = runCatching { client.streams(addon.baseUrl, type, id) }
                         .onFailure { failed = true }
                         .getOrNull().orEmpty()
-                    if (streams.isNotEmpty()) {
-                        return@async addon to streams.map { ContentMapping.toStreamOption(addon.manifest.name, it) }
-                    }
+                    // No torrent engine by design: only direct links are offered.
+                    val playable = streams.map { ContentMapping.toStreamOption(addon.manifest.name, it) }.filter { it.playable }
+                    if (playable.isNotEmpty()) return@async addon to playable
                 }
                 addon to (if (failed) null else emptyList())
             }

@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.materialbox.AppContainer
+import app.materialbox.data.NoAddonsException
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalAppContainer
@@ -62,8 +63,15 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                     return@collectLatest
                 }
                 _results.value = UiState.Loading
-                _results.value = runCatching { container.content.search(text) }
-                    .fold({ UiState.Ready(it) }, { UiState.Error(it.message ?: "Search failed") })
+                _results.value = runCatching { container.content.search(text) }.fold(
+                    { UiState.Ready(it) },
+                    {
+                        UiState.Error(
+                            if (it is NoAddonsException) "Add an addon in Settings to search."
+                            else it.message ?: "Search failed"
+                        )
+                    },
+                )
             }
         }
     }
@@ -97,7 +105,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
         when (val r = results) {
-            null -> Hint("Search across anime (Kitsu) and movies & TV (Cinemeta).")
+            null -> Hint("Search the catalogs of your addons.")
             UiState.Loading -> LoadingBox()
             is UiState.Error -> Hint(r.message)
             is UiState.Ready -> if (r.data.isEmpty()) {

@@ -23,34 +23,65 @@ data class StremioManifest(
     val logo: String? = null,
     val types: List<String> = emptyList(),
     val idPrefixes: List<String>? = null,
-    /** Each entry is "stream" or {"name":"stream","types":[...],"idPrefixes":[...]}. */
+    /** Each entry is a name ("stream") or {"name":"stream","types":[...],"idPrefixes":[...]}. */
     val resources: List<JsonElement> = emptyList(),
+    val catalogs: List<StremioCatalogDef> = emptyList(),
 ) {
-    /** Supported types and ID prefixes for streams, or null if the addon serves no streams. */
-    val streamResource: StreamResource?
-        get() {
-            for (res in resources) {
-                if (res is JsonPrimitive && res.contentOrNull == "stream") {
-                    return StreamResource(types, idPrefixes)
-                }
-                if (res is JsonObject && (res["name"] as? JsonPrimitive)?.contentOrNull == "stream") {
-                    return StreamResource(
-                        res["types"]?.stringList() ?: types,
-                        res["idPrefixes"]?.stringList() ?: idPrefixes,
-                    )
-                }
+    /** Supported types and ID prefixes for a resource ("catalog", "meta", "stream"), or null if not offered. */
+    fun resource(name: String): Resource? {
+        for (res in resources) {
+            if (res is JsonPrimitive && res.contentOrNull == name) {
+                return Resource(types, idPrefixes)
             }
-            return null
+            if (res is JsonObject && (res["name"] as? JsonPrimitive)?.contentOrNull == name) {
+                return Resource(
+                    res["types"]?.stringList() ?: types,
+                    res["idPrefixes"]?.stringList() ?: idPrefixes,
+                )
+            }
         }
+        return null
+    }
+
+    val streamResource: Resource? get() = resource("stream")
+    val metaResource: Resource? get() = resource("meta")
 
     private fun JsonElement.stringList(): List<String>? =
         runCatching { jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull()
 
-    data class StreamResource(val types: List<String>, val idPrefixes: List<String>?) {
+    data class Resource(val types: List<String>, val idPrefixes: List<String>?) {
         /** A missing prefix list means the addon accepts any ID. */
         fun supportsPrefix(id: String): Boolean =
             idPrefixes == null || idPrefixes.any { id.startsWith(it) }
+
+        /** An empty type list means the addon didn't restrict types. */
+        fun supportsType(type: String): Boolean = types.isEmpty() || type in types
     }
+}
+
+/** A catalog an addon declares in its manifest. */
+@Serializable
+data class StremioCatalogDef(
+    val type: String,
+    val id: String,
+    val name: String? = null,
+    val extra: List<Extra> = emptyList(),
+    // Legacy (pre-"extra") declaration style, still used by some addons.
+    val extraRequired: List<String> = emptyList(),
+    val extraSupported: List<String> = emptyList(),
+) {
+    @Serializable
+    data class Extra(val name: String, val isRequired: Boolean = false, val options: List<String>? = null)
+
+    private val required: Set<String>
+        get() = (extra.filter { it.isRequired }.map { it.name } + extraRequired).toSet()
+
+    /** Can be shown as a home row: needs no extra parameters. */
+    val browsable: Boolean get() = required.isEmpty()
+
+    /** Accepts a search query (and needs nothing else). */
+    val searchable: Boolean
+        get() = ("search" in extra.map { it.name } || "search" in extraSupported) && (required - "search").isEmpty()
 }
 
 @Serializable

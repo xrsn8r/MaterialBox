@@ -7,6 +7,8 @@ import app.materialbox.data.LibraryRepository
 import app.materialbox.data.SettingsRepository
 import app.materialbox.data.StreamRepository
 import app.materialbox.data.stremio.StremioClient
+import app.materialbox.update.UpdateController
+import app.materialbox.update.Updater
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -30,6 +32,7 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
         container = AppContainer(this)
         // Pick up addon config changes (e.g. a re-configured debrid URL) without blocking startup.
         container.appScope.launch { runCatching { container.addons.refresh() }.onFailure { it.printStackTrace() } }
+        container.updates.checkOnLaunch()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -51,9 +54,10 @@ class AppContainer(app: Application) {
         .build()
 
     val stremio = StremioClient(http)
-    val content = ContentRepository(stremio)
     val addons = AddonRepository(app, stremio)
+    val content = ContentRepository(stremio, addons)
     val streams = StreamRepository(stremio)
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)
+    val updates = UpdateController(app, Updater(app, http), appScope)
 }

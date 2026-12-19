@@ -19,6 +19,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -40,6 +41,8 @@ import app.materialbox.BuildConfig
 import app.materialbox.data.PlayerEngine
 import app.materialbox.data.model.MediaKind
 import app.materialbox.ui.LocalAppContainer
+import app.materialbox.ui.statusText
+import app.materialbox.update.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
@@ -51,6 +54,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     var input by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    val updateState by container.updates.state.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
@@ -91,11 +95,11 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             )
         }
 
-        item { SectionTitle("Stream addons") }
+        item { SectionTitle("Addons") }
         item {
             Text(
-                "Streams come from Stremio addons you add here. Paste an addon's manifest URL " +
-                    "(configure debrid or other options on the addon's website first), or tap Install on its page.",
+                "Catalogs, details and streams all come from the addons you add here, such as your AIOStreams instance. " +
+                    "Paste the manifest URL from its configuration page, or tap Install there.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -127,7 +131,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
         if (addons.isEmpty()) {
             item {
                 Text(
-                    "No addons yet. Without one, titles show details but nothing to play.",
+                    "No addons yet. Add one to start browsing.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -151,11 +155,29 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
-        item { SectionTitle("About") }
+        item { SectionTitle("Updates") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    updateState.statusText(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                when (val s = updateState) {
+                    is UpdateState.Available -> Button(onClick = { container.updates.install(s.info) }) { Text("Update") }
+                    is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
+                    else -> OutlinedButton(
+                        enabled = !BuildConfig.DEBUG,
+                        onClick = { container.updates.check() },
+                    ) { Text("Check now") }
+                }
+            }
+        }
         item {
             Text(
-                "MaterialBox ${BuildConfig.VERSION_NAME}\nMetadata: Anime Kitsu (anime) and Cinemeta (movies, TV).",
-                style = MaterialTheme.typography.bodyMedium,
+                if (BuildConfig.DEBUG) "Debug builds don't update. Install a release from GitHub to get updates."
+                else "Updates come from signed releases on GitHub and are checked automatically.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -61,7 +61,7 @@ class ContentMappingTest {
         val d = ContentMapping.toDetails(item, meta("meta_kitsu_movie.json"))
         assertEquals("movie", d.streamType)
         assertEquals("kitsu:176", d.movie!!.videoId)
-        assertEquals("tt0245429", d.movie!!.imdbVideoId)
+        assertEquals("tt0245429", d.movie?.imdbVideoId)
         assertTrue(d.seasons.isEmpty())
     }
 
@@ -85,7 +85,7 @@ class ContentMappingTest {
         val torrentio = manifest("manifest_torrentio.json").streamResource!!
         val ep = EpisodeItem("kitsu:7442:1", 1, 1, "Ep 1", imdbVideoId = "tt2560140:1:1")
         assertEquals(listOf("kitsu:7442:1", "tt2560140:1:1"), ContentMapping.streamIdCandidates(torrentio, ep))
-        val imdbOnly = StremioManifest.StreamResource(listOf("movie", "series"), listOf("tt"))
+        val imdbOnly = StremioManifest.Resource(listOf("movie", "series"), listOf("tt"))
         assertEquals(listOf("tt2560140:1:1"), ContentMapping.streamIdCandidates(imdbOnly, ep))
         assertTrue(ContentMapping.streamIdCandidates(imdbOnly, ep.copy(imdbVideoId = null)).isEmpty())
     }
@@ -94,7 +94,7 @@ class ContentMappingTest {
     fun streamTypeFallsBackToAnime() {
         val torrentio = manifest("manifest_torrentio.json").streamResource!!
         assertEquals("series", ContentMapping.resolveStreamType(torrentio, "series"))
-        assertEquals("anime", ContentMapping.resolveStreamType(StremioManifest.StreamResource(listOf("anime"), null), "series"))
+        assertEquals("anime", ContentMapping.resolveStreamType(StremioManifest.Resource(listOf("anime"), null), "series"))
     }
 
     @Test
@@ -119,16 +119,69 @@ class ContentMappingTest {
     @Test
     fun catalogSearchDecodesAndMaps() {
         val metas = json.decodeFromString(StremioCatalogResponse.serializer(), fixture("catalog_cinemeta_search.json")).metas
-        val item = ContentMapping.toMediaItem(metas.first(), MediaKind.MOVIE)
+        val item = ContentMapping.toMediaItem(metas.first())
         assertEquals("Spirited Away", item.title)
+        assertEquals(MediaKind.MOVIE, item.kind)
+        assertEquals("movie", item.type)
         assertTrue(item.id.startsWith("tt"))
         assertNotNull(item.poster)
     }
 
     @Test
-    fun animeItemsUseAnimeMetaType() {
-        val metas = json.decodeFromString(StremioCatalogResponse.serializer(), fixture("catalog_cinemeta_search.json")).metas
-        assertEquals("anime", ContentMapping.toMediaItem(metas.first(), MediaKind.ANIME).type)
+    fun kindComesFromTypeOrAnimeDatabaseId() {
+        assertEquals(MediaKind.ANIME, ContentMapping.kindOf("anime", "tt2560140"))
+        assertEquals(MediaKind.ANIME, ContentMapping.kindOf("series", "kitsu:7442"))
+        assertEquals(MediaKind.SERIES, ContentMapping.kindOf("series", "tvdb:81797"))
+        assertEquals(MediaKind.MOVIE, ContentMapping.kindOf("movie", "tt0245429"))
+    }
+
+    // Synthetic: no public addon serves TVDB-keyed anime to capture, so this follows the Stremio meta format.
+    @Test
+    fun tvdbAnimeKeepsSeasonsAndIsDetectedByGenre() {
+        val item = MediaItem("tvdb:81797", "series", MediaKind.SERIES, "One Piece")
+        val d = ContentMapping.toDetails(item, meta("meta_tvdb_anime_synthetic.json"))
+        assertEquals(MediaKind.ANIME, d.item.kind)
+        assertEquals(listOf("Season 1", "Season 2", "Specials"), d.seasons.map { it.label })
+        assertEquals(listOf("tvdb:81797:1:1", "tvdb:81797:1:2"), d.seasons[0].episodes.map { it.videoId })
+        assertEquals("series", d.streamType)
+    }
+
+    @Test
+    fun catalogDeclarationsFromRealManifests() {
+        val kitsu = manifest("manifest_kitsu.json")
+        assertNotNull(kitsu.resource("catalog"))
+        assertNotNull(kitsu.metaResource)
+        assertEquals(
+            listOf("kitsu-anime-trending", "kitsu-anime-airing", "kitsu-anime-popular", "kitsu-anime-rating"),
+            kitsu.catalogs.filter { it.browsable }.map { it.id },
+        )
+        assertEquals(listOf("kitsu-anime-list"), kitsu.catalogs.filter { it.searchable }.map { it.id })
+
+        val cinemeta = manifest("manifest_cinemeta.json")
+        // "year" requires a genre and "last-videos" requires IDs, so neither can be a plain row.
+        assertEquals(
+            listOf("movie/top", "series/top", "movie/imdbRating", "series/imdbRating"),
+            cinemeta.catalogs.filter { it.browsable }.map { "${it.type}/${it.id}" },
+        )
+        assertEquals(listOf("movie/top", "series/top"), cinemeta.catalogs.filter { it.searchable }.map { "${it.type}/${it.id}" })
+        assertNull(cinemeta.streamResource)
+    }
+
+    @Test
+    fun metaResourceTypeAndPrefixChecks() {
+        val res = StremioManifest.Resource(listOf("anime", "series"), listOf("tvdb:", "kitsu:"))
+        assertTrue(res.supportsType("series"))
+        assertFalse(res.supportsType("movie"))
+        assertTrue(res.supportsPrefix("tvdb:81797"))
+        assertFalse(res.supportsPrefix("tt2560140"))
+        assertTrue(StremioManifest.Resource(emptyList(), null).supportsType("anything"))
+    }
+
+    @Test
+    fun movieWithoutMetaIsStillPlayable() {
+        val d = ContentMapping.movieFromItem(MediaItem("tt0245429", "movie", MediaKind.MOVIE, "Spirited Away"))
+        assertEquals("tt0245429", d.movie!!.videoId)
+        assertEquals("movie", d.streamType)
     }
 
     @Test

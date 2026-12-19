@@ -23,7 +23,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.update.UpdateState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -123,7 +126,19 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
         },
     ) { padding ->
         NavHost(nav, startDestination = HomeRoute) {
-            composable<HomeRoute> { HomeScreen(contentPadding = padding, onOpen = openDetails) }
+            composable<HomeRoute> {
+                HomeScreen(
+                    contentPadding = padding,
+                    onOpen = openDetails,
+                    onOpenSettings = {
+                        nav.navigate(SettingsRoute) {
+                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
+            }
             composable<SearchRoute> { SearchScreen(contentPadding = padding, onOpen = openDetails) }
             composable<LibraryRoute> { LibraryScreen(contentPadding = padding, onOpen = openDetails) }
             composable<SettingsRoute> { SettingsScreen(contentPadding = padding) }
@@ -137,6 +152,12 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
             }
             composable<PlayerRoute> { PlayerScreen(onExit = { nav.popBackStack() }) }
         }
+    }
+
+    val updateState by container.updates.state.collectAsStateWithLifecycle()
+    UpdateDialog(updateState, container.updates)
+    LaunchedEffect(updateState) {
+        (updateState as? UpdateState.Failed)?.let { snackbar.showSnackbar(it.message) }
     }
 
     if (pendingAddon != null) {

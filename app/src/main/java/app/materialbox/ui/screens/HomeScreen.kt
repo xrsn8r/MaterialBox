@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -41,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.materialbox.AppContainer
+import app.materialbox.data.NoAddonsException
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
@@ -53,6 +56,8 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -63,13 +68,24 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     val history: StateFlow<List<WatchEntry>> =
         container.library.history.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    init { load() }
+    /** True when no addon is installed, so Home shows setup instead of rows. */
+    val needsAddon = MutableStateFlow(false)
+
+    init {
+        // Reload whenever the set of installed addons changes (including first launch).
+        viewModelScope.launch {
+            container.addons.addons.map { list -> list.map { it.manifestUrl to it.manifest } }
+                .distinctUntilChanged()
+                .collect { load() }
+        }
+    }
 
     fun load(pullToRefresh: Boolean = false) {
         viewModelScope.launch {
             if (pullToRefresh) refreshing.value = true else _rows.value = UiState.Loading
-            _rows.value = runCatching { container.content.home() }
-                .fold({ UiState.Ready(it) }, { UiState.Error(it.message ?: "Unknown error") })
+            val result = runCatching { container.content.home() }
+            needsAddon.value = result.exceptionOrNull() is NoAddonsException
+            _rows.value = result.fold({ UiState.Ready(it) }, { UiState.Error(it.message ?: "Unknown error") })
             refreshing.value = false
         }
     }
@@ -77,13 +93,18 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
+fun HomeScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onOpenSettings: () -> Unit) {
     val container = LocalAppContainer.current
     val vm = viewModel { HomeViewModel(container) }
     val state by vm.rows.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
+    val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
 
+    if (needsAddon) {
+        Onboarding(onOpenSettings)
+        return
+    }
     when (val s = state) {
         UiState.Loading -> LoadingBox()
         is UiState.Error -> ErrorBox(s.message, onRetry = { vm.load() })
@@ -108,9 +129,36 @@ fun HomeScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
                 val featured = s.data.flatMap { it.items.take(4) }.filter { it.background != null || it.poster != null }.take(10)
                 if (featured.isNotEmpty()) item { FeaturedCarousel(featured, onOpen) }
                 if (history.isNotEmpty()) item { ContinueWatchingRow(history, onOpen) }
+                if (s.data.isEmpty()) {
+                    item {
+                        Text(
+                            "Your addons don't provide any catalogs. Enable catalogs in your AIOStreams configuration, then pull to refresh.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                }
                 items(s.data, key = { it.title }) { row -> MediaRow(row, onOpen) }
             }
         }
+    }
+}
+
+@Composable
+private fun Onboarding(onOpenSettings: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Welcome to MaterialBox", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Everything you browse and watch comes from your own Stremio addon, such as your AIOStreams instance. " +
+                "Add its manifest URL to get started.",
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Button(onClick = onOpenSettings) { Text("Add addon") }
     }
 }
 

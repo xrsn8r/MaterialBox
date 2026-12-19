@@ -1,0 +1,14 @@
+{
+  "meta": {
+    "id": "tvdb:81797",
+    "type": "series",
+    "name": "One Piece",
+    "genres": ["Action", "Anime", "Adventure"],
+    "videos": [
+      {"id": "tvdb:81797:0:1", "title": "Special 1", "season": 0, "episode": 1},
+      {"id": "tvdb:81797:2:1", "title": "S2E1", "season": 2, "episode": 1},
+      {"id": "tvdb:81797:1:2", "title": "S1E2", "season": 1, "episode": 2},
+      {"id": "tvdb:81797:1:1", "title": "S1E1", "season": 1, "episode": 1}
+    ]
+  }
+}

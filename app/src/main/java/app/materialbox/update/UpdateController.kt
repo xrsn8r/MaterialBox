@@ -1,0 +1,91 @@
+package app.materialbox.update
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import app.materialbox.BuildConfig
+import app.materialbox.data.dataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val info: UpdateInfo, val dismissed: Boolean = false) : UpdateState
+    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
+    data class NeedsPermission(val info: UpdateInfo) : UpdateState
+    data class Installing(val info: UpdateInfo) : UpdateState
+    data class Failed(val message: String) : UpdateState
+}
+
+/** App-wide update state shared by the startup prompt and Settings. */
+class UpdateController(
+    private val context: Context,
+    private val updater: Updater,
+    private val scope: CoroutineScope,
+) {
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state
+    private val lastCheckKey = longPreferencesKey("update_last_check")
+
+    init {
+        scope.launch {
+            UpdateEvents.failures.collect { _state.value = UpdateState.Failed(it) }
+        }
+    }
+
+    /** Release builds check on launch, at most every 12 hours. Debug builds have their own app ID and never update. */
+    fun checkOnLaunch() {
+        if (BuildConfig.DEBUG) return
+        scope.launch {
+            val last = context.dataStore.data.first()[lastCheckKey] ?: 0L
+            if (System.currentTimeMillis() - last < 12 * 60 * 60 * 1000L) return@launch
+            check(manual = false)
+        }
+    }
+
+    fun check(manual: Boolean = true) {
+        if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading) return
+        scope.launch {
+            _state.value = UpdateState.Checking
+            val result = runCatching { updater.check() }
+            context.dataStore.edit { it[lastCheckKey] = System.currentTimeMillis() }
+            _state.value = result.fold(
+                { info -> if (info != null) UpdateState.Available(info) else UpdateState.UpToDate },
+                // A failed background check shouldn't bother the user.
+                { if (manual) UpdateState.Failed("Couldn't check for updates: ${it.message}") else UpdateState.Idle },
+            )
+        }
+    }
+
+    fun dismiss() {
+        val s = _state.value
+        _state.value = if (s is UpdateState.Available) s.copy(dismissed = true) else UpdateState.Idle
+    }
+
+    fun install(info: UpdateInfo) {
+        if (!updater.canInstall()) {
+            _state.value = UpdateState.NeedsPermission(info)
+            context.startActivity(updater.installPermissionIntent())
+            return
+        }
+        scope.launch {
+            _state.value = UpdateState.Downloading(info, 0f)
+            runCatching {
+                val apk = updater.download(info) { p -> _state.value = UpdateState.Downloading(info, p) }
+                _state.value = UpdateState.Installing(info)
+                updater.install(apk)
+            }.onFailure { _state.value = UpdateState.Failed(it.message ?: "Update failed") }
+        }
+    }
+
+    /** Called when returning from the "install unknown apps" settings screen. */
+    fun onResume() {
+        val s = _state.value
+        if (s is UpdateState.NeedsPermission && updater.canInstall()) install(s.info)
+    }
+}

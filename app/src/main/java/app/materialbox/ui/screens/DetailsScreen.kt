@@ -48,7 +48,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -65,7 +64,6 @@ import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
-import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.StreamOption
 import app.materialbox.player.PlaybackHandoff
 import app.materialbox.player.PlaybackRequest
@@ -145,7 +143,9 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
     companion object {
         fun episodeLabel(details: Details, episode: EpisodeItem): String = when {
             details.movie != null -> "Movie"
-            details.item.kind == MediaKind.ANIME -> "Episode ${episode.number}"
+            // Single-season shows (typical for Kitsu-style anime IDs) don't need a season number.
+            details.seasons.count { it.number > 0 } <= 1 && episode.season > 0 -> "Episode ${episode.number}"
+            episode.season == 0 -> "Special ${episode.number}"
             else -> "S${episode.season} · E${episode.number}"
         }
     }
@@ -366,26 +366,19 @@ private fun StreamPickerSheet(
                 val result = s.data
                 when {
                     sheet.noAddons -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Add a stream addon in Settings to watch this.")
+                        Text("Add an addon that provides streams in Settings to watch this.")
                         Button(onClick = onOpenSettings) { Text("Open settings") }
                     }
                     result.options.isEmpty() -> Text(
-                        "No streams found." + if (result.failedAddons.isNotEmpty()) " Not reachable: ${result.failedAddons.joinToString()}." else "",
+                        "No playable streams found. MaterialBox plays direct links, so make sure your addon has a debrid " +
+                            "service or other direct source configured." +
+                            if (result.failedAddons.isNotEmpty()) "\n\nNot reachable: ${result.failedAddons.joinToString()}." else "",
                         modifier = Modifier.padding(24.dp),
                     )
                     else -> {
-                        val playable = result.options.count { it.playable }
-                        if (playable == 0) {
-                            Text(
-                                "Only torrent streams were found. MaterialBox plays direct links: configure a debrid service " +
-                                    "in your addon (e.g. Torrentio) or add an addon that serves HTTP streams.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                            )
-                        }
                         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
                             items(result.options) { option ->
-                                StreamRow(option, onClick = { if (option.playable) onChoose(option) })
+                                StreamRow(option, onClick = { onChoose(option) })
                                 HorizontalDivider()
                             }
                         }
@@ -400,11 +393,9 @@ private fun StreamPickerSheet(
 private fun StreamRow(option: StreamOption, onClick: () -> Unit) {
     ListItem(
         onClick = onClick,
-        enabled = option.playable,
         supportingContent = option.detail?.let { { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) } },
-        overlineContent = { Text(option.addonName + if (!option.playable) " · torrent (not playable)" else "") },
+        overlineContent = { Text(option.addonName) },
         trailingContent = option.quality?.let { { Text(if (it >= 2160) "4K" else "${it}p", style = MaterialTheme.typography.labelLarge) } },
-        modifier = Modifier.alpha(if (option.playable) 1f else 0.45f),
     ) {
         Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
