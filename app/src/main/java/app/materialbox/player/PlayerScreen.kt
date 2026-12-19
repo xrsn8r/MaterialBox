@@ -2,6 +2,7 @@ package app.materialbox.player
 
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
+import android.media.AudioManager
 import android.util.Rational
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -11,10 +12,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,26 +25,41 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,7 +70,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,10 +91,19 @@ import app.materialbox.ui.LocalAppContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class Sheet { SUBTITLES, AUDIO, ENGINE }
+
+/** What a drag is doing once it has picked a direction. */
+private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME }
+
+private data class GestureFeedback(val icon: ImageVector?, val text: String, val level: Float?)
 
 /**
- * Full-screen player. The engine comes from the request (mpv for anime by default),
- * and can be switched here if a stream doesn't play.
+ * Full-screen player. The engine comes from the request (mpv for anime by default) and can be
+ * switched from the player at any time; playback resumes at the same position.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -106,6 +135,16 @@ fun PlayerScreen(onExit: () -> Unit) {
     var inPip by remember { mutableStateOf(activity.isInPictureInPictureMode) }
     var controlsVisible by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableIntStateOf(0) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var feedback by remember { mutableStateOf<GestureFeedback?>(null) }
+    // The engine actually running (mpv may have fallen back to ExoPlayer).
+    val activeEngine = if (controller is MpvController) PlayerEngine.MPV else PlayerEngine.EXOPLAYER
+
+    fun switchEngine(engine: PlayerEngine) {
+        if (engine == activeEngine) return
+        request = request.copy(engine = engine, startPositionMs = controller.state.value.positionMs)
+        toast = "Switched to ${engine.label}"
+    }
 
     fun saveProgress() {
         val s = controller.state.value
@@ -144,6 +183,10 @@ fun PlayerScreen(onExit: () -> Unit) {
             activity.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
             insets.show(WindowInsetsCompat.Type.systemBars())
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // Brightness swipes only apply while watching.
+            window.attributes = window.attributes.apply {
+                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
             activity.requestedOrientation = previousOrientation
         }
     }
@@ -163,9 +206,9 @@ fun PlayerScreen(onExit: () -> Unit) {
         }
     }
 
-    // Auto-hide controls 4 s after the last interaction while playing.
-    LaunchedEffect(controlsVisible, lastInteraction, state.isPlaying) {
-        if (controlsVisible && state.isPlaying) {
+    // Auto-hide controls 4 s after the last interaction while playing (not while a sheet is open).
+    LaunchedEffect(controlsVisible, lastInteraction, state.isPlaying, sheet) {
+        if (controlsVisible && state.isPlaying && sheet == null) {
             delay(4_000)
             controlsVisible = false
         }
@@ -191,6 +234,7 @@ fun PlayerScreen(onExit: () -> Unit) {
                     },
                 )
             }
+            .playerDragGestures(controller, activity) { feedback = it }
     ) {
         VideoSurface(controller)
 
@@ -201,14 +245,14 @@ fun PlayerScreen(onExit: () -> Unit) {
         state.error?.let { error ->
             ErrorPanel(
                 message = error,
-                otherEngine = if (request.engine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV,
-                onSwitch = { engine ->
-                    request = request.copy(engine = engine, startPositionMs = state.positionMs)
-                },
+                otherEngine = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV,
+                onSwitch = ::switchEngine,
                 onExit = onExit,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
+
+        feedback?.let { FeedbackBubble(it, Modifier.align(Alignment.Center)) }
 
         toast?.let {
             Text(
@@ -224,7 +268,7 @@ fun PlayerScreen(onExit: () -> Unit) {
         }
 
         AnimatedVisibility(
-            visible = controlsVisible && !inPip && state.error == null,
+            visible = controlsVisible && !inPip && state.error == null && feedback == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
@@ -232,16 +276,117 @@ fun PlayerScreen(onExit: () -> Unit) {
             Controls(
                 title = request.title,
                 subtitle = request.episodeLabel,
-                engine = controller.engineName,
+                engine = activeEngine,
                 state = state,
                 onBack = onExit,
                 onTogglePlay = { controller.togglePlay(); lastInteraction++ },
                 onSeek = { controller.seekTo(it); lastInteraction++ },
                 onSeekBy = { controller.seekBy(it); lastInteraction++ },
-                onSubtitles = { toast = controller.cycleSubtitles(); lastInteraction++ },
-                onAudio = { toast = controller.cycleAudio(); lastInteraction++ },
+                onOpen = { sheet = it; lastInteraction++ },
             )
         }
+    }
+
+    when (sheet) {
+        Sheet.SUBTITLES -> TrackSheet("Subtitles", controller, TrackType.SUBTITLE, allowOff = true) { sheet = null }
+        Sheet.AUDIO -> TrackSheet("Audio language", controller, TrackType.AUDIO, allowOff = false) { sheet = null }
+        Sheet.ENGINE -> EngineSheet(activeEngine, onPick = { switchEngine(it); sheet = null }) { sheet = null }
+        null -> Unit
+    }
+}
+
+/**
+ * Swipes: vertical on the left half for brightness, on the right half for volume,
+ * horizontal to scrub (applied on release). Taps are handled separately. Drags starting
+ * at the very top or bottom edge are left to the system's own gestures.
+ */
+private fun Modifier.playerDragGestures(
+    controller: VideoController,
+    activity: ComponentActivity,
+    onFeedback: (GestureFeedback?) -> Unit,
+): Modifier = pointerInput(controller) {
+    val audio = activity.getSystemService(AudioManager::class.java)
+    val maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val edge = 48.dp.toPx()
+    val slop = viewConfiguration.touchSlop
+    var mode = DragMode.NONE
+    var ignore = false
+    var start = Offset.Zero
+    var total = Offset.Zero
+    var startBrightness = 0.5f
+    var startVolume = 0
+    var seekTarget = 0L
+
+    fun finish() {
+        mode = DragMode.NONE
+        onFeedback(null)
+    }
+
+    detectDragGestures(
+        onDragStart = { offset ->
+            start = offset
+            total = Offset.Zero
+            mode = DragMode.NONE
+            ignore = offset.y < edge || offset.y > size.height - edge
+            startBrightness = activity.window.attributes.screenBrightness.takeIf { it >= 0 } ?: 0.5f
+            startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        },
+        onDragEnd = {
+            if (mode == DragMode.SEEK) controller.seekTo(seekTarget)
+            finish()
+        },
+        onDragCancel = { finish() },
+    ) { change, drag ->
+        if (ignore) return@detectDragGestures
+        total += drag
+        if (mode == DragMode.NONE) {
+            if (abs(total.x) < slop && abs(total.y) < slop) return@detectDragGestures
+            mode = when {
+                abs(total.x) > abs(total.y) -> DragMode.SEEK
+                start.x < size.width / 2 -> DragMode.BRIGHTNESS
+                else -> DragMode.VOLUME
+            }
+        }
+        change.consume()
+        val travel = size.height * 0.7f
+        when (mode) {
+            DragMode.SEEK -> {
+                val s = controller.state.value
+                // A full-width swipe moves 90 seconds.
+                val delta = (total.x / size.width * 90_000).toLong()
+                val end = if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE
+                seekTarget = (s.positionMs + delta).coerceIn(0, end)
+                val sign = if (delta >= 0) "+" else "−"
+                onFeedback(GestureFeedback(null, "$sign${abs(delta) / 1000} s  ·  ${formatTime(seekTarget)}", null))
+            }
+            DragMode.BRIGHTNESS -> {
+                val value = (startBrightness - total.y / travel).coerceIn(0.01f, 1f)
+                activity.window.attributes = activity.window.attributes.apply { screenBrightness = value }
+                onFeedback(GestureFeedback(Icons.Rounded.BrightnessMedium, "${(value * 100).roundToInt()}%", value))
+            }
+            DragMode.VOLUME -> {
+                val value = (startVolume - total.y / travel * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0)
+                val level = value.toFloat() / maxVolume
+                onFeedback(GestureFeedback(Icons.AutoMirrored.Rounded.VolumeUp, "${(level * 100).roundToInt()}%", level))
+            }
+            DragMode.NONE -> Unit
+        }
+    }
+}
+
+@Composable
+private fun FeedbackBubble(feedback: GestureFeedback, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .background(Color.Black.copy(alpha = 0.65f), MaterialTheme.shapes.extraLarge)
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        feedback.icon?.let { Icon(it, null, tint = Color.White, modifier = Modifier.size(32.dp)) }
+        Text(feedback.text, color = Color.White, style = MaterialTheme.typography.titleLarge)
+        feedback.level?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.width(160.dp)) }
     }
 }
 
@@ -279,14 +424,13 @@ private fun VideoSurface(controller: VideoController) {
 private fun Controls(
     title: String,
     subtitle: String,
-    engine: String,
+    engine: PlayerEngine,
     state: PlaybackState,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
-    onSubtitles: () -> Unit,
-    onAudio: () -> Unit,
+    onOpen: (Sheet) -> Unit,
 ) {
     var scrubbing by remember { mutableStateOf(false) }
     val duration = state.durationMs.coerceAtLeast(1)
@@ -310,10 +454,16 @@ private fun Controls(
             }
             Column(Modifier.weight(1f)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("$subtitle · $engine", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Text(subtitle, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
-            IconButton(onClick = onAudio) { Icon(Icons.Rounded.Audiotrack, "Audio track", tint = Color.White) }
-            IconButton(onClick = onSubtitles) { Icon(Icons.Rounded.Subtitles, "Subtitles", tint = Color.White) }
+            AssistChip(
+                onClick = { onOpen(Sheet.ENGINE) },
+                label = { Text(engine.label) },
+                leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(AssistChipDefaults.IconSize)) },
+                colors = AssistChipDefaults.assistChipColors(labelColor = Color.White, leadingIconContentColor = Color.White),
+            )
+            IconButton(onClick = { onOpen(Sheet.AUDIO) }) { Icon(Icons.Rounded.Language, "Audio language", tint = Color.White) }
+            IconButton(onClick = { onOpen(Sheet.SUBTITLES) }) { Icon(Icons.Rounded.Subtitles, "Subtitles", tint = Color.White) }
         }
 
         Row(
@@ -355,6 +505,94 @@ private fun Controls(
                 Text(formatTime(state.durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
         }
+    }
+}
+
+@Composable
+private fun TrackSheet(
+    title: String,
+    controller: VideoController,
+    type: TrackType,
+    allowOff: Boolean,
+    onDismiss: () -> Unit,
+) {
+    // Re-read after each pick so the selection mark moves.
+    var version by remember { mutableIntStateOf(0) }
+    val tracks = remember(version) { controller.tracks(type) }
+    PlayerSheet(title, onDismiss) {
+        if (tracks.isEmpty()) {
+            Text(
+                if (type == TrackType.SUBTITLE) "This stream has no subtitles." else "No audio tracks reported yet.",
+                modifier = Modifier.padding(24.dp),
+            )
+            return@PlayerSheet
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (allowOff) {
+                item(key = "off") {
+                    TrackRow("Off", null, selected = tracks.none { it.selected }) {
+                        controller.selectTrack(type, null); version++
+                    }
+                }
+            }
+            items(tracks, key = { it.id }) { track ->
+                TrackRow(track.label, track.language, track.selected) {
+                    controller.selectTrack(type, track.id); version++
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(label: String, language: String?, selected: Boolean, onClick: () -> Unit) {
+    ListItem(
+        onClick = onClick,
+        leadingContent = { RadioButton(selected = selected, onClick = null) },
+        supportingContent = language?.takeIf { it != label }?.let { { Text(it) } },
+    ) { Text(label) }
+}
+
+@Composable
+private fun EngineSheet(current: PlayerEngine, onPick: (PlayerEngine) -> Unit, onDismiss: () -> Unit) {
+    PlayerSheet("Player", onDismiss) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            PlayerEngine.entries.forEach { engine ->
+                ListItem(
+                    onClick = { onPick(engine) },
+                    leadingContent = { RadioButton(selected = engine == current, onClick = null) },
+                    supportingContent = {
+                        Text(
+                            when (engine) {
+                                PlayerEngine.MPV -> "Best for anime: styled subtitles, more codecs"
+                                PlayerEngine.EXOPLAYER -> "Lighter, best Android integration"
+                            }
+                        )
+                    },
+                ) { Text(engine.label) }
+            }
+            Text(
+                "Switching keeps your position. Defaults per content type are in Settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        content()
     }
 }
 

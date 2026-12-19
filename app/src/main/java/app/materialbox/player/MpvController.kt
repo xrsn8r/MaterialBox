@@ -145,22 +145,28 @@ class MpvController(context: Context, private val request: PlaybackRequest) : Vi
         mpv.command(arrayOf("seek", "${positionMs / 1000.0}", "absolute"))
     }
 
-    override fun cycleSubtitles(): String {
-        mpv.command(arrayOf("cycle", "sub"))
-        val sid = mpv.getPropertyString("sid")
-        if (sid == null || sid == "no") return "Subtitles off"
-        return trackLabel("sub")
+    override fun tracks(type: TrackType): List<TrackInfo> {
+        if (released) return emptyList()
+        val wanted = if (type == TrackType.AUDIO) "audio" else "sub"
+        val count = mpv.getPropertyInt("track-list/count") ?: 0
+        return (0 until count).mapNotNull { i ->
+            if (mpv.getPropertyString("track-list/$i/type") != wanted) return@mapNotNull null
+            val id = mpv.getPropertyString("track-list/$i/id") ?: return@mapNotNull null
+            val lang = mpv.getPropertyString("track-list/$i/lang")
+            val title = mpv.getPropertyString("track-list/$i/title")
+            val langName = lang?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
+            TrackInfo(
+                id = id,
+                label = listOfNotNull(title, langName).distinct().joinToString(" · ").ifBlank { "Track $id" },
+                language = langName,
+                selected = mpv.getPropertyBoolean("track-list/$i/selected") == true,
+            )
+        }
     }
 
-    override fun cycleAudio(): String {
-        mpv.command(arrayOf("cycle", "audio"))
-        return trackLabel("audio")
-    }
-
-    private fun trackLabel(type: String): String {
-        val title = mpv.getPropertyString("current-tracks/$type/title")
-        val lang = mpv.getPropertyString("current-tracks/$type/lang")
-        return listOfNotNull(title, lang).joinToString(" · ").ifBlank { "Track ${mpv.getPropertyString(if (type == "sub") "sid" else "aid")}" }
+    override fun selectTrack(type: TrackType, id: String?) {
+        if (released) return
+        mpv.setPropertyString(if (type == TrackType.AUDIO) "aid" else "sid", id ?: "no")
     }
 
     override fun release() {

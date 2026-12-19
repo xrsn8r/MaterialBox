@@ -11,6 +11,11 @@ data class PlaybackState(
     val error: String? = null,
 )
 
+enum class TrackType { AUDIO, SUBTITLE }
+
+/** An audio or subtitle track as shown in the track sheets. */
+data class TrackInfo(val id: String, val label: String, val language: String?, val selected: Boolean)
+
 /** Common surface for the two engines so they share one set of controls. */
 interface VideoController {
     val state: StateFlow<PlaybackState>
@@ -18,10 +23,10 @@ interface VideoController {
     fun togglePlay()
     fun seekTo(positionMs: Long)
     fun seekBy(deltaMs: Long) = seekTo((state.value.positionMs + deltaMs).coerceAtLeast(0))
-    /** Switches to the next subtitle track (wrapping through "off"); returns its label. */
-    fun cycleSubtitles(): String
-    /** Switches to the next audio track; returns its label. */
-    fun cycleAudio(): String
+    /** Tracks of one type currently available, with the selected one marked. */
+    fun tracks(type: TrackType): List<TrackInfo>
+    /** Selects a track by [TrackInfo.id]; null turns subtitles off. */
+    fun selectTrack(type: TrackType, id: String?)
     fun pause()
     fun release()
 }

@@ -9,7 +9,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -100,41 +99,41 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
 
     override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
-    override fun cycleSubtitles(): String = cycleTrack(C.TRACK_TYPE_TEXT, allowOff = true)
+    private fun trackType(type: TrackType) = if (type == TrackType.AUDIO) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
 
-    override fun cycleAudio(): String = cycleTrack(C.TRACK_TYPE_AUDIO, allowOff = false)
+    override fun tracks(type: TrackType): List<TrackInfo> {
+        val disabled = type == TrackType.SUBTITLE &&
+            C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes
+        return player.currentTracks.groups.withIndex()
+            .filter { (_, g) -> g.type == trackType(type) && g.isSupported }
+            .flatMap { (gi, g) ->
+                (0 until g.length).filter { g.isTrackSupported(it) }.map { ti ->
+                    val format = g.getTrackFormat(ti)
+                    TrackInfo(
+                        id = "$gi:$ti",
+                        label = format.label ?: format.language?.let { languageName(it) } ?: "Track ${ti + 1}",
+                        language = format.language?.let { languageName(it) },
+                        selected = !disabled && g.isTrackSelected(ti),
+                    )
+                }
+            }
+    }
 
-    /** Steps through the available tracks of one type; text tracks also get an "Off" position. */
-    private fun cycleTrack(type: Int, allowOff: Boolean): String {
-        val groups = player.currentTracks.groups.filter { it.type == type && it.isSupported }
-        val choices = groups.flatMap { g -> (0 until g.length).map { g to it } }
-        if (choices.isEmpty()) return if (type == C.TRACK_TYPE_TEXT) "No subtitles" else "No other audio"
-
-        val selected = choices.indexOfFirst { (g, i) -> g.isTrackSelected(i) }
-        val next = if (allowOff) {
-            // Positions: each track, then "off" (-1), then back to the first.
-            if (selected == choices.lastIndex) -1 else selected + 1
-        } else {
-            (selected + 1) % choices.size
-        }
-
+    override fun selectTrack(type: TrackType, id: String?) {
         val builder = player.trackSelectionParameters.buildUpon()
-        if (next == -1) {
-            builder.setTrackTypeDisabled(type, true)
-            player.trackSelectionParameters = builder.build()
-            return "Subtitles off"
+        if (id == null) {
+            builder.setTrackTypeDisabled(trackType(type), true)
+        } else {
+            val (gi, ti) = id.split(":").map { it.toInt() }
+            val group = player.currentTracks.groups.getOrNull(gi) ?: return
+            builder.setTrackTypeDisabled(trackType(type), false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, ti))
         }
-        val (group, index) = choices[next]
-        builder.setTrackTypeDisabled(type, false)
-            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
         player.trackSelectionParameters = builder.build()
-        return label(group, index)
     }
 
-    private fun label(group: Tracks.Group, index: Int): String {
-        val format = group.getTrackFormat(index)
-        return format.label ?: format.language ?: "Track ${index + 1}"
-    }
+    private fun languageName(code: String): String =
+        java.util.Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
 
     override fun release() {
         ticker?.cancel()
