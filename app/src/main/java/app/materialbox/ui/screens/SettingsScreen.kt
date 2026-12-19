@@ -1,0 +1,173 @@
+package app.materialbox.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.BuildConfig
+import app.materialbox.data.PlayerEngine
+import app.materialbox.data.model.MediaKind
+import app.materialbox.ui.LocalAppContainer
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(contentPadding: PaddingValues) {
+    val container = LocalAppContainer.current
+    val addons by container.addons.addons.collectAsStateWithLifecycle(initialValue = emptyList())
+    val engines by container.settings.engines.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val scope = rememberCoroutineScope()
+    var input by remember { mutableStateOf("") }
+    var adding by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { Text("Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(vertical = 16.dp)) }
+
+        item { SectionTitle("Players") }
+        items(MediaKind.entries) { kind ->
+            val selected = engines[kind] ?: container.settings.defaultEngine(kind)
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    when (kind) {
+                        MediaKind.ANIME -> "Anime"
+                        MediaKind.MOVIE -> "Movies"
+                        MediaKind.SERIES -> "TV series"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    PlayerEngine.entries.forEachIndexed { i, engine ->
+                        SegmentedButton(
+                            selected = selected == engine,
+                            onClick = { scope.launch { container.settings.setEngine(kind, engine) } },
+                            shape = SegmentedButtonDefaults.itemShape(i, PlayerEngine.entries.size),
+                        ) { Text(engine.label) }
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "mpv handles styled anime subtitles and more codecs; ExoPlayer is lighter and integrates best with Android.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        item { SectionTitle("Stream addons") }
+        item {
+            Text(
+                "Streams come from Stremio addons you add here. Paste an addon's manifest URL " +
+                    "(configure debrid or other options on the addon's website first), or tap Install on its page.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it; message = null },
+                    label = { Text("Manifest URL") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    enabled = input.isNotBlank() && !adding,
+                    onClick = {
+                        adding = true
+                        scope.launch {
+                            message = runCatching { container.addons.add(input) }
+                                .fold({ input = ""; "Added $it" }, { "Couldn't add: ${it.message}" })
+                            adding = false
+                        }
+                    },
+                ) { Text(if (adding) "Adding…" else "Add") }
+            }
+        }
+        message?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } }
+        if (addons.isEmpty()) {
+            item {
+                Text(
+                    "No addons yet. Without one, titles show details but nothing to play.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        items(addons, key = { it.manifestUrl }) { addon ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(addon.manifest.name, style = MaterialTheme.typography.titleMedium)
+                        // Configured URLs often embed API keys, so only the host is shown.
+                        Text(
+                            android.net.Uri.parse(addon.manifestUrl).host ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { scope.launch { container.addons.remove(addon.manifestUrl) } }) {
+                        Icon(Icons.Rounded.Delete, "Remove ${addon.manifest.name}")
+                    }
+                }
+            }
+        }
+
+        item { SectionTitle("About") }
+        item {
+            Text(
+                "MaterialBox ${BuildConfig.VERSION_NAME}\nMetadata: Anime Kitsu (anime) and Cinemeta (movies, TV).",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 16.dp),
+    )
+}

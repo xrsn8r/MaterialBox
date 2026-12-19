@@ -1,5 +1,59 @@
 package app.materialbox
 
 import android.app.Application
+import app.materialbox.data.AddonRepository
+import app.materialbox.data.ContentRepository
+import app.materialbox.data.LibraryRepository
+import app.materialbox.data.SettingsRepository
+import app.materialbox.data.StreamRepository
+import app.materialbox.data.stremio.StremioClient
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.Cache
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
 
-class MaterialBoxApp : Application()
+class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        // Pick up addon config changes (e.g. a re-configured debrid URL) without blocking startup.
+        container.appScope.launch { runCatching { container.addons.refresh() }.onFailure { it.printStackTrace() } }
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.http })) }
+            .crossfade(true)
+            .build()
+}
+
+/** Manual dependency container; small enough that a DI framework isn't worth it yet. */
+class AppContainer(app: Application) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .cache(Cache(File(app.cacheDir, "http"), 50L * 1024 * 1024))
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    val stremio = StremioClient(http)
+    val content = ContentRepository(stremio)
+    val addons = AddonRepository(app, stremio)
+    val streams = StreamRepository(stremio)
+    val settings = SettingsRepository(app)
+    val library = LibraryRepository(app, stremio)
+}

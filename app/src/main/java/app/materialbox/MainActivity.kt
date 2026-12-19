@@ -1,13 +1,46 @@
 package app.materialbox
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.compose.material3.Text
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import app.materialbox.ui.LocalAppContainer
+import app.materialbox.ui.AppRoot
+import app.materialbox.ui.MaterialBoxTheme
 
 class MainActivity : ComponentActivity() {
+
+    /** stremio:// link waiting for the user to confirm installing it. */
+    private val pendingAddon = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(0, 0))
         super.onCreate(savedInstanceState)
-        setContent { Text("MaterialBox") }
+        handleIntent(intent)
+        val container = (application as MaterialBoxApp).container
+        setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                MaterialBoxTheme {
+                    AppRoot(
+                        pendingAddon = pendingAddon.value,
+                        onPendingAddonHandled = { pendingAddon.value = null },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme.equals("stremio", ignoreCase = true)) pendingAddon.value = data.toString()
     }
 }
