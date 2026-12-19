@@ -61,7 +61,7 @@ class ContentMappingTest {
         val d = ContentMapping.toDetails(item, meta("meta_kitsu_movie.json"))
         assertEquals("movie", d.streamType)
         assertEquals("kitsu:176", d.movie!!.videoId)
-        assertEquals("tt0245429", d.movie!!.imdbVideoId)
+        assertEquals("tt0245429", d.movie.imdbVideoId)
         assertTrue(d.seasons.isEmpty())
     }
 

@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.BuildConfig
 import app.materialbox.data.PlayerEngine
 import app.materialbox.data.model.MediaKind
+import app.materialbox.ui.HeaderFont
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.statusText
 import app.materialbox.update.UpdateState
@@ -227,7 +229,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
 private fun SectionTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall,
+        style = MaterialTheme.typography.titleMedium.copy(fontFamily = HeaderFont, fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 16.dp),
     )
