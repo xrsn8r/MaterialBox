@@ -131,6 +131,16 @@ data class StremioMeta(
     val imdbRating: String? = null,
     @SerialName("imdb_id") val imdbId: String? = null,
     val videos: List<StremioVideo>? = null,
+    // Optional extras. Addons disagree on their shapes (string, list or null), so they're read
+    // leniently: a surprising value is ignored instead of failing the whole page.
+    val director: JsonElement? = null,
+    val writer: JsonElement? = null,
+    val cast: JsonElement? = null,
+    val trailers: JsonElement? = null,
+    val trailerStreams: JsonElement? = null,
+    val status: JsonElement? = null,
+    val country: JsonElement? = null,
+    val awards: JsonElement? = null,
 )
 
 @Serializable

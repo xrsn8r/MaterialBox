@@ -26,7 +26,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import app.materialbox.ui.rememberArtworkSeed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -66,6 +71,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     val refreshing = MutableStateFlow(false)
     val history: StateFlow<List<WatchEntry>> =
         container.library.history.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val heroHidden: StateFlow<Set<String>> =
+        container.settings.heroHidden.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /** True when no addon is installed, so Home shows setup instead of rows. */
     val needsAddon = MutableStateFlow(false)
@@ -92,13 +99,24 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onOpenSettings: () -> Unit) {
+fun HomeScreen(
+    contentPadding: PaddingValues,
+    onOpen: (MediaItem) -> Unit,
+    onOpenSettings: () -> Unit,
+    onThemeSeed: (Int?) -> Unit,
+) {
     val container = LocalAppContainer.current
     val vm = viewModel { HomeViewModel(container) }
     val state by vm.rows.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
+    val heroHidden by vm.heroHidden.collectAsStateWithLifecycle()
+
+    // The app's colours follow the artwork of the hero currently on screen.
+    var heroBackdrop by remember { mutableStateOf<String?>(null) }
+    val seed = rememberArtworkSeed(heroBackdrop)
+    LaunchedEffect(seed) { onThemeSeed(seed) }
 
     if (needsAddon) {
         Onboarding(onOpenSettings)
@@ -116,9 +134,9 @@ fun HomeScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onOpe
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                val featured = featuredItems(s.data)
+                val featured = featuredItems(s.data.filter { it.key !in heroHidden })
                 if (featured.isNotEmpty()) {
-                    item(key = "hero") { HeroPager(featured, onOpen) }
+                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }) }
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }
@@ -132,7 +150,7 @@ fun HomeScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onOpe
                         )
                     }
                 }
-                items(s.data, key = { it.title }) { row -> MediaRow(row, onOpen) }
+                items(s.data, key = { it.key }) { row -> MediaRow(row, onOpen) }
             }
         }
     }

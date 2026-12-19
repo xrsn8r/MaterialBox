@@ -61,7 +61,7 @@ class ContentMappingTest {
         val d = ContentMapping.toDetails(item, meta("meta_kitsu_movie.json"))
         assertEquals("movie", d.streamType)
         assertEquals("kitsu:176", d.movie!!.videoId)
-        assertEquals("tt0245429", d.movie?.imdbVideoId)
+        assertEquals("tt0245429", d.movie!!.imdbVideoId)
         assertTrue(d.seasons.isEmpty())
     }
 
@@ -205,5 +205,24 @@ class ContentMappingTest {
         assertEquals("application/x-mpegURL", ContentMapping.mimeTypeFor("https://x/master.m3u8?t=1"))
         assertEquals("application/dash+xml", ContentMapping.mimeTypeFor("https://x/a.mpd"))
         assertNull(ContentMapping.mimeTypeFor("https://x/a.mkv"))
+    }
+
+    @Test
+    fun addonExtrasAreReadLeniently() {
+        val movie = ContentMapping.toDetails(
+            MediaItem("tt0245429", "movie", MediaKind.MOVIE, "Spirited Away"), meta("meta_cinemeta_movie.json"),
+        ).extra
+        assertEquals(listOf("Hayao Miyazaki"), movie.directors)
+        assertEquals(listOf("Miyu Irino", "Rumi Hiiragi", "Mari Natsuki"), movie.cast.map { it.name })
+        assertEquals("GAp2_0JJskk", movie.trailers.first().youtubeId)
+        assertEquals(movie.trailers.size, movie.trailers.map { it.youtubeId }.distinct().size)
+
+        // Cinemeta series sends "director": null; Kitsu sends no credits at all.
+        val show = ContentMapping.toDetails(series, meta("meta_cinemeta_series.json")).extra
+        assertTrue(show.directors.isEmpty())
+        assertEquals(listOf("Yasuko Kobayashi", "Hiroshi Seko"), show.writers)
+        val kitsu = ContentMapping.toDetails(anime, meta("meta_kitsu_series.json")).extra
+        assertTrue(kitsu.cast.isEmpty())
+        assertEquals(listOf("LHtdKWJdif4"), kitsu.trailers.map { it.youtubeId })
     }
 }

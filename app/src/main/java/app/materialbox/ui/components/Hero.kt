@@ -94,7 +94,12 @@ fun TitleLogo(
  * title logo, a details line, a View Details button and page dots. Auto-advances.
  */
 @Composable
-fun HeroPager(items: List<MediaItem>, onOpen: (MediaItem) -> Unit, modifier: Modifier = Modifier) {
+fun HeroPager(
+    items: List<MediaItem>,
+    onOpen: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    onCurrentBackdrop: (String?) -> Unit = {},
+) {
     val height = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
     val pager = rememberPagerState { items.size }
 
@@ -107,7 +112,7 @@ fun HeroPager(items: List<MediaItem>, onOpen: (MediaItem) -> Unit, modifier: Mod
 
     Box(modifier.fillMaxWidth().height(height)) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-            HeroPage(items[page], onOpen)
+            HeroPage(items[page], onOpen, current = page == pager.currentPage, onCurrentBackdrop)
         }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
@@ -132,9 +137,10 @@ fun HeroPager(items: List<MediaItem>, onOpen: (MediaItem) -> Unit, modifier: Mod
 }
 
 @Composable
-private fun HeroPage(item: MediaItem, onOpen: (MediaItem) -> Unit) {
+private fun HeroPage(item: MediaItem, onOpen: (MediaItem) -> Unit, current: Boolean, onCurrentBackdrop: (String?) -> Unit) {
     val art = rememberTmdbArt(item)
     val backdrop = item.background ?: art?.backdrop ?: item.poster
+    LaunchedEffect(current, backdrop) { if (current) onCurrentBackdrop(backdrop) }
     val logo = item.logo ?: art?.logo
     val surface = MaterialTheme.colorScheme.surface
 

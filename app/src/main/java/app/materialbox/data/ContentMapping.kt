@@ -2,6 +2,14 @@ package app.materialbox.data
 
 import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
+import app.materialbox.data.model.ExtraInfo
+import app.materialbox.data.model.Person
+import app.materialbox.data.model.Trailer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.Season
@@ -112,8 +120,44 @@ object ContentMapping {
             rating = meta.imdbRating,
             seasons = seasons,
             movie = movie,
+            extra = extraFromMeta(meta),
         )
     }
+
+    /** Credits, trailers and facts the addon provides, read leniently. */
+    fun extraFromMeta(meta: StremioMeta): ExtraInfo {
+        val trailers = (
+            meta.trailerStreams.objects().mapNotNull { o ->
+                o.str("ytId")?.let { Trailer(it, o.str("title") ?: "Trailer") }
+            } + meta.trailers.objects().mapNotNull { o ->
+                o.str("source")?.takeIf { o.str("type").orEmpty().ifEmpty { "Trailer" } == "Trailer" }
+                    ?.let { Trailer(it, "Trailer") }
+            }
+        ).distinctBy { it.youtubeId }
+        return ExtraInfo(
+            directors = meta.director.strings(),
+            writers = meta.writer.strings(),
+            cast = meta.cast.strings().map { Person(it) },
+            trailers = trailers,
+            facts = listOfNotNull(
+                meta.status.strings().firstOrNull()?.let { "Status" to it },
+                meta.country.strings().joinToString().takeIf { it.isNotBlank() }?.let { "Country" to it },
+                meta.awards.strings().firstOrNull()?.let { "Awards" to it },
+            ),
+        )
+    }
+
+    /** A string, or every string in an array; anything else is ignored. */
+    private fun JsonElement?.strings(): List<String> = when (this) {
+        is JsonPrimitive -> listOfNotNull(contentOrNull?.takeIf { isString && it.isNotBlank() })
+        is JsonArray -> mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf { s -> s.isNotBlank() } }
+        else -> emptyList()
+    }.map { it.trim() }.distinct()
+
+    private fun JsonElement?.objects(): List<JsonObject> = (this as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+
+    private fun JsonObject.str(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
 
     /** Details for a movie whose addons serve no meta: the catalog entry is enough to play it. */
     fun movieFromItem(item: MediaItem): Details = Details(

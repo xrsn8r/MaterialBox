@@ -1,0 +1,43 @@
+{
+  "tagline": "A synthetic tagline.",
+  "overview": "Synthetic overview.",
+  "vote_average": 8.26,
+  "vote_count": 1200,
+  "status": "Released",
+  "release_date": "2025-07-18",
+  "original_language": "ja",
+  "budget": 20000000,
+  "revenue": 0,
+  "production_companies": [
+    {"id": 1, "name": "Studio A", "logo_path": "/a.png"},
+    {"id": 2, "name": "Studio B", "logo_path": null}
+  ],
+  "production_countries": [{"iso_3166_1": "JP", "name": "Japan"}],
+  "credits": {
+    "cast": [
+      {"name": "Second Actor", "character": "Role B", "profile_path": "/b.jpg", "order": 1},
+      {"name": "First Actor", "character": "Role A", "profile_path": null, "order": 0}
+    ],
+    "crew": [
+      {"name": "Dir One", "job": "Director", "department": "Directing"},
+      {"name": "Story Person", "job": "Story", "department": "Writing"},
+      {"name": "Screen Writer", "job": "Screenplay", "department": "Writing"},
+      {"name": "Screen Writer", "job": "Writer", "department": "Writing"},
+      {"name": "Composer", "job": "Original Music Composer", "department": "Sound"}
+    ]
+  },
+  "videos": {
+    "results": [
+      {"key": "clip1", "name": "A clip", "site": "YouTube", "type": "Clip", "official": true, "published_at": "2025-06-01T00:00:00.000Z"},
+      {"key": "vimeo1", "name": "Elsewhere", "site": "Vimeo", "type": "Trailer", "official": true},
+      {"key": "tr1", "name": "Main Trailer", "site": "YouTube", "type": "Trailer", "official": true, "published_at": "2025-05-01T00:00:00.000Z"},
+      {"key": "tz1", "name": "Teaser", "site": "YouTube", "type": "Teaser", "official": false}
+    ]
+  },
+  "release_dates": {
+    "results": [
+      {"iso_3166_1": "JP", "release_dates": [{"certification": "PG12", "type": 3}]},
+      {"iso_3166_1": "US", "release_dates": [{"certification": "", "type": 1}, {"certification": "R", "type": 3}]}
+    ]
+  }
+}

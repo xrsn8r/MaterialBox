@@ -57,6 +57,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     val container = LocalAppContainer.current
     val addons by container.addons.addons.collectAsStateWithLifecycle(initialValue = emptyList())
     val engines by container.settings.engines.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val heroHidden by container.settings.heroHidden.collectAsStateWithLifecycle(initialValue = emptySet())
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
@@ -162,7 +163,35 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
-        item { SectionTitle("Stylized titles (TMDB)") }
+        item { SectionTitle("Home hero") }
+        item {
+            Text(
+                "Choose which catalogs the big rotating banner on Home picks titles from. Their rows still appear below it.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        val catalogs = container.content.homeCatalogs(addons)
+        if (catalogs.isEmpty()) {
+            item {
+                Text(
+                    "Add an addon with catalogs to choose from.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(catalogs, key = { "hero:" + it.first }) { (key, title) ->
+            val shown = key !in heroHidden
+            Row(
+                Modifier.fillMaxWidth().clickable { scope.launch { container.settings.setInHero(key, !shown) } },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = shown, onCheckedChange = { on -> scope.launch { container.settings.setInHero(key, on) } })
+            }
+        }
+
+        item { SectionTitle("TMDB enrichment") }
         item { TmdbSettings() }
 
         item { SectionTitle("Updates") }
@@ -219,7 +248,7 @@ private fun TmdbSettings() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Show title logos from TMDB when your addon has none",
+                "Use TMDB for title logos, cast, studios, trailers and more",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -240,7 +269,7 @@ private fun TmdbSettings() {
             ) { Text("Save") }
         }
         Text(
-            "Get a free key at themoviedb.org → Settings → API. Works for titles with IMDb, TMDB or TVDB IDs.",
+            "Get a free key at themoviedb.org → Settings → API. Works for titles with IMDb, TMDB or TVDB IDs. Your addon's descriptions and logos are kept; TMDB fills in the rest.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clickable { uriHandler.openUri("https://www.themoviedb.org/settings/api") },

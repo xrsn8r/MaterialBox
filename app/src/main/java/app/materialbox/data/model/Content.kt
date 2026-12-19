@@ -40,7 +40,50 @@ data class Details(
     val seasons: List<Season>,
     /** Set for movies: the single playable video. */
     val movie: EpisodeItem?,
+    /** Credits and extras from the addon (TMDB, when set up, adds more on the screen). */
+    val extra: ExtraInfo = ExtraInfo(),
 )
+
+data class Person(val name: String, val role: String? = null, val photo: String? = null)
+
+data class Trailer(val youtubeId: String, val name: String, val year: String? = null) {
+    val thumbnail: String get() = "https://img.youtube.com/vi/$youtubeId/hqdefault.jpg"
+    val url: String get() = "https://www.youtube.com/watch?v=$youtubeId"
+}
+
+data class Company(val name: String, val logo: String?)
+
+/** Everything beyond the basics shown on the details page. Empty fields are simply not shown. */
+data class ExtraInfo(
+    val tagline: String? = null,
+    val overview: String? = null,
+    val certification: String? = null,
+    /** TMDB user score, 0–100. */
+    val tmdbScore: Int? = null,
+    val directors: List<String> = emptyList(),
+    val creators: List<String> = emptyList(),
+    val writers: List<String> = emptyList(),
+    val cast: List<Person> = emptyList(),
+    val companies: List<Company> = emptyList(),
+    val trailers: List<Trailer> = emptyList(),
+    /** Label/value pairs for the "Details" section (status, release date, budget…). */
+    val facts: List<Pair<String, String>> = emptyList(),
+) {
+    /** This, with any empty field filled from [fallback]. */
+    fun orElse(fallback: ExtraInfo) = ExtraInfo(
+        tagline = tagline ?: fallback.tagline,
+        overview = overview ?: fallback.overview,
+        certification = certification ?: fallback.certification,
+        tmdbScore = tmdbScore ?: fallback.tmdbScore,
+        directors = directors.ifEmpty { fallback.directors },
+        creators = creators.ifEmpty { fallback.creators },
+        writers = writers.ifEmpty { fallback.writers },
+        cast = cast.ifEmpty { fallback.cast },
+        companies = companies.ifEmpty { fallback.companies },
+        trailers = trailers.ifEmpty { fallback.trailers },
+        facts = facts.ifEmpty { fallback.facts },
+    )
+}
 
 data class Season(val number: Int, val label: String, val episodes: List<EpisodeItem>)
 
@@ -74,4 +117,5 @@ data class StreamOption(
 @Serializable
 data class SubtitleTrack(val url: String, val language: String)
 
-data class HomeRow(val title: String, val items: List<MediaItem>)
+/** A catalog row. [key] identifies the catalog across reloads (addon id/type/catalog id). */
+data class HomeRow(val title: String, val items: List<MediaItem>, val key: String = title)

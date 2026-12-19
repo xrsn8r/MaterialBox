@@ -5,7 +5,16 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.materialbox.data.model.MediaItem
+import app.materialbox.data.model.Company
+import app.materialbox.data.model.ExtraInfo
 import app.materialbox.data.model.MediaKind
+import app.materialbox.data.model.Person
+import app.materialbox.data.model.Trailer
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -48,6 +57,8 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
             it[enabledPref] = enabled
         }
         cache.clear()
+        infoCache.clear()
+        resolved.clear()
     }
 
     /** Logo (and fallback backdrop) for an item, or null if TMDB isn't set up or has none. */
@@ -56,20 +67,59 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
         if (!s.active) return null
         cache[item.id]?.let { return it.takeUnless { a -> a.isEmpty } }
         val ref = TmdbMapping.reference(item.id, item.kind) ?: return null
-        val art = runCatching { fetchArt(s.key, ref) }.getOrNull() ?: return null
+        val art = runCatching { fetchArt(s.key, item.id, ref) }.getOrNull() ?: return null
         cache[item.id] = art
         return art.takeUnless { it.isEmpty }
     }
 
-    private suspend fun fetchArt(key: String, ref: TmdbMapping.Ref): TmdbArt = withContext(Dispatchers.IO) {
+    private val infoCache = ConcurrentHashMap<String, ExtraInfo>()
+    private val resolved = ConcurrentHashMap<String, TmdbMapping.Ref.Direct>()
+
+    /**
+     * Extra details (credits, studios, trailers, certification…) for the details page,
+     * or null if TMDB isn't set up, can't identify the title, or is unreachable.
+     */
+    suspend fun info(item: MediaItem): ExtraInfo? {
+        val s = settings.first()
+        if (!s.active) return null
+        infoCache[item.id]?.let { return it }
+        val ref = TmdbMapping.reference(item.id, item.kind) ?: return null
+        return runCatching {
+            withContext(Dispatchers.IO) {
+                val target = resolve(s.key, item.id, ref) ?: return@withContext null
+                val lang = Locale.getDefault().language
+                val append = if (target.type == "movie") "credits,videos,release_dates" else "credits,videos,content_ratings"
+                val raw = get(
+                    s.key, "${target.type}/${target.id}",
+                    mapOf(
+                        "append_to_response" to append,
+                        "language" to Locale.getDefault().toLanguageTag(),
+                        "include_video_language" to "$lang,en,null",
+                    ),
+                )
+                TmdbMapping.toExtraInfo(
+                    json.decodeFromString(DetailsResponse.serializer(), raw),
+                    isMovie = target.type == "movie",
+                    region = Locale.getDefault().country,
+                )
+            }
+        }.getOrNull()?.also { infoCache[item.id] = it }
+    }
+
+    private fun resolve(key: String, itemId: String, ref: TmdbMapping.Ref): TmdbMapping.Ref.Direct? {
+        resolved[itemId]?.let { return it }
         val target = when (ref) {
             is TmdbMapping.Ref.Direct -> ref
             is TmdbMapping.Ref.External -> {
                 val found = get(key, "find/${ref.id}", mapOf("external_source" to ref.source))
                 TmdbMapping.pickFindResult(json.decodeFromString(FindResponse.serializer(), found), ref.preferMovie)
-                    ?: return@withContext TmdbArt(null, null)
             }
         }
+        return target?.also { resolved[itemId] = it }
+    }
+
+    private suspend fun fetchArt(key: String, itemId: String, ref: TmdbMapping.Ref): TmdbArt = withContext(Dispatchers.IO) {
+        val target = resolve(key, itemId, ref) ?: return@withContext TmdbArt(null, null)
         val langs = TmdbMapping.languages(Locale.getDefault().language)
         val images = json.decodeFromString(
             ImagesResponse.serializer(),
@@ -117,11 +167,85 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
         @SerialName("vote_average") val voteAverage: Double = 0.0,
     )
 
+    @Serializable
+    data class DetailsResponse(
+        val tagline: String? = null,
+        val overview: String? = null,
+        @SerialName("vote_average") val voteAverage: Double = 0.0,
+        @SerialName("vote_count") val voteCount: Int = 0,
+        val status: String? = null,
+        @SerialName("release_date") val releaseDate: String? = null,
+        @SerialName("first_air_date") val firstAirDate: String? = null,
+        @SerialName("last_air_date") val lastAirDate: String? = null,
+        @SerialName("original_language") val originalLanguage: String? = null,
+        val budget: Long = 0,
+        val revenue: Long = 0,
+        @SerialName("production_companies") val companies: List<Org> = emptyList(),
+        val networks: List<Org> = emptyList(),
+        @SerialName("production_countries") val countries: List<Country> = emptyList(),
+        @SerialName("created_by") val createdBy: List<Credit> = emptyList(),
+        @SerialName("number_of_seasons") val seasons: Int? = null,
+        @SerialName("number_of_episodes") val episodes: Int? = null,
+        val credits: Credits? = null,
+        val videos: Videos? = null,
+        @SerialName("release_dates") val releaseDates: Results<RegionReleases>? = null,
+        @SerialName("content_ratings") val contentRatings: Results<RegionRating>? = null,
+    )
+
+    @Serializable
+    data class Org(val name: String, @SerialName("logo_path") val logoPath: String? = null)
+
+    @Serializable
+    data class Country(@SerialName("iso_3166_1") val code: String, val name: String)
+
+    @Serializable
+    data class Credit(
+        val name: String,
+        val character: String? = null,
+        val job: String? = null,
+        val department: String? = null,
+        @SerialName("profile_path") val profilePath: String? = null,
+        val order: Int? = null,
+    )
+
+    @Serializable
+    data class Credits(val cast: List<Credit> = emptyList(), val crew: List<Credit> = emptyList())
+
+    @Serializable
+    data class Videos(val results: List<Video> = emptyList())
+
+    @Serializable
+    data class Video(
+        val key: String,
+        val name: String = "",
+        val site: String = "",
+        val type: String = "",
+        val official: Boolean = false,
+        @SerialName("published_at") val publishedAt: String? = null,
+    )
+
+    @Serializable
+    data class Results<T>(val results: List<T> = emptyList())
+
+    @Serializable
+    data class RegionReleases(
+        @SerialName("iso_3166_1") val region: String,
+        @SerialName("release_dates") val dates: List<ReleaseDate> = emptyList(),
+    )
+
+    @Serializable
+    data class ReleaseDate(val certification: String = "", val type: Int = 0)
+
+    @Serializable
+    data class RegionRating(@SerialName("iso_3166_1") val region: String, val rating: String = "")
+
     private companion object {
         const val API = "https://api.themoviedb.org/3"
         const val IMAGE_BASE = "https://image.tmdb.org/t/p/"
     }
 }
+
+private const val TMDB_IMAGES = "https://image.tmdb.org/t/p/"
 
 data class TmdbArt(val logo: String?, val backdrop: String?) {
     val isEmpty: Boolean get() = logo == null && backdrop == null
@@ -164,6 +288,78 @@ object TmdbMapping {
                 .thenBy { if (it.filePath.endsWith(".png", ignoreCase = true)) 0 else 1 }
                 .thenByDescending { it.voteAverage }
         ).firstOrNull { !it.filePath.endsWith(".svg", ignoreCase = true) }?.filePath
+
+    /** Turns a TMDB details response into what the details page shows. Pure; unit-tested. */
+    fun toExtraInfo(r: TmdbRepository.DetailsResponse, isMovie: Boolean, region: String): ExtraInfo {
+        val regions = listOf(region.uppercase(), "US").distinct()
+        val certification = if (isMovie) {
+            regions.firstNotNullOfOrNull { reg ->
+                r.releaseDates?.results?.firstOrNull { it.region == reg }?.dates
+                    // Prefer the theatrical rating (type 3), then any other.
+                    ?.sortedBy { if (it.type == 3) 0 else 1 }
+                    ?.firstOrNull { it.certification.isNotBlank() }?.certification
+            }
+        } else {
+            regions.firstNotNullOfOrNull { reg ->
+                r.contentRatings?.results?.firstOrNull { it.region == reg }?.rating?.takeIf { it.isNotBlank() }
+            }
+        }
+        val crew = r.credits?.crew.orEmpty()
+        val writers = crew
+            .filter { it.department == "Writing" }
+            .sortedBy { WRITER_JOBS.indexOf(it.job).let { i -> if (i < 0) WRITER_JOBS.size else i } }
+            .map { it.name }.distinct().take(4)
+        val trailers = r.videos?.results.orEmpty()
+            .filter { it.site == "YouTube" }
+            .sortedWith(
+                compareBy<TmdbRepository.Video> { VIDEO_TYPES.indexOf(it.type).let { i -> if (i < 0) VIDEO_TYPES.size else i } }
+                    .thenBy { if (it.official) 0 else 1 }
+            )
+            .take(12)
+            .map { Trailer(it.key, it.name.ifBlank { it.type }, it.publishedAt?.take(4)) }
+        val date = if (isMovie) r.releaseDate else r.firstAirDate
+        val facts = buildList {
+            r.status?.takeIf { it.isNotBlank() }?.let { add("Status" to it) }
+            date?.let(::formatDate)?.let { add((if (isMovie) "Release date" else "First aired") to it) }
+            if (!isMovie) r.lastAirDate?.let(::formatDate)?.let { add("Last aired" to it) }
+            r.seasons?.takeIf { it > 0 }?.let { add("Seasons" to it.toString()) }
+            r.episodes?.takeIf { it > 0 }?.let { add("Episodes" to it.toString()) }
+            r.networks.takeIf { it.isNotEmpty() }?.let { add("Network" to it.joinToString { n -> n.name }) }
+            r.originalLanguage?.let { code ->
+                Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).ifBlank { code }
+            }?.let { add("Original language" to it) }
+            r.countries.takeIf { it.isNotEmpty() }?.let { add("Country" to it.joinToString { c -> c.name }) }
+            r.budget.takeIf { it > 0 }?.let { add("Budget" to money(it)) }
+            r.revenue.takeIf { it > 0 }?.let { add("Revenue" to money(it)) }
+        }
+        return ExtraInfo(
+            tagline = r.tagline?.takeIf { it.isNotBlank() },
+            overview = r.overview?.takeIf { it.isNotBlank() },
+            certification = certification,
+            tmdbScore = if (r.voteCount >= 10) (r.voteAverage * 10).roundToInt() else null,
+            directors = crew.filter { it.job == "Director" }.map { it.name }.distinct(),
+            creators = r.createdBy.map { it.name },
+            writers = writers,
+            cast = r.credits?.cast.orEmpty().sortedBy { it.order ?: Int.MAX_VALUE }.take(20).map {
+                Person(it.name, it.character?.takeIf { c -> c.isNotBlank() }, it.profilePath?.let { p -> TMDB_IMAGES + "w185" + p })
+            },
+            companies = (if (isMovie) r.companies else r.networks + r.companies)
+                .distinctBy { it.name }
+                .take(8)
+                .map { Company(it.name, it.logoPath?.let { p -> TMDB_IMAGES + "w300" + p }) },
+            trailers = trailers,
+            facts = facts,
+        )
+    }
+
+    private val WRITER_JOBS = listOf("Screenplay", "Writer", "Story", "Novel", "Original Story", "Author", "Characters")
+    private val VIDEO_TYPES = listOf("Trailer", "Teaser", "Clip", "Featurette", "Behind the Scenes")
+
+    private fun formatDate(iso: String): String? = runCatching {
+        LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
+    }.getOrNull()
+
+    private fun money(amount: Long): String = "$" + NumberFormat.getIntegerInstance(Locale.US).format(amount)
 
     /** TMDB v4 read-access tokens are JWTs; v3 keys are 32 hex characters. */
     fun isBearerToken(key: String): Boolean = key.startsWith("eyJ")

@@ -70,7 +70,15 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         addon: InstalledAddon, cat: StremioCatalogDef, title: String, extra: Map<String, String>,
     ): HomeRow? = runCatching { client.catalog(addon.baseUrl, cat.type, cat.id, extra) }.getOrNull()
         ?.takeIf { it.isNotEmpty() }
-        ?.let { HomeRow(title, it.map(ContentMapping::toMediaItem)) }
+        ?.let { HomeRow(title, it.map(ContentMapping::toMediaItem), catalogKey(addon, cat)) }
+
+    /** The home catalogs the installed addons declare, as (key, title), for the hero picker. */
+    fun homeCatalogs(all: List<InstalledAddon>): List<Pair<String, String>> = all.flatMap { addon ->
+        if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
+        addon.manifest.catalogs.filter { it.browsable }.map { catalogKey(addon, it) to rowTitle(addon, it, all.size) }
+    }
+
+    private fun catalogKey(addon: InstalledAddon, cat: StremioCatalogDef) = "${addon.manifestUrl}|${cat.type}|${cat.id}"
 
     private fun rowTitle(addon: InstalledAddon, cat: StremioCatalogDef, addonCount: Int): String {
         val name = cat.name?.takeIf { it.isNotBlank() } ?: cat.id
@@ -186,6 +194,18 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setEngine(kind: MediaKind, engine: PlayerEngine) {
         context.dataStore.edit { it[key(kind)] = engine.name }
+    }
+
+    private val heroHiddenKey = stringSetPreferencesKey("hero_hidden_catalogs")
+
+    /** Catalog keys left out of the Home hero; everything is shown by default. */
+    val heroHidden: Flow<Set<String>> = context.dataStore.data.map { it[heroHiddenKey].orEmpty() }
+
+    suspend fun setInHero(catalogKey: String, shown: Boolean) {
+        context.dataStore.edit {
+            val now = it[heroHiddenKey].orEmpty()
+            it[heroHiddenKey] = if (shown) now - catalogKey else now + catalogKey
+        }
     }
 }
 

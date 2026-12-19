@@ -1,5 +1,26 @@
 package app.materialbox.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import app.materialbox.data.model.Company
+import app.materialbox.data.model.ExtraInfo
+import app.materialbox.data.model.Person
+import app.materialbox.data.model.Trailer
+import app.materialbox.ui.ArtworkTheme
+import app.materialbox.ui.rememberArtworkSeed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,9 +114,15 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         .map { list -> list.firstOrNull { it.item.id == initial.id } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** TMDB extras (credits, studios, trailers…); null until loaded or without a TMDB key. */
+    val tmdb = MutableStateFlow<ExtraInfo?>(null)
+
     data class StreamSheet(val episode: EpisodeItem, val state: UiState<StreamRepository.Result>, val noAddons: Boolean = false)
 
-    init { load() }
+    init {
+        load()
+        viewModelScope.launch { tmdb.value = container.tmdb.info(initial) }
+    }
 
     fun load() {
         viewModelScope.launch {
@@ -154,7 +181,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun DetailsScreen(
     initial: MediaItem,
@@ -167,189 +194,516 @@ fun DetailsScreen(
     val state by vm.details.collectAsStateWithLifecycle()
     val sheet by vm.streams.collectAsStateWithLifecycle()
     val resume by vm.resume.collectAsStateWithLifecycle()
+    val tmdb by vm.tmdb.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    Box(Modifier.fillMaxSize()) {
-        when (val s = state) {
-            UiState.Loading -> {
-                Header(initial, null)
-                LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp))
-            }
-            is UiState.Error -> ErrorBox(s.message, onRetry = vm::load)
-            is UiState.Ready -> DetailsContent(
-                details = s.data,
-                resume = resume,
-                onEpisode = { vm.openStreams(s.data, it) },
-            )
-        }
-        FilledTonalIconButton(
-            onClick = onBack,
-            modifier = Modifier.statusBarsPadding().padding(8.dp),
-        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-    }
-
     val ready = (state as? UiState.Ready)?.data
-    val current = sheet
-    if (current != null && ready != null) {
-        StreamPickerSheet(
-            sheet = current,
-            title = DetailsViewModel.episodeLabel(ready, current.episode) +
-                if (ready.movie == null) " · ${current.episode.title}" else "",
-            onDismiss = vm::closeStreams,
-            onOpenSettings = { vm.closeStreams(); onOpenSettings() },
-            onChoose = { option ->
-                scope.launch {
-                    PlaybackHandoff.current = vm.prepare(ready, current.episode, option)
-                    vm.closeStreams()
-                    onPlay()
+    val art = rememberTmdbArt(initial)
+    val backdrop = ready?.background ?: initial.background ?: art?.backdrop ?: initial.poster
+    // The page takes its colours from the artwork, like the Home hero.
+    val seed = rememberArtworkSeed(backdrop)
+
+    ArtworkTheme(seed) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Box(Modifier.fillMaxSize()) {
+                when (val s = state) {
+                    UiState.Loading -> {
+                        Backdrop(initial, backdrop, logo = initial.logo ?: art?.logo, genres = initial.genres)
+                        LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp))
+                    }
+                    is UiState.Error -> ErrorBox(s.message, onRetry = vm::load)
+                    is UiState.Ready -> DetailsContent(
+                        details = s.data,
+                        extra = tmdb?.orElse(s.data.extra) ?: s.data.extra,
+                        backdrop = backdrop,
+                        logo = s.data.logo ?: initial.logo ?: art?.logo,
+                        resume = resume,
+                        onEpisode = { vm.openStreams(s.data, it) },
+                    )
                 }
-            },
-        )
+                FilledTonalIconButton(
+                    onClick = onBack,
+                    modifier = Modifier.statusBarsPadding().padding(8.dp),
+                ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+            }
+
+            val current = sheet
+            if (current != null && ready != null) {
+                StreamPickerSheet(
+                    sheet = current,
+                    title = DetailsViewModel.episodeLabel(ready, current.episode) +
+                        if (ready.movie == null) " · ${current.episode.title}" else "",
+                    onDismiss = vm::closeStreams,
+                    onOpenSettings = { vm.closeStreams(); onOpenSettings() },
+                    onChoose = { option ->
+                        scope.launch {
+                            PlaybackHandoff.current = vm.prepare(ready, current.episode, option)
+                            vm.closeStreams()
+                            onPlay()
+                        }
+                    },
+                )
+            }
+        }
     }
 }
 
+/** Large artwork with the title logo and genres, fading into the page. */
 @Composable
-private fun Header(item: MediaItem, details: Details?) {
-    Box(Modifier.fillMaxWidth().height(320.dp)) {
+private fun Backdrop(item: MediaItem, backdrop: String?, logo: String?, genres: List<String>) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxWidth().height(460.dp)) {
         AsyncImage(
-            model = details?.background ?: item.background ?: item.poster,
+            model = backdrop,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.4f),
+                    0.25f to Color.Transparent,
+                    0.5f to Color.Transparent,
+                    0.85f to bg.copy(alpha = 0.9f),
+                    1f to bg,
+                )
             )
         )
-        Row(
-            Modifier.align(Alignment.BottomStart).padding(16.dp),
-            verticalAlignment = Alignment.Bottom,
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AsyncImage(
-                model = item.poster,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.width(110.dp).aspectRatio(2f / 3f).clip(MaterialTheme.shapes.large),
+            TitleLogo(
+                item = item,
+                logo = logo,
+                maxHeight = 110.dp,
+                textStyle = MaterialTheme.typography.displaySmall,
+                modifier = Modifier.fillMaxWidth(0.75f),
             )
-            Column(Modifier.padding(start = 16.dp)) {
-                val art = rememberTmdbArt(item)
-                TitleLogo(
-                    item = item,
-                    logo = details?.logo ?: item.logo ?: art?.logo,
-                    maxHeight = 90.dp,
-                    textStyle = MaterialTheme.typography.headlineMedium,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.fillMaxWidth(),
+            if (genres.isNotEmpty()) {
+                Text(
+                    genres.take(3).joinToString("  •  "),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
-                val meta = listOfNotNull(details?.year, details?.runtime, details?.rating?.let { "★ $it" }).joinToString("  ·  ")
-                if (meta.isNotEmpty()) {
-                    Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             }
         }
     }
 }
 
 @Composable
-private fun DetailsContent(details: Details, resume: WatchEntry?, onEpisode: (EpisodeItem) -> Unit) {
+private fun DetailsContent(
+    details: Details,
+    extra: ExtraInfo,
+    backdrop: String?,
+    logo: String?,
+    resume: WatchEntry?,
+    onEpisode: (EpisodeItem) -> Unit,
+) {
+    val context = LocalContext.current
+    val allEpisodes = remember(details) { details.seasons.flatMap { it.episodes } }
+    val resumeEpisode = allEpisodes.firstOrNull { it.videoId == resume?.videoId }
     var seasonIndex by rememberSaveable(details.item.id) {
         mutableIntStateOf(
-            // Open on the season of the last-watched episode, if any.
-            details.seasons.indexOfFirst { s -> s.episodes.any { it.videoId == resume?.videoId } }.coerceAtLeast(0)
+            // Open on the season of the last-watched episode, else the first real season.
+            details.seasons.indexOfFirst { s -> s.episodes.any { it.videoId == resume?.videoId } }
+                .takeIf { it >= 0 }
+                ?: details.seasons.indexOfFirst { it.number > 0 }.coerceAtLeast(0)
         )
     }
     val season = details.seasons.getOrNull(seasonIndex)
-
-    LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.navigationBarsPadding()) {
-        item { Header(details.item, details) }
-        if (details.genres.isNotEmpty()) {
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(details.genres) { SuggestionChip(onClick = {}, label = { Text(it) }) }
-                }
-            }
+    fun openTrailer(t: Trailer) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.url)))
+        } catch (_: android.content.ActivityNotFoundException) {
+            // No browser or YouTube app; nothing sensible to do.
         }
-        details.movie?.let { movie ->
-            item {
-                val resuming = resume?.videoId == movie.videoId && resume.positionMs > 0
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = 32.dp),
+        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+    ) {
+        item { Backdrop(details.item, backdrop, logo, details.genres) }
+
+        // Play / resume.
+        item {
+            val target: EpisodeItem? = details.movie ?: resumeEpisode
+                ?: details.seasons.firstOrNull { it.number > 0 }?.episodes?.firstOrNull()
+                ?: allEpisodes.firstOrNull()
+            if (target != null) {
+                val resuming = resume?.videoId == target.videoId && resume.positionMs > 0
+                val label = buildString {
+                    append(if (resuming) "Resume" else "Play")
+                    if (details.movie == null) append("  ·  ").append(DetailsViewModel.episodeLabel(details, target))
+                }
                 Button(
-                    onClick = { onEpisode(movie) },
-                    modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),
+                    onClick = { onEpisode(target) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(56.dp),
                 ) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (resuming) "Resume" else "Play")
+                    Text(label, style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
-        if (details.movie == null && resume != null) {
-            val ep = details.seasons.flatMap { it.episodes }.firstOrNull { it.videoId == resume.videoId }
-            if (ep != null) {
+
+        // Year, runtime, certification, seasons; then ratings.
+        item {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    details.year?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                    details.runtime?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                    extra.certification?.let { Badge(it) }
+                    if (details.movie == null) {
+                        val n = details.seasons.count { it.number > 0 }
+                        if (n > 1) Text("$n seasons", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                if (details.rating != null || extra.tmdbScore != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        details.rating?.let { Rating("IMDb", it, Color(0xFFF5C518)) }
+                        extra.tmdbScore?.let { Rating("TMDB", "$it%", Color(0xFF01B4E4)) }
+                    }
+                }
+            }
+        }
+
+        extra.tagline?.let { tagline ->
+            item {
+                Text(
+                    tagline,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontStyle = FontStyle.Italic,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+        }
+
+        // Credits lines.
+        val creditLines = listOfNotNull(
+            extra.directors.takeIf { it.isNotEmpty() }?.let { (if (it.size > 1) "Directors" else "Director") to it },
+            extra.creators.takeIf { it.isNotEmpty() }?.let { "Created by" to it },
+            extra.writers.takeIf { it.isNotEmpty() }?.let { (if (it.size > 1) "Writers" else "Writer") to it },
+        )
+        if (creditLines.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    creditLines.forEach { (label, names) -> LabelValue(label, names.take(3).joinToString()) }
+                }
+            }
+        }
+
+        (details.description ?: extra.overview)?.let { description ->
+            item { ExpandableText(description, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+        }
+
+        // Episodes, as a horizontal shelf per season.
+        if (details.movie == null && season != null) {
+            if (details.seasons.size > 1) {
                 item {
-                    OutlinedButton(
-                        onClick = { onEpisode(ep) },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(52.dp),
-                    ) { Text("Resume ${resume.episodeLabel}") }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 16.dp),
+                    ) {
+                        items(details.seasons.size) { i ->
+                            FilterChip(
+                                selected = i == seasonIndex,
+                                onClick = { seasonIndex = i },
+                                label = { Text(details.seasons[i].label) },
+                            )
+                        }
+                    }
                 }
+            } else {
+                item { SectionHeader("Episodes") }
             }
-        }
-        details.description?.let {
-            item {
-                Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(16.dp))
-            }
-        }
-        if (details.seasons.size > 1) {
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(details.seasons.size) { i ->
-                        FilterChip(
-                            selected = i == seasonIndex,
-                            onClick = { seasonIndex = i },
-                            label = { Text(details.seasons[i].label) },
+            item(key = "episodes-${season.number}") {
+                val listState = rememberLazyListState(
+                    initialFirstVisibleItemIndex = season.episodes.indexOfFirst { it.videoId == resume?.videoId }.coerceAtLeast(0)
+                )
+                LazyRow(
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(season.episodes, key = { it.videoId }) { ep ->
+                        EpisodeCard(
+                            episode = ep,
+                            label = DetailsViewModel.episodeLabel(details, ep),
+                            progress = resume?.takeIf { it.videoId == ep.videoId }?.progress,
+                            onClick = { onEpisode(ep) },
                         )
                     }
                 }
             }
         }
-        season?.let { s ->
-            items(s.episodes, key = { it.videoId }) { ep ->
-                EpisodeRow(ep, watched = resume?.videoId == ep.videoId, onClick = { onEpisode(ep) })
+
+        if (extra.cast.isNotEmpty()) {
+            item { SectionHeader("Cast") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(extra.cast, key = { it.name + it.role }) { CastMember(it) }
+                }
+            }
+        }
+
+        if (extra.trailers.isNotEmpty()) {
+            item { SectionHeader("Trailers & videos") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(extra.trailers, key = { it.youtubeId }) { TrailerCard(it, onClick = { openTrailer(it) }) }
+                }
+            }
+        }
+
+        if (extra.companies.isNotEmpty()) {
+            item { SectionHeader("Production") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(extra.companies, key = { it.name }) { CompanyCard(it) }
+                }
+            }
+        }
+
+        if (extra.facts.isNotEmpty()) {
+            item { SectionHeader(if (details.movie != null) "Movie details" else "Show details") }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    extra.facts.forEach { (label, value) -> LabelValue(label, value) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EpisodeRow(episode: EpisodeItem, watched: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AsyncImage(
-            model = episode.thumbnail,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .width(140.dp)
-                .aspectRatio(16f / 9f)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+    )
+}
+
+@Composable
+private fun Badge(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun Rating(source: String, value: String, accent: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(source, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, color = accent)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun LabelValue(label: String, value: String) {
+    Row {
+        Text(
+            "$label:",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(140.dp),
         )
-        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+        Text(value, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ExpandableText(text: String, modifier: Modifier = Modifier) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var overflows by remember { mutableStateOf(false) }
+    Column(modifier.animateContentSize()) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = if (expanded) Int.MAX_VALUE else 4,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
+        )
+        if (overflows || expanded) {
             Text(
-                "${episode.number}. ${episode.title}",
+                if (expanded) "Show less" else "Show more",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EpisodeCard(episode: EpisodeItem, label: String, progress: Float?, onClick: () -> Unit) {
+    Column(Modifier.width(260.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onClick)) {
+        Box {
+            AsyncImage(
+                model = episode.thumbnail,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            )
+            progress?.let {
+                LinearProgressIndicator(
+                    progress = { it },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp),
+                )
+            }
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp),
+        )
+        Text(
+            episode.title,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        episode.overview?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CastMember(person: Person) {
+    Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Initials show until (or instead of) the photo.
+            Text(
+                person.name.split(" ").mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (person.photo != null) {
+                AsyncImage(
+                    model = person.photo,
+                    contentDescription = person.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Text(
+            person.name,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        person.role?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrailerCard(trailer: Trailer, onClick: () -> Unit) {
+    Column(Modifier.width(240.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onClick)) {
+        Box(contentAlignment = Alignment.Center) {
+            AsyncImage(
+                model = trailer.thumbnail,
+                contentDescription = trailer.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            )
+            Box(
+                Modifier.size(44.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.PlayArrow, null, tint = Color.White) }
+        }
+        Text(
+            trailer.name,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
+        )
+        trailer.year?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun CompanyCard(company: Company) {
+    // Studio logos are mostly dark-on-transparent, so they sit on a light card like Nuvio's.
+    Box(
+        Modifier
+            .width(150.dp)
+            .height(84.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(Color(0xFFEDEDED))
+            .padding(14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        var failed by remember(company.logo) { mutableStateOf(company.logo == null) }
+        if (!failed) {
+            AsyncImage(
+                model = company.logo,
+                contentDescription = company.name,
+                contentScale = ContentScale.Fit,
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                company.name,
                 style = MaterialTheme.typography.titleSmall,
+                color = Color(0xFF1F1F1F),
+                textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            episode.overview?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (watched) {
-                Text("Last watched", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
         }
     }
 }

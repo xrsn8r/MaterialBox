@@ -31,6 +31,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.update.UpdateState
 import androidx.compose.runtime.remember
@@ -112,10 +116,22 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
         restoreState = true
     }
 
+    // Home takes its colours from the hero artwork; other screens keep the wallpaper theme.
+    var homeSeed by remember { mutableStateOf<Int?>(null) }
+    val onHome = destination?.hasRoute(HomeRoute::class) == true
+
+    ArtworkTheme(if (onHome) homeSeed else null) {
+    // Surface sets the default text colour; without it text outside cards would be black.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Box(Modifier.fillMaxSize()) {
         NavHost(nav, startDestination = HomeRoute, modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
             composable<HomeRoute> {
-                HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = { openTab(SettingsRoute) })
+                HomeScreen(
+                    contentPadding = padding,
+                    onOpen = openDetails,
+                    onOpenSettings = { openTab(SettingsRoute) },
+                    onThemeSeed = { homeSeed = it },
+                )
             }
             composable<SearchRoute> { SearchScreen(contentPadding = padding, onOpen = openDetails) }
             composable<LibraryRoute> { LibraryScreen(contentPadding = padding, onOpen = openDetails) }
@@ -151,6 +167,8 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = if (showBar) padding.calculateBottomPadding() else navInset),
         )
+    }
+    }
     }
 
     val updateState by container.updates.state.collectAsStateWithLifecycle()

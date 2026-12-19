@@ -2,6 +2,20 @@ package app.materialbox.ui
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,40 +74,7 @@ fun FloatingNavBar(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .weight(1f)
-                .height(NavBarControlHeight)
-                .glass(hazeState)
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            items.forEachIndexed { index, item ->
-                val selected = index == selectedIndex
-                val bg by animateColorAsState(
-                    if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                    MaterialTheme.motionScheme.defaultEffectsSpec(),
-                    label = "tab",
-                )
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(bg)
-                        .clickable(role = Role.Tab) { onSelect(index) }
-                        .semantics { contentDescription = item.label; this.selected = selected },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (selected) item.selectedIcon else item.icon,
-                        contentDescription = null,
-                        tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        SwipeablePill(items, selectedIndex, onSelect, hazeState, Modifier.weight(1f))
 
         val searchBg by animateColorAsState(
             if (searchSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
@@ -117,6 +98,87 @@ fun FloatingNavBar(
                 tint = if (searchSelected) MaterialTheme.colorScheme.onSecondaryContainer
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * The tab pill. One highlight slides between tabs; dragging along the pill moves it under the
+ * finger (with a tick at each tab) and opens the tab where the finger lifts.
+ */
+@Composable
+private fun SwipeablePill(
+    items: List<NavBarItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    hazeState: HazeState,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    var dragIndex by remember { mutableStateOf<Int?>(null) }
+    val shown = dragIndex ?: selectedIndex
+    val count = items.size
+
+    BoxWithConstraints(
+        modifier
+            .height(NavBarControlHeight)
+            .glass(hazeState)
+            .padding(6.dp)
+            .pointerInput(count) {
+                fun indexAt(x: Float) = (x / size.width * count).toInt().coerceIn(0, count - 1)
+                fun moveTo(i: Int) {
+                    if (i != dragIndex) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    dragIndex = i
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = { moveTo(indexAt(it.x)) },
+                    onDragEnd = {
+                        dragIndex?.let { if (it != selectedIndex) onSelect(it) }
+                        dragIndex = null
+                    },
+                    onDragCancel = { dragIndex = null },
+                ) { change, _ ->
+                    change.consume()
+                    moveTo(indexAt(change.position.x))
+                }
+            },
+    ) {
+        val tabWidth = maxWidth / count
+        val offset by animateDpAsState(
+            tabWidth * shown.coerceAtLeast(0),
+            MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "indicator",
+        )
+        val indicatorAlpha by animateFloatAsState(if (shown >= 0) 1f else 0f, label = "indicatorAlpha")
+        Box(
+            Modifier
+                .offset(x = offset)
+                .width(tabWidth)
+                .fillMaxHeight()
+                .graphicsLayer { alpha = indicatorAlpha }
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+        )
+        Row(Modifier.fillMaxSize()) {
+            items.forEachIndexed { index, item ->
+                val active = index == shown
+                val tint by animateColorAsState(
+                    if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "tint",
+                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .clickable(role = Role.Tab) { onSelect(index) }
+                        .semantics { contentDescription = item.label; this.selected = index == selectedIndex },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (active) item.selectedIcon else item.icon, contentDescription = null, tint = tint)
+                }
+            }
         }
     }
 }

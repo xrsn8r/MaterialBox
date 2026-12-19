@@ -118,6 +118,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.haze.blur)
     implementation(libs.haze.blur.materials)
+    implementation(libs.material.color.utilities)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

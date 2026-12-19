@@ -23,7 +23,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -439,11 +445,19 @@ private fun Controls(
     if (!scrubbing) slider.value = (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
     val shown = slider.value
 
+    // Equal margins left and right (the larger of the two cutout insets) so the controls stay
+    // centred over the video instead of shifting away from the camera side.
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val safe = WindowInsets.safeDrawing
+    val side = with(density) { maxOf(safe.getLeft(density, direction), safe.getRight(density, direction)).toDp() }
+
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.45f))
-            .safeDrawingPadding()
+            .windowInsetsPadding(safe.only(WindowInsetsSides.Vertical))
+            .padding(horizontal = side)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(8.dp).align(Alignment.TopStart),
