@@ -1,9 +1,16 @@
 name: Release
 
-# Push a tag like v0.1.0 to build a signed release APK and publish a GitHub Release.
+# Two ways to release (both build a signed APK and publish a GitHub Release):
+#  - GitHub: Actions > Release > Run workflow, enter a version like 0.1.0 (the tag is created for you)
+#  - git: push a tag like v0.1.0
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 0.1.0 or 0.2.0-beta1'
+        required: true
 
 permissions:
   contents: write
@@ -14,6 +21,25 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
+
+      - name: Resolve version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="${INPUT_VERSION#v}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::Version must look like 1.2.3 or 1.2.3-beta1 (got '$VERSION')"; exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$VERSION already exists"; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
 
       - name: Check signing secrets
         env:
@@ -47,13 +73,12 @@ jobs:
 
       - name: Build signed release APK
         env:
-          MB_VERSION_NAME: ${{ github.ref_name }}
           MB_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           MB_KEYSTORE_PASSWORD: ${{ secrets.MB_KEYSTORE_PASSWORD }}
           MB_KEY_ALIAS: ${{ secrets.MB_KEY_ALIAS }}
           MB_KEY_PASSWORD: ${{ secrets.MB_KEY_PASSWORD }}
         run: |
-          export MB_VERSION_NAME="${MB_VERSION_NAME#v}"
+          export MB_VERSION_NAME="$VERSION"
           ./gradlew :app:assembleRelease
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/MaterialBox-${MB_VERSION_NAME}.apk"
@@ -69,7 +94,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           PRERELEASE=""
-          case "${{ github.ref_name }}" in *-*) PRERELEASE="--prerelease";; esac
-          gh release create "${{ github.ref_name }}" dist/* \
-            --title "MaterialBox ${{ github.ref_name }}" \
+          case "$VERSION" in *-*) PRERELEASE="--prerelease";; esac
+          # --target creates the tag at this commit when it doesn't exist yet (Run workflow).
+          gh release create "$TAG" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "MaterialBox $TAG" \
             --generate-notes $PRERELEASE

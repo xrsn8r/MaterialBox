@@ -37,9 +37,11 @@ The release workflow refuses to publish if any secret is missing, so a release c
 
 ## Cutting a release
 
-1. Make sure `main` is green in CI.
-2. Tag and push. The tag is the version: `v0.1.0` becomes versionName `0.1.0`, versionCode `100`
-   (`major*10000 + minor*100 + patch`).
+Make sure `main` is green in CI, then either:
+
+- **From GitHub (no tools needed):** Actions → **Release** → **Run workflow**, enter a version such as `0.1.0`,
+  and run it. The workflow creates the `v0.1.0` tag on the latest `main` commit.
+- **From git:** push a tag.
 
 ```bash
 git tag v0.1.0
@@ -49,7 +51,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Tags with a suffix (for example `v0.2.0-beta1`) are published as pre-releases.
+The version becomes versionName `0.1.0` and versionCode `100` (`major*10000 + minor*100 + patch`), and must be higher
+than the last release for the in-app updater to offer it. Versions with a suffix (for example `0.2.0-beta1`) are
+published as pre-releases, which the updater skips.
 
 ## Local release builds
 
