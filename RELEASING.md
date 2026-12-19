@@ -37,23 +37,20 @@ The release workflow refuses to publish if any secret is missing, so a release c
 
 ## Cutting a release
 
-Make sure `main` is green in CI, then either:
+The app's version lives in `version.txt` at the repo root. Any of these publishes a release:
 
-- **From GitHub (no tools needed):** Actions → **Release** → **Run workflow**, enter a version such as `0.1.0`,
-  and run it. The workflow creates the `v0.1.0` tag on the latest `main` commit.
-- **From git:** push a tag.
+- **Bump `version.txt` on `main`** (e.g. `0.1.0` → `0.1.1`) and push, or edit it in GitHub's web editor.
+  The Release workflow sees a version that hasn't been released, builds it and creates the `v0.1.1` tag.
+  Pushes that don't change `version.txt`, or that set an already-released version, publish nothing.
+- **Actions → Release → Run workflow** with a version such as `0.2.0`.
+- **Push a tag** such as `v0.2.0`.
 
-```bash
-git tag v0.1.0
-```
-
-```bash
-git push origin v0.1.0
-```
-
-The version becomes versionName `0.1.0` and versionCode `100` (`major*10000 + minor*100 + patch`), and must be higher
-than the last release for the in-app updater to offer it. Versions with a suffix (for example `0.2.0-beta1`) are
+Each version becomes versionName `0.2.0` and versionCode `200` (`major*10000 + minor*100 + patch`), and must be higher
+than the last release for the in-app updater to offer it. Versions with a suffix (for example `0.3.0-beta1`) are
 published as pre-releases, which the updater skips.
+
+Note: anyone who can push to `main` can publish a release this way. Releases are always signed with the key in the
+repository secrets, so an APK signed by anyone else can never update an installed copy.
 
 ## Local release builds
 

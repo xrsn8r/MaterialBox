@@ -15,8 +15,10 @@ val keystoreProps = Properties().apply {
 fun signingValue(key: String): String? =
     System.getenv(key)?.takeIf { it.isNotBlank() } ?: keystoreProps.getProperty(key)
 
-// Version: CI sets MB_VERSION_NAME from the git tag (v1.2.3 -> 1.2.3).
-val versionNameValue = System.getenv("MB_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1.0"
+// Version: version.txt at the repo root (bumping it on main publishes a release, see RELEASING.md).
+// CI can override it with MB_VERSION_NAME (tag pushes and manual runs).
+val versionNameValue = System.getenv("MB_VERSION_NAME")?.takeIf { it.isNotBlank() }
+    ?: rootProject.file("version.txt").readText().trim()
 val versionCodeValue = versionNameValue.split(".", "-").take(3)
     .map { it.toIntOrNull() ?: 0 }
     .let { (it + listOf(0, 0, 0)).take(3) }
