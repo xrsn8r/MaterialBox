@@ -2,7 +2,17 @@ package app.materialbox.ui
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -103,8 +113,9 @@ fun FloatingNavBar(
 }
 
 /**
- * The tab pill. One highlight slides between tabs; dragging along the pill moves it under the
- * finger (with a tick at each tab) and opens the tab where the finger lifts.
+ * The tab pill. One highlight slides between tabs. Dragging along the pill makes the highlight
+ * follow the finger continuously (with a tick at each tab); on release it snaps to the nearest
+ * tab and opens it. Taps work as usual.
  */
 @Composable
 private fun SwipeablePill(
@@ -115,9 +126,29 @@ private fun SwipeablePill(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    var dragIndex by remember { mutableStateOf<Int?>(null) }
-    val shown = dragIndex ?: selectedIndex
+    val scope = rememberCoroutineScope()
     val count = items.size
+    // The gesture handler outlives recompositions, so it must read the latest values.
+    val currentSelected by rememberUpdatedState(selectedIndex)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+
+    var dragging by remember { mutableStateOf(false) }
+    var hoverIndex by remember { mutableIntStateOf(selectedIndex) }
+    val indicatorX = remember { Animatable(0f) }
+    var tabWidthPx by remember { mutableFloatStateOf(0f) }
+    val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+
+    // Follow the selected tab when not dragging (tab changes, first layout).
+    LaunchedEffect(selectedIndex, tabWidthPx) {
+        if (!dragging && tabWidthPx > 0f && selectedIndex >= 0) {
+            hoverIndex = selectedIndex
+            if (indicatorX.value == 0f && selectedIndex > 0) indicatorX.snapTo(selectedIndex * tabWidthPx)
+            else indicatorX.animateTo(selectedIndex * tabWidthPx, spatial)
+        }
+    }
+
+    val shown = if (dragging) hoverIndex else selectedIndex
+    val indicatorAlpha by animateFloatAsState(if (shown >= 0) 1f else 0f, label = "indicatorAlpha")
 
     BoxWithConstraints(
         modifier
@@ -125,34 +156,36 @@ private fun SwipeablePill(
             .glass(hazeState)
             .padding(6.dp)
             .pointerInput(count) {
-                fun indexAt(x: Float) = (x / size.width * count).toInt().coerceIn(0, count - 1)
-                fun moveTo(i: Int) {
-                    if (i != dragIndex) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    dragIndex = i
+                val tabW = size.width.toFloat() / count
+                fun indexAt(x: Float) = (x / tabW).toInt().coerceIn(0, count - 1)
+                fun follow(x: Float) {
+                    val i = indexAt(x)
+                    if (i != hoverIndex) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    hoverIndex = i
+                    scope.launch { indicatorX.snapTo((x - tabW / 2).coerceIn(0f, tabW * (count - 1))) }
+                }
+                fun release() {
+                    dragging = false
+                    val target = hoverIndex
+                    scope.launch { indicatorX.animateTo(target * tabW, spatial) }
+                    if (target != currentSelected) currentOnSelect(target)
                 }
                 detectHorizontalDragGestures(
-                    onDragStart = { moveTo(indexAt(it.x)) },
-                    onDragEnd = {
-                        dragIndex?.let { if (it != selectedIndex) onSelect(it) }
-                        dragIndex = null
-                    },
-                    onDragCancel = { dragIndex = null },
+                    onDragStart = { dragging = true; follow(it.x) },
+                    onDragEnd = { release() },
+                    onDragCancel = { release() },
                 ) { change, _ ->
                     change.consume()
-                    moveTo(indexAt(change.position.x))
+                    follow(change.position.x)
                 }
             },
     ) {
         val tabWidth = maxWidth / count
-        val offset by animateDpAsState(
-            tabWidth * shown.coerceAtLeast(0),
-            MaterialTheme.motionScheme.fastSpatialSpec(),
-            label = "indicator",
-        )
-        val indicatorAlpha by animateFloatAsState(if (shown >= 0) 1f else 0f, label = "indicatorAlpha")
+        val density = LocalDensity.current
+        SideEffect { tabWidthPx = with(density) { tabWidth.toPx() } }
         Box(
             Modifier
-                .offset(x = offset)
+                .offset { IntOffset(indicatorX.value.roundToInt(), 0) }
                 .width(tabWidth)
                 .fillMaxHeight()
                 .graphicsLayer { alpha = indicatorAlpha }
@@ -164,7 +197,7 @@ private fun SwipeablePill(
                 val active = index == shown
                 val tint by animateColorAsState(
                     if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    MaterialTheme.motionScheme.fastEffectsSpec(),
                     label = "tint",
                 )
                 Box(
