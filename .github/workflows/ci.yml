@@ -32,6 +32,25 @@ jobs:
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug
 
+      # Minified release (debug-signed here) catches R8 problems that unit tests can't see.
+      - name: Build release APK and check R8 kept serializable enum names
+        run: |
+          ./gradlew :app:assembleRelease
+          MAPPING=app/build/outputs/mapping/release/mapping.txt
+          status=0
+          for f in $(grep -rl --include=*.kt -A1 "@Serializable" app/src/main/java); do
+            pkg=$(sed -n 's/^package \(.*\)$/\1/p' "$f")
+            for cls in $(grep -A1 "^@Serializable" "$f" | sed -n 's/^enum class \([A-Za-z0-9_]*\).*/\1/p'); do
+              name="$pkg.$cls"
+              if ! grep -q "^$name -> $name:" "$MAPPING"; then
+                echo "::error::R8 renamed $name; Navigation needs its real name (see proguard-rules.pro)"; status=1
+              else
+                echo "kept $name"
+              fi
+            done
+          done
+          exit $status
+
       - uses: actions/upload-artifact@v6
         with:
           name: materialbox-debug-${{ github.sha }}

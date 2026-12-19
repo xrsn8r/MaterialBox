@@ -12,3 +12,8 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Navigation's type-safe routes find enum argument classes by name (Class.forName on the
+# serial name), so serializable enums must keep their names. Without this, release builds
+# crash at startup while building the nav graph (DetailsRoute.kind: MediaKind).
+-keep @kotlinx.serialization.Serializable enum ** { *; }

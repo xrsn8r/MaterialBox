@@ -20,6 +20,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(0, 0))
         super.onCreate(savedInstanceState)
+        // Last run crashed: show the report (copyable, no adb needed) instead of the app.
+        if (CrashReporter.pending(this) != null) {
+            startActivity(Intent(this, CrashActivity::class.java))
+            finish()
+            return
+        }
         handleIntent(intent)
         val container = (application as MaterialBoxApp).container
         setContent {

@@ -29,6 +29,7 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         container = AppContainer(this)
         // Pick up addon config changes (e.g. a re-configured debrid URL) without blocking startup.
         container.appScope.launch { runCatching { container.addons.refresh() }.onFailure { it.printStackTrace() } }
