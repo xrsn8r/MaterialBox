@@ -24,8 +24,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +47,7 @@ import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.ErrorBox
+import app.materialbox.ui.components.HeroPager
 import app.materialbox.ui.components.LoadingBox
 import app.materialbox.ui.components.MediaRow
 import app.materialbox.ui.components.UiState
@@ -117,17 +116,12 @@ fun HomeScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onOpe
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
-                item {
-                    Text(
-                        "MaterialBox",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
+                val featured = featuredItems(s.data)
+                if (featured.isNotEmpty()) {
+                    item(key = "hero") { HeroPager(featured, onOpen) }
+                } else {
+                    item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }
-                val featured = s.data.flatMap { it.items.take(4) }.filter { it.background != null || it.poster != null }.take(10)
-                if (featured.isNotEmpty()) item { FeaturedCarousel(featured, onOpen) }
                 if (history.isNotEmpty()) item { ContinueWatchingRow(history, onOpen) }
                 if (s.data.isEmpty()) {
                     item {
@@ -162,44 +156,11 @@ private fun Onboarding(onOpenSettings: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FeaturedCarousel(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
-    HorizontalMultiBrowseCarousel(
-        state = rememberCarouselState { items.size },
-        preferredItemWidth = 300.dp,
-        itemSpacing = 8.dp,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.fillMaxWidth().height(220.dp),
-    ) { index ->
-        val item = items[index]
-        Box(
-            Modifier
-                .fillMaxSize()
-                .maskClip(MaterialTheme.shapes.extraLarge)
-                .clickable { onOpen(item) }
-        ) {
-            AsyncImage(
-                model = item.background ?: item.poster,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
-            )
-            Text(
-                item.title,
-                color = Color.White,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
-            )
-        }
-    }
+/** Up to 8 hero items, mixed across rows, preferring ones with a backdrop. */
+private fun featuredItems(rows: List<HomeRow>): List<MediaItem> {
+    val candidates = rows.flatMap { it.items.take(3) }.distinctBy { it.id }
+    return (candidates.filter { it.background != null } + candidates.filter { it.background == null })
+        .take(8)
 }
 
 @Composable

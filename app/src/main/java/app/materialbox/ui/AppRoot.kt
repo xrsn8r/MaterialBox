@@ -3,21 +3,27 @@ package app.materialbox.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -29,7 +35,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.update.UpdateState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -72,19 +77,13 @@ data class DetailsRoute(
     }
 }
 
-private data class TopLevel(
-    val route: Any,
-    val routeClass: KClass<*>,
-    val label: String,
-    val icon: ImageVector,
-    val selectedIcon: ImageVector,
-)
+private data class TopLevel(val route: Any, val routeClass: KClass<*>, val item: NavBarItem)
 
-private val topLevels = listOf(
-    TopLevel(HomeRoute, HomeRoute::class, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
-    TopLevel(SearchRoute, SearchRoute::class, "Search", Icons.Outlined.Search, Icons.Rounded.Search),
-    TopLevel(LibraryRoute, LibraryRoute::class, "Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
-    TopLevel(SettingsRoute, SettingsRoute::class, "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings),
+/** Tabs in the floating pill; Search is the round button beside it. */
+private val pillTabs = listOf(
+    TopLevel(HomeRoute, HomeRoute::class, NavBarItem("Home", Icons.Outlined.Home, Icons.Rounded.Home)),
+    TopLevel(LibraryRoute, LibraryRoute::class, NavBarItem("Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary)),
+    TopLevel(SettingsRoute, SettingsRoute::class, NavBarItem("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)),
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -93,51 +92,30 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val destination = backStack?.destination
-    val showBar = topLevels.any { top -> destination?.hasRoute(top.routeClass) == true }
+    val onSearch = destination?.hasRoute(SearchRoute::class) == true
+    val tabIndex = pillTabs.indexOfFirst { destination?.hasRoute(it.routeClass) == true }
+    val showBar = onSearch || tabIndex >= 0
     val snackbar = remember { SnackbarHostState() }
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
+    val hazeState = rememberHazeState()
+
+    // Screens scroll under the floating bar; this keeps their last items reachable.
+    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val padding = PaddingValues(bottom = navInset + NavBarControlHeight + 32.dp)
 
     val openDetails: (MediaItem) -> Unit = { nav.navigate(DetailsRoute.of(it)) { launchSingleTop = true } }
+    // Standard tab behavior: keep each tab's state, don't stack tabs.
+    fun openTab(route: Any) = nav.navigate(route) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            AnimatedVisibility(showBar, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                ShortNavigationBar {
-                    topLevels.forEach { top ->
-                        val selected = destination?.hasRoute(top.routeClass) == true
-                        ShortNavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                // Standard tab behavior: keep each tab's state, don't stack tabs.
-                                nav.navigate(top.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(if (selected) top.selectedIcon else top.icon, contentDescription = null) },
-                            label = { Text(top.label) },
-                        )
-                    }
-                }
-            }
-        },
-    ) { padding ->
-        NavHost(nav, startDestination = HomeRoute) {
+    Box(Modifier.fillMaxSize()) {
+        NavHost(nav, startDestination = HomeRoute, modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
             composable<HomeRoute> {
-                HomeScreen(
-                    contentPadding = padding,
-                    onOpen = openDetails,
-                    onOpenSettings = {
-                        nav.navigate(SettingsRoute) {
-                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                )
+                HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = { openTab(SettingsRoute) })
             }
             composable<SearchRoute> { SearchScreen(contentPadding = padding, onOpen = openDetails) }
             composable<LibraryRoute> { LibraryScreen(contentPadding = padding, onOpen = openDetails) }
@@ -147,11 +125,32 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
                     initial = entry.toRoute<DetailsRoute>().toItem(),
                     onBack = { nav.popBackStack() },
                     onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } },
-                    onOpenSettings = { nav.navigate(SettingsRoute) { launchSingleTop = true } },
+                    onOpenSettings = { openTab(SettingsRoute) },
                 )
             }
             composable<PlayerRoute> { PlayerScreen(onExit = { nav.popBackStack() }) }
         }
+
+        AnimatedVisibility(
+            showBar,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            FloatingNavBar(
+                items = pillTabs.map { it.item },
+                selectedIndex = tabIndex,
+                onSelect = { openTab(pillTabs[it].route) },
+                searchSelected = onSearch,
+                onSearch = { openTab(SearchRoute) },
+                hazeState = hazeState,
+            )
+        }
+
+        SnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = if (showBar) padding.calculateBottomPadding() else navInset),
+        )
     }
 
     val updateState by container.updates.state.collectAsStateWithLifecycle()

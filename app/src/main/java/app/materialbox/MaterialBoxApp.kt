@@ -6,6 +6,7 @@ import app.materialbox.data.ContentRepository
 import app.materialbox.data.LibraryRepository
 import app.materialbox.data.SettingsRepository
 import app.materialbox.data.StreamRepository
+import app.materialbox.data.TmdbRepository
 import app.materialbox.data.stremio.StremioClient
 import app.materialbox.update.UpdateController
 import app.materialbox.update.Updater
@@ -60,5 +61,6 @@ class AppContainer(app: Application) {
     val streams = StreamRepository(stremio)
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)
+    val tmdb = TmdbRepository(app, http)
     val updates = UpdateController(app, Updater(app, http), appScope)
 }

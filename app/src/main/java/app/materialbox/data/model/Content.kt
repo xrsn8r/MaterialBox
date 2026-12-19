@@ -19,6 +19,11 @@ data class MediaItem(
     val background: String? = null,
     val description: String? = null,
     val year: String? = null,
+    /** Stylized title image, from the addon or TMDB. */
+    val logo: String? = null,
+    val genres: List<String> = emptyList(),
+    val runtime: String? = null,
+    val rating: String? = null,
 )
 
 data class Details(

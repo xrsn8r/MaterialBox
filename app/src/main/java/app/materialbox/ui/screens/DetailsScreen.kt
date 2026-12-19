@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -70,6 +71,8 @@ import app.materialbox.player.PlaybackRequest
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.ErrorBox
 import app.materialbox.ui.components.UiState
+import app.materialbox.ui.components.TitleLogo
+import app.materialbox.ui.components.rememberTmdbArt
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -230,7 +233,15 @@ private fun Header(item: MediaItem, details: Details?) {
                 modifier = Modifier.width(110.dp).aspectRatio(2f / 3f).clip(MaterialTheme.shapes.large),
             )
             Column(Modifier.padding(start = 16.dp)) {
-                Text(item.title, style = MaterialTheme.typography.headlineMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                val art = rememberTmdbArt(item)
+                TitleLogo(
+                    item = item,
+                    logo = details?.logo ?: item.logo ?: art?.logo,
+                    maxHeight = 90.dp,
+                    textStyle = MaterialTheme.typography.headlineMedium,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 val meta = listOfNotNull(details?.year, details?.runtime, details?.rating?.let { "★ $it" }).joinToString("  ·  ")
                 if (meta.isNotEmpty()) {
                     Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

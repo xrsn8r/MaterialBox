@@ -1,0 +1,197 @@
+package app.materialbox.ui.components
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.materialbox.data.TmdbArt
+import app.materialbox.data.model.MediaItem
+import app.materialbox.data.model.MediaKind
+import app.materialbox.ui.LocalAppContainer
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
+
+/** TMDB artwork for an item (null until loaded, or when TMDB isn't set up). */
+@Composable
+fun rememberTmdbArt(item: MediaItem): TmdbArt? {
+    val tmdb = LocalAppContainer.current.tmdb
+    val art by produceState<TmdbArt?>(null, item.id) { value = tmdb.art(item) }
+    return art
+}
+
+/** Stylized title: addon logo, then TMDB logo, then text. Falls back to text if the image fails. */
+@Composable
+fun TitleLogo(
+    item: MediaItem,
+    logo: String?,
+    maxHeight: Dp,
+    textStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Center,
+) {
+    var failed by remember(logo) { mutableStateOf(false) }
+    if (logo != null && !failed) {
+        AsyncImage(
+            model = logo,
+            contentDescription = item.title,
+            contentScale = ContentScale.Fit,
+            onError = { failed = true },
+            modifier = modifier.heightIn(max = maxHeight),
+        )
+    } else {
+        Text(
+            item.title,
+            style = textStyle,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            textAlign = textAlign,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
+    }
+}
+
+/**
+ * Full-bleed hero (Nuvio-style): swipeable backdrops under the status bar with the
+ * title logo, a details line, a View Details button and page dots. Auto-advances.
+ */
+@Composable
+fun HeroPager(items: List<MediaItem>, onOpen: (MediaItem) -> Unit, modifier: Modifier = Modifier) {
+    val height = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
+    val pager = rememberPagerState { items.size }
+
+    // Advance every 7 s; touching the pager restarts the timer (settledPage changes).
+    LaunchedEffect(pager.settledPage, items.size) {
+        if (items.size < 2) return@LaunchedEffect
+        delay(7_000)
+        pager.animateScrollToPage((pager.settledPage + 1) % items.size)
+    }
+
+    Box(modifier.fillMaxWidth().height(height)) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            HeroPage(items[page], onOpen)
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            repeat(items.size) { i ->
+                val selected = i == pager.currentPage
+                val width by animateDpAsState(if (selected) 28.dp else 8.dp, label = "dot")
+                Box(
+                    Modifier
+                        .height(8.dp)
+                        .width(width)
+                        .background(
+                            if (selected) Color.White else Color.White.copy(alpha = 0.45f),
+                            CircleShape,
+                        )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroPage(item: MediaItem, onOpen: (MediaItem) -> Unit) {
+    val art = rememberTmdbArt(item)
+    val backdrop = item.background ?: art?.backdrop ?: item.poster
+    val logo = item.logo ?: art?.logo
+    val surface = MaterialTheme.colorScheme.surface
+
+    Box(Modifier.fillMaxSize()) {
+        AsyncImage(
+            model = backdrop,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Darken the top for the status bar, and fade into the page at the bottom.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.45f),
+                    0.25f to Color.Transparent,
+                    0.55f to Color.Transparent,
+                    0.85f to surface.copy(alpha = 0.85f),
+                    1f to surface,
+                )
+            )
+        )
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TitleLogo(
+                item = item,
+                logo = logo,
+                maxHeight = 120.dp,
+                textStyle = MaterialTheme.typography.displaySmall,
+                modifier = Modifier.fillMaxWidth(0.8f).animateContentSize(),
+            )
+            val kind = when (item.kind) {
+                MediaKind.ANIME -> "Anime"
+                MediaKind.MOVIE -> "Movie"
+                MediaKind.SERIES -> "Series"
+            }
+            val line = listOfNotNull(kind, item.genres.firstOrNull(), item.runtime, item.year?.take(4))
+                .joinToString("  •  ")
+            Text(line, style = MaterialTheme.typography.titleSmall, color = Color.White, textAlign = TextAlign.Center)
+            item.rating?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    "IMDb $it",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    modifier = Modifier
+                        .border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+            Button(
+                onClick = { onOpen(item) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                modifier = Modifier.padding(top = 4.dp).height(52.dp).width(200.dp),
+            ) { Text("View Details", style = MaterialTheme.typography.titleMedium) }
+        }
+    }
+}

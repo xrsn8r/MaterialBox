@@ -162,4 +162,6 @@ data class StremioMetaPreview(
     val description: String? = null,
     val releaseInfo: String? = null,
     val imdbRating: String? = null,
+    val genres: List<String>? = null,
+    val runtime: String? = null,
 )

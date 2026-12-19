@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,9 +21,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -155,6 +162,9 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
 
+        item { SectionTitle("Stylized titles (TMDB)") }
+        item { TmdbSettings() }
+
         item { SectionTitle("Updates") }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -192,4 +202,48 @@ private fun SectionTitle(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 16.dp),
     )
+}
+
+/** TMDB key and toggle. The key is stored only on this device. */
+@Composable
+private fun TmdbSettings() {
+    val tmdb = LocalAppContainer.current.tmdb
+    val saved by tmdb.settings.collectAsStateWithLifecycle(initialValue = null)
+    val scope = rememberCoroutineScope()
+    val current = saved ?: return
+    val keyField = rememberTextFieldState(current.key)
+    LaunchedEffect(current.key) { keyField.setTextAndPlaceCursorAtEnd(current.key) }
+    val key = keyField.text.toString()
+    val uriHandler = LocalUriHandler.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Show title logos from TMDB when your addon has none",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = current.enabled,
+                onCheckedChange = { on -> scope.launch { tmdb.save(current.key, on) } },
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedSecureTextField(
+                state = keyField,
+                label = { Text("TMDB API key or read access token") },
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                enabled = key.trim() != current.key,
+                onClick = { scope.launch { tmdb.save(key, current.enabled) } },
+            ) { Text("Save") }
+        }
+        Text(
+            "Get a free key at themoviedb.org → Settings → API. Works for titles with IMDb, TMDB or TVDB IDs.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { uriHandler.openUri("https://www.themoviedb.org/settings/api") },
+        )
+    }
 }

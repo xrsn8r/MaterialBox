@@ -38,6 +38,10 @@ object ContentMapping {
         background = preview.background,
         description = preview.description,
         year = preview.releaseInfo,
+        logo = preview.logo,
+        genres = preview.genres.orEmpty(),
+        runtime = preview.runtime,
+        rating = preview.imdbRating,
     )
 
     fun toDetails(item: MediaItem, meta: StremioMeta): Details {
@@ -96,6 +100,7 @@ object ContentMapping {
                 title = meta.name ?: item.title,
                 poster = meta.poster ?: item.poster,
                 background = meta.background ?: item.background,
+                logo = meta.logo ?: item.logo,
             ),
             streamType = if (isMovie) "movie" else meta.type.takeIf { it != "movie" } ?: "series",
             description = meta.description ?: item.description,
