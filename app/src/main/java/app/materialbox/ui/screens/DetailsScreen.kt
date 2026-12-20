@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.PosterCard
+import app.materialbox.data.resolveRelated
+import app.materialbox.data.model.RelatedTitle
+import app.materialbox.data.model.ScoreRating
 import app.materialbox.data.StreamInfo
 import app.materialbox.data.setWatchlisted
 import app.materialbox.data.SimklStatus
@@ -163,12 +167,14 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
 
     /** TMDB extras (credits, studios, trailers…); null until loaded or without a TMDB key. */
     val tmdb = MutableStateFlow<ExtraInfo?>(null)
+    val ratings = MutableStateFlow<List<ScoreRating>>(emptyList())
 
     data class StreamSheet(val episode: EpisodeItem, val state: UiState<StreamRepository.Result>, val noAddons: Boolean = false)
 
     init {
         load()
         viewModelScope.launch { tmdb.value = container.tmdb.info(initial) }
+        viewModelScope.launch { ratings.value = container.mdblist.ratings(initial) }
     }
 
     fun load() {
@@ -254,6 +260,7 @@ fun DetailsScreen(
     onBack: () -> Unit,
     onPlay: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpen: (MediaItem) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val vm = viewModel(key = initial.id) { DetailsViewModel(container, initial) }
@@ -261,6 +268,7 @@ fun DetailsScreen(
     val sheet by vm.streams.collectAsStateWithLifecycle()
     val resume by vm.resume.collectAsStateWithLifecycle()
     val tmdb by vm.tmdb.collectAsStateWithLifecycle()
+    val ratings by vm.ratings.collectAsStateWithLifecycle()
     val watched by vm.watched.collectAsStateWithLifecycle()
     val onWatchlist by vm.onWatchlist.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
@@ -295,6 +303,14 @@ fun DetailsScreen(
                         onToggleWatchlist = { vm.toggleWatchlist(s.data.item) },
                         onToggleWatched = { vm.toggleWatched(s.data, it) },
                         onEpisode = { vm.openStreams(s.data, it) },
+                        ratings = ratings,
+                        onRelated = { title ->
+                            scope.launch {
+                                val item = container.resolveRelated(title)
+                                if (item != null) onOpen(item)
+                                else android.widget.Toast.makeText(context, "Couldn't find ${title.title} in your addons", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        },
                     )
                 }
                 FilledTonalIconButton(
@@ -398,6 +414,8 @@ private fun DetailsContent(
     downloaded: Set<String>,
     onWatchlist: Boolean,
     onToggleWatchlist: () -> Unit,
+    ratings: List<ScoreRating>,
+    onRelated: (RelatedTitle) -> Unit,
     onToggleWatched: (EpisodeItem) -> Unit,
     onEpisode: (EpisodeItem) -> Unit,
 ) {
@@ -480,10 +498,17 @@ private fun DetailsContent(
                         if (n > 1) Text("$n seasons", style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                if (details.rating != null || extra.tmdbScore != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        details.rating?.let { Rating("IMDb", it, Color(0xFFF5C518)) }
+                if (details.rating != null || extra.tmdbScore != null || ratings.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // MDBList's IMDb score replaces the addon's when both exist.
+                        if (ratings.none { it.source == "IMDb" }) details.rating?.let { Rating("IMDb", it, Color(0xFFF5C518)) }
+                        ratings.firstOrNull { it.source == "IMDb" }?.let { Rating(it.source, it.value, Color(it.accent)) }
                         extra.tmdbScore?.let { Rating("TMDB", "$it%", Color(0xFF01B4E4)) }
+                        ratings.filter { it.source != "IMDb" }.forEach { Rating(it.source, it.value, Color(it.accent)) }
                     }
                 }
             }
@@ -578,6 +603,24 @@ private fun DetailsContent(
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(extra.trailers, key = { it.youtubeId }) { TrailerCard(it, onClick = { openTrailer(it) }) }
+                }
+            }
+        }
+
+        if (extra.collection.isNotEmpty()) {
+            item { SectionHeader(extra.collectionName ?: "Collection") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(extra.collection, key = { "c" + it.tmdbId }) { t -> PosterCard(t.preview(), onClick = { onRelated(t) }) }
+                }
+            }
+        }
+
+        if (extra.similar.isNotEmpty()) {
+            item { SectionHeader("More like this") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(extra.similar, key = { "s" + it.tmdbId }) { t -> PosterCard(t.preview(), onClick = { onRelated(t) }) }
                 }
             }
         }

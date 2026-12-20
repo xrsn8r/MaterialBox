@@ -89,6 +89,11 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         return if (addonCount > 1) "$base (${addon.manifest.name})" else base
     }
 
+    /** Whether any installed addon can describe this ID (e.g. a tvdb: ID for series). */
+    suspend fun metaSupports(type: String, id: String): Boolean = installed().any { addon ->
+        addon.manifest.metaResource?.let { it.supportsType(type) && it.supportsPrefix(id) } == true
+    }
+
     /** Meta from the first addon that serves this type and ID; movies still play without one. */
     suspend fun details(item: MediaItem): Details {
         for (addon in installed()) {
@@ -213,6 +218,7 @@ enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK
 enum class PlayerEngine(val label: String) { MPV("mpv"), EXOPLAYER("ExoPlayer") }
 
 private const val MAX_REMEMBERED_SHOWS = 500
+private const val MAX_RECENT_SEARCHES = 12
 
 class SettingsRepository(private val context: Context) {
     private fun key(kind: MediaKind) = stringPreferencesKey("player_${kind.name.lowercase()}")
@@ -239,6 +245,29 @@ class SettingsRepository(private val context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[themeModeKey] = mode.name }
     }
+
+    private val recentSearchesKey = stringPreferencesKey("recent_searches")
+    private val stringList = ListSerializer(kotlinx.serialization.serializer<String>())
+
+    val recentSearches: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        prefs[recentSearchesKey]?.let { runCatching { prefsJson.decodeFromString(stringList, it) }.getOrNull() }.orEmpty()
+    }
+
+    private suspend fun editRecent(change: (List<String>) -> List<String>) {
+        context.dataStore.edit { prefs ->
+            val list = prefs[recentSearchesKey]?.let { runCatching { prefsJson.decodeFromString(stringList, it) }.getOrNull() }.orEmpty()
+            prefs[recentSearchesKey] = prefsJson.encodeToString(stringList, change(list))
+        }
+    }
+
+    suspend fun addRecentSearch(query: String) {
+        val q = query.trim().takeIf { it.length >= 2 } ?: return
+        editRecent { list -> (listOf(q) + list.filterNot { it.equals(q, ignoreCase = true) }).take(MAX_RECENT_SEARCHES) }
+    }
+
+    suspend fun removeRecentSearch(query: String) = editRecent { list -> list - query }
+
+    suspend fun clearRecentSearches() = editRecent { emptyList() }
 
     private val showTracksKey = stringPreferencesKey("show_tracks")
     private val showTracksSerializer = kotlinx.serialization.builtins.MapSerializer(

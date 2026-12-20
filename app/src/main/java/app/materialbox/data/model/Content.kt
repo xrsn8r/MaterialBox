@@ -68,6 +68,11 @@ data class ExtraInfo(
     val trailers: List<Trailer> = emptyList(),
     /** Label/value pairs for the "Details" section (status, release date, budget…). */
     val facts: List<Pair<String, String>> = emptyList(),
+    /** TMDB recommendations ("More like this"). */
+    val similar: List<RelatedTitle> = emptyList(),
+    /** The film series this movie belongs to, and its films in release order. */
+    val collectionName: String? = null,
+    val collection: List<RelatedTitle> = emptyList(),
 ) {
     /** This, with any empty field filled from [fallback]. */
     fun orElse(fallback: ExtraInfo) = ExtraInfo(
@@ -82,8 +87,37 @@ data class ExtraInfo(
         companies = companies.ifEmpty { fallback.companies },
         trailers = trailers.ifEmpty { fallback.trailers },
         facts = facts.ifEmpty { fallback.facts },
+        similar = similar.ifEmpty { fallback.similar },
+        collectionName = collectionName ?: fallback.collectionName,
+        collection = collection.ifEmpty { fallback.collection },
     )
 }
+
+/** A title from TMDB, resolved to a Stremio ID only when opened. */
+data class RelatedTitle(
+    val tmdbId: Int,
+    val isMovie: Boolean,
+    val title: String,
+    val poster: String?,
+    val backdrop: String?,
+    val year: String?,
+    /** Japanese animation: opened as anime (TVDB ID when an addon supports it). */
+    val anime: Boolean,
+) {
+    /** For display in poster rows before it is resolved. */
+    fun preview() = MediaItem(
+        id = "tmdb:${if (isMovie) "movie" else "tv"}:$tmdbId",
+        type = if (isMovie) "movie" else "series",
+        kind = if (isMovie) MediaKind.MOVIE else if (anime) MediaKind.ANIME else MediaKind.SERIES,
+        title = title,
+        poster = poster,
+        background = backdrop,
+        year = year,
+    )
+}
+
+/** A score from one ratings site, as shown on the details page. */
+data class ScoreRating(val source: String, val value: String, val accent: Long)
 
 data class Season(val number: Int, val label: String, val episodes: List<EpisodeItem>)
 

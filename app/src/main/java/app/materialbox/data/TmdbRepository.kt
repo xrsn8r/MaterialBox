@@ -10,6 +10,7 @@ import app.materialbox.data.model.ExtraInfo
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.Person
 import app.materialbox.data.model.Trailer
+import app.materialbox.data.model.RelatedTitle
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -88,7 +89,7 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
             withContext(Dispatchers.IO) {
                 val target = resolve(s.key, item.id, ref) ?: return@withContext null
                 val lang = Locale.getDefault().language
-                val append = if (target.type == "movie") "credits,videos,release_dates" else "credits,videos,content_ratings"
+                val append = if (target.type == "movie") "credits,videos,release_dates,recommendations" else "credits,videos,content_ratings,recommendations"
                 val raw = get(
                     s.key, "${target.type}/${target.id}",
                     mapOf(
@@ -97,13 +98,38 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
                         "include_video_language" to "$lang,en,null",
                     ),
                 )
-                TmdbMapping.toExtraInfo(
-                    json.decodeFromString(DetailsResponse.serializer(), raw),
-                    isMovie = target.type == "movie",
-                    region = Locale.getDefault().country,
+                val details = json.decodeFromString(DetailsResponse.serializer(), raw)
+                val info = TmdbMapping.toExtraInfo(details, isMovie = target.type == "movie", region = Locale.getDefault().country)
+                // Films in a series (e.g. the other Dune films), oldest first.
+                val collection = details.collection?.let { ref ->
+                    runCatching {
+                        json.decodeFromString(
+                            CollectionResponse.serializer(),
+                            get(s.key, "collection/${ref.id}", mapOf("language" to Locale.getDefault().toLanguageTag())),
+                        )
+                    }.getOrNull()
+                }
+                if (collection == null || collection.parts.size < 2) info
+                else info.copy(
+                    collectionName = collection.name,
+                    collection = TmdbMapping.collectionParts(collection.parts),
                 )
             }
         }.getOrNull()?.also { infoCache[item.id] = it }
+    }
+
+    /** IMDb and TVDB IDs for a TMDB title, to open it through the addons. */
+    suspend fun externalIds(title: RelatedTitle): ExternalIds? {
+        val s = settings.first()
+        if (s.key.isBlank()) return null
+        return runCatching {
+            withContext(Dispatchers.IO) {
+                json.decodeFromString(
+                    ExternalIds.serializer(),
+                    get(s.key, "${if (title.isMovie) "movie" else "tv"}/${title.tmdbId}/external_ids", emptyMap()),
+                )
+            }
+        }.getOrNull()
     }
 
     private fun resolve(key: String, itemId: String, ref: TmdbMapping.Ref): TmdbMapping.Ref.Direct? {
@@ -190,6 +216,31 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
         val videos: Videos? = null,
         @SerialName("release_dates") val releaseDates: Results<RegionReleases>? = null,
         @SerialName("content_ratings") val contentRatings: Results<RegionRating>? = null,
+        val recommendations: Results<TmdbTitle>? = null,
+        @SerialName("belongs_to_collection") val collection: IdOnly? = null,
+    )
+
+    @Serializable
+    data class TmdbTitle(
+        val id: Int,
+        val title: String? = null,
+        val name: String? = null,
+        @SerialName("poster_path") val posterPath: String? = null,
+        @SerialName("backdrop_path") val backdropPath: String? = null,
+        @SerialName("release_date") val releaseDate: String? = null,
+        @SerialName("first_air_date") val firstAirDate: String? = null,
+        @SerialName("genre_ids") val genreIds: List<Int> = emptyList(),
+        @SerialName("original_language") val originalLanguage: String? = null,
+        @SerialName("media_type") val mediaType: String? = null,
+    )
+
+    @Serializable
+    data class CollectionResponse(val name: String, val parts: List<TmdbTitle> = emptyList())
+
+    @Serializable
+    data class ExternalIds(
+        @SerialName("imdb_id") val imdb: String? = null,
+        @SerialName("tvdb_id") val tvdb: Int? = null,
     )
 
     @Serializable
@@ -289,6 +340,29 @@ object TmdbMapping {
                 .thenByDescending { it.voteAverage }
         ).firstOrNull { !it.filePath.endsWith(".svg", ignoreCase = true) }?.filePath
 
+    /** A TMDB search/recommendation entry as a [RelatedTitle]; null without a poster. */
+    fun toRelated(t: TmdbRepository.TmdbTitle, defaultMovie: Boolean): RelatedTitle? {
+        val isMovie = when (t.mediaType) { "movie" -> true; "tv" -> false; null -> defaultMovie; else -> return null }
+        val poster = t.posterPath ?: return null
+        val title = (if (isMovie) t.title else t.name) ?: t.title ?: t.name ?: return null
+        return RelatedTitle(
+            tmdbId = t.id,
+            isMovie = isMovie,
+            title = title,
+            poster = TMDB_IMAGES + "w342" + poster,
+            backdrop = t.backdropPath?.let { TMDB_IMAGES + "w1280" + it },
+            year = (t.releaseDate ?: t.firstAirDate)?.take(4)?.takeIf { it.length == 4 },
+            anime = ANIMATION_GENRE in t.genreIds && t.originalLanguage == "ja",
+        )
+    }
+
+    /** A collection's films, released ones in release order, upcoming ones last. */
+    fun collectionParts(parts: List<TmdbRepository.TmdbTitle>): List<RelatedTitle> =
+        parts.sortedWith(compareBy({ it.releaseDate.isNullOrBlank() }, { it.releaseDate }))
+            .mapNotNull { toRelated(it, defaultMovie = true) }
+
+    private const val ANIMATION_GENRE = 16
+
     /** Turns a TMDB details response into what the details page shows. Pure; unit-tested. */
     fun toExtraInfo(r: TmdbRepository.DetailsResponse, isMovie: Boolean, region: String): ExtraInfo {
         val regions = listOf(region.uppercase(), "US").distinct()
@@ -333,6 +407,7 @@ object TmdbMapping {
             r.revenue.takeIf { it > 0 }?.let { add("Revenue" to money(it)) }
         }
         return ExtraInfo(
+            similar = r.recommendations?.results.orEmpty().mapNotNull { toRelated(it, isMovie) }.take(20),
             tagline = r.tagline?.takeIf { it.isNotBlank() },
             overview = r.overview?.takeIf { it.isNotBlank() },
             certification = certification,

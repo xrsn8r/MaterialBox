@@ -1,5 +1,7 @@
 package app.materialbox.player
 
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.layout.height
@@ -305,6 +307,8 @@ fun PlayerScreen(onExit: () -> Unit) {
         segments = if (skipMode == SkipMode.OFF || request.item.kind != MediaKind.ANIME || ep == null) emptyList()
         else container.skips.segments(request.item.id, request.item.title, ep.season, ep.number)
     }
+    // Segments whose skip button was closed with the X; they stay hidden for this episode.
+    val dismissedSegments = remember(request.videoId) { mutableStateListOf<SkipSegment>() }
     val activeSegment = segments.firstOrNull { state.positionMs >= it.startMs && state.positionMs < it.endMs - 1_000 }
     // Automatic skipping jumps each segment once, so seeking back into it lets you watch it.
     val autoSkipped = remember(request.videoId) { mutableSetOf<SkipSegment>() }
@@ -539,7 +543,7 @@ fun PlayerScreen(onExit: () -> Unit) {
 
         // Skip opening/ending, bottom right above the seek bar.
         AnimatedVisibility(
-            visible = activeSegment != null && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible,
+            visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -548,17 +552,23 @@ fun PlayerScreen(onExit: () -> Unit) {
                 .padding(end = 24.dp, bottom = 112.dp),
         ) {
             val seg = activeSegment
-            Row(
-                Modifier
-                    .height(48.dp)
-                    .glass(haze, CircleShape)
-                    .clickable { seg?.let { controller.seekTo(it.endMs) } }
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White)
-                Text(seg?.kind?.label ?: "Skip", color = Color.White, style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Not wanted this time: hide the button for this segment.
+                GlassIconButton(haze, onClick = { seg?.let { dismissedSegments += it } }, size = 40.dp) {
+                    Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Row(
+                    Modifier
+                        .height(48.dp)
+                        .glass(haze, CircleShape)
+                        .clickable { seg?.let { controller.seekTo(it.endMs) } }
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White)
+                    Text(seg?.kind?.label ?: "Skip", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
 

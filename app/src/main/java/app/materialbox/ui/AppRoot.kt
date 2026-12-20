@@ -192,6 +192,7 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
                         onBack = { nav.popBackStack() },
                         onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } },
                         onOpenSettings = openAddonSettings,
+                        onOpen = openDetails,
                     )
                 }
             }

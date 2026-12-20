@@ -1,5 +1,6 @@
 package app.materialbox
 
+import app.materialbox.data.MdbListRepository
 import android.app.Application
 import app.materialbox.data.AddonRepository
 import app.materialbox.data.DownloadRepository
@@ -70,6 +71,7 @@ class AppContainer(app: Application) {
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)
     val tmdb = TmdbRepository(app, http)
+    val mdblist = MdbListRepository(app, http)
     val anime = AnimeMapping(http)
     val simkl = SimklRepository(app, http, anime)
     val skips = SkipTimesRepository(http, anime, settings)

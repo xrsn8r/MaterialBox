@@ -305,6 +305,8 @@ fun SettingsScreen(
             item { SimklSettings() }
             item { SectionTitle("TMDB enrichment") }
             item { TmdbSettings() }
+            item { SectionTitle("Ratings (MDBList)") }
+            item { MdbListSettings() }
             }
             SettingsCategory.ADVANCED -> {
             item { MpvConfigSettings() }
@@ -346,7 +348,7 @@ enum class SettingsCategory(val title: String, val summary: String, val icon: Im
     PLAYBACK("Playback", "Players, autoplay, skipping, ambient mode", Icons.Rounded.PlayCircle),
     SUBTITLES("Subtitles", "Size, colour, edge and position", Icons.Rounded.ClosedCaption),
     ADDONS("Addons", "Catalogs and streams", Icons.Rounded.Extension),
-    ACCOUNTS("Accounts", "Simkl and TMDB", Icons.Rounded.AccountCircle),
+    ACCOUNTS("Accounts", "Simkl, TMDB and MDBList", Icons.Rounded.AccountCircle),
     ADVANCED("Advanced", "mpv.conf", Icons.Rounded.Tune),
     ABOUT("About & updates", "Version and app updates", Icons.Rounded.Info),
 }
@@ -432,6 +434,42 @@ private fun SectionTitle(text: String) {
 }
 
 /** TMDB key and toggle. The key is stored only on this device. */
+@Composable
+private fun MdbListSettings() {
+    val mdblist = LocalAppContainer.current.mdblist
+    val saved by mdblist.key.collectAsStateWithLifecycle(initialValue = null)
+    val scope = rememberCoroutineScope()
+    val current = saved ?: return
+    val keyField = rememberTextFieldState(current)
+    LaunchedEffect(current) { keyField.setTextAndPlaceCursorAtEnd(current) }
+    val key = keyField.text.toString()
+    val uriHandler = LocalUriHandler.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Adds Rotten Tomatoes, Metacritic, Letterboxd, MyAnimeList and Trakt scores to details pages.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedSecureTextField(
+                state = keyField,
+                label = { Text("MDBList API key") },
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                enabled = key.trim() != current,
+                onClick = { scope.launch { mdblist.saveKey(key) } },
+            ) { Text("Save") }
+        }
+        Text(
+            "Get a free key at mdblist.com → Preferences → API. Works for titles with IMDb or TVDB IDs. The key stays on this phone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { uriHandler.openUri("https://mdblist.com/preferences/") },
+        )
+    }
+}
+
 @Composable
 private fun TmdbSettings() {
     val tmdb = LocalAppContainer.current.tmdb

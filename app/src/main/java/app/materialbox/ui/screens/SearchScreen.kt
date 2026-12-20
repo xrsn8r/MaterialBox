@@ -1,5 +1,16 @@
 package app.materialbox.ui.screens
 
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Row
+import app.materialbox.data.model.MediaKind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +61,19 @@ import kotlinx.coroutines.launch
 
 class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
+    val kindFilter = MutableStateFlow<MediaKind?>(null)
+    val genreFilter = MutableStateFlow<String?>(null)
+    val recent: StateFlow<List<String>> = container.settings.recentSearches
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Keeps the current query in recent searches (on the search key, or when a result is opened). */
+    fun commit() {
+        val q = query.value
+        viewModelScope.launch { container.settings.addRecentSearch(q) }
+    }
+
+    fun forget(q: String) { viewModelScope.launch { container.settings.removeRecentSearch(q) } }
+    fun clearRecent() { viewModelScope.launch { container.settings.clearRecentSearches() } }
     private val _results = MutableStateFlow<UiState<List<HomeRow>>?>(null)
     val results: StateFlow<UiState<List<HomeRow>>?> = _results
 
@@ -62,6 +86,8 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                     _results.value = null
                     return@collectLatest
                 }
+                kindFilter.value = null
+                genreFilter.value = null
                 _results.value = UiState.Loading
                 _results.value = runCatching { container.content.search(text) }.fold(
                     { UiState.Ready(it) },
@@ -83,6 +109,10 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val vm = viewModel { SearchViewModel(container) }
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
+    val recent by vm.recent.collectAsStateWithLifecycle()
+    val kind by vm.kindFilter.collectAsStateWithLifecycle()
+    val genre by vm.genreFilter.collectAsStateWithLifecycle()
+    val open: (MediaItem) -> Unit = { vm.commit(); onOpen(it) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TextField(
@@ -98,6 +128,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             singleLine = true,
             shape = CircleShape,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { vm.commit() }),
             colors = TextFieldDefaults.colors(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
@@ -105,21 +136,117 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
         when (val r = results) {
-            null -> Hint("Search the catalogs of your addons.")
+            null -> if (recent.isEmpty()) Hint("Search the catalogs of your addons.") else RecentSearches(
+                recent,
+                bottom = contentPadding.calculateBottomPadding(),
+                onPick = { vm.query.value = it },
+                onRemove = vm::forget,
+                onClear = vm::clearRecent,
+            )
             UiState.Loading -> LoadingBox()
             is UiState.Error -> Hint(r.message)
             is UiState.Ready -> if (r.data.isEmpty()) {
                 Hint("No results for \"${query.trim()}\".")
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    items(r.data, key = { it.title }) { row -> MediaRow(row, onOpen) }
+                val all = r.data.flatMap { it.items }
+                val kinds = MediaKind.entries.filter { k -> all.any { it.kind == k } }
+                val genres = SearchFilters.genres(all, kind)
+                val rows = SearchFilters.apply(r.data, kind, genre)
+                if (kinds.size > 1) {
+                    FilterRow {
+                        FilterChip(selected = kind == null, onClick = { vm.kindFilter.value = null; vm.genreFilter.value = null }, label = { Text("All") })
+                        kinds.forEach { k ->
+                            FilterChip(
+                                selected = kind == k,
+                                onClick = { vm.kindFilter.value = if (kind == k) null else k; vm.genreFilter.value = null },
+                                label = { Text(SearchFilters.kindLabel(k)) },
+                            )
+                        }
+                    }
+                }
+                if (genres.size > 1) {
+                    FilterRow {
+                        genres.forEach { g ->
+                            FilterChip(
+                                selected = genre == g,
+                                onClick = { vm.genreFilter.value = if (genre == g) null else g },
+                                label = { Text(g) },
+                            )
+                        }
+                    }
+                }
+                if (rows.isEmpty()) {
+                    Hint("Nothing matches these filters.")
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        items(rows, key = { it.title }) { row -> MediaRow(row, open) }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun FilterRow(content: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+@Composable
+private fun RecentSearches(
+    recent: List<String>,
+    bottom: androidx.compose.ui.unit.Dp,
+    onPick: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    LazyColumn(contentPadding = PaddingValues(bottom = bottom + 16.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Recent searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = onClear) { Text("Clear all") }
+            }
+        }
+        items(recent, key = { it }) { q ->
+            ListItem(
+                onClick = { onPick(q) },
+                leadingContent = { Icon(Icons.Rounded.History, null) },
+                trailingContent = {
+                    IconButton(onClick = { onRemove(q) }) { Icon(Icons.Rounded.Close, "Remove $q") }
+                },
+            ) { Text(q) }
+        }
+    }
+}
+
+/** Client-side filters over search results. Pure; unit-tested. */
+object SearchFilters {
+    fun kindLabel(kind: MediaKind) = when (kind) {
+        MediaKind.MOVIE -> "Movies"
+        MediaKind.SERIES -> "Series"
+        MediaKind.ANIME -> "Anime"
+    }
+
+    /** Genres in the results (of the chosen type), most common first. */
+    fun genres(items: List<MediaItem>, kind: MediaKind?): List<String> =
+        items.filter { kind == null || it.kind == kind }
+            .distinctBy { it.id }
+            .flatMap { it.genres }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }.eachCount()
+            .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key }
+            .take(16)
+
+    fun apply(rows: List<HomeRow>, kind: MediaKind?, genre: String?): List<HomeRow> =
+        rows.map { row -> row.copy(items = row.items.filter { (kind == null || it.kind == kind) && (genre == null || genre in it.genres) }) }
+            .filter { it.items.isNotEmpty() }
 }
 
 @Composable
