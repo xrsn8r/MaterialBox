@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">MaterialBox</string>
+    <string name="widget_continue_watching_description">Pick up where you left off</string>
 </resources>

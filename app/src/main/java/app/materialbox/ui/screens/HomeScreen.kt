@@ -111,6 +111,7 @@ fun HomeScreen(
     val vm = viewModel { HomeViewModel(container) }
     val state by vm.rows.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+    val heroTrailers by LocalAppContainer.current.settings.heroTrailers.collectAsStateWithLifecycle(initialValue = false)
     val history by vm.history.collectAsStateWithLifecycle()
     // Shows you're watching on Simkl (from any app) that aren't already in the local list.
     val simklLists by container.simkl.cachedLists.collectAsStateWithLifecycle()
@@ -145,7 +146,7 @@ fun HomeScreen(
             ) {
                 val featured = featuredItems(s.data.filter { it.key !in heroHidden })
                 if (featured.isNotEmpty()) {
-                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }) }
+                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }, trailers = heroTrailers) }
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }

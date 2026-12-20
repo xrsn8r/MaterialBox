@@ -1,5 +1,8 @@
 package app.materialbox.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.animateDp
@@ -114,9 +117,14 @@ private val pillTabs = listOf(
     TopLevel(SettingsRoute, SettingsRoute::class, NavBarItem("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)),
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
-fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
+fun AppRoot(
+    pendingAddon: String?,
+    onPendingAddonHandled: () -> Unit,
+    pendingOpen: MediaItem? = null,
+    onPendingOpenHandled: () -> Unit = {},
+) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val destination = backStack?.destination
@@ -154,6 +162,8 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Box(Modifier.fillMaxSize()) {
+        SharedTransitionLayout(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalSharedScope provides this) {
         NavHost(
             nav,
             startDestination = HomeRoute,
@@ -198,6 +208,8 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
             }
             composable<PlayerRoute> { Page { PlayerScreen(onExit = { nav.popBackStack() }) } }
         }
+        }
+        }
 
         // Frosted status bar on the main tabs: content scrolling under it is lightly blurred and
         // tinted. Details has its own dark top gradient (and a back button the fade would touch).
@@ -233,6 +245,12 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
     UpdateDialog(updateState, container.updates)
     LaunchedEffect(updateState) {
         (updateState as? UpdateState.Failed)?.let { snackbar.showSnackbar(it.message) }
+    }
+
+    LaunchedEffect(pendingOpen) {
+        val item = pendingOpen ?: return@LaunchedEffect
+        nav.navigate(DetailsRoute.of(item)) { launchSingleTop = true }
+        onPendingOpenHandled()
     }
 
     if (pendingAddon != null) {
@@ -321,5 +339,5 @@ private fun AnimatedContentScope.Page(content: @Composable () -> Unit) {
             .fillMaxSize()
             .clip(RoundedCornerShape(corner))
             .background(MaterialTheme.colorScheme.background),
-    ) { content() }
+    ) { CompositionLocalProvider(LocalNavScope provides this@Page) { content() } }
 }

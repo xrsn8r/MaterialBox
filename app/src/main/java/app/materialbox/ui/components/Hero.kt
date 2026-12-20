@@ -1,5 +1,8 @@
 package app.materialbox.ui.components
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.absoluteValue
 import androidx.compose.ui.graphics.graphicsLayer
@@ -105,8 +108,11 @@ fun HeroPager(
     onOpen: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
     onCurrentBackdrop: (String?) -> Unit = {},
+    trailers: Boolean = false,
 ) {
     val height = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
+    // While a trailer plays, the carousel waits longer before moving on.
+    var trailerPlaying by remember { mutableStateOf(false) }
     // Endless: a very long run of pages starting in the middle, each showing items[page % size],
     // so the carousel always moves forward (last → first) and can be swiped either way forever.
     val size = items.size
@@ -114,9 +120,9 @@ fun HeroPager(
     val pager = rememberPagerState(initialPage = if (size > 1) size * (LOOPS / 2) else 0) { size * loops }
 
     // Advance every 7 s; touching the pager restarts the timer (settledPage changes).
-    LaunchedEffect(pager.settledPage, size) {
+    LaunchedEffect(pager.settledPage, size, trailerPlaying) {
         if (size < 2) return@LaunchedEffect
-        delay(7_000)
+        delay(if (trailerPlaying) 45_000 else 7_000)
         pager.animateScrollToPage(pager.settledPage + 1)
     }
 
@@ -124,6 +130,8 @@ fun HeroPager(
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             HeroPage(
                 items[page % size], onOpen, current = page == pager.currentPage, onCurrentBackdrop,
+                trailer = trailers && page == pager.settledPage,
+                onTrailerPlaying = { trailerPlaying = it },
                 // How far this page is from settled (0 = centred, 1 = a full page away); read while drawing.
                 distance = { ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f) },
             )
@@ -161,8 +169,23 @@ private fun HeroPage(
     onOpen: (MediaItem) -> Unit,
     current: Boolean,
     onCurrentBackdrop: (String?) -> Unit,
+    trailer: Boolean = false,
+    onTrailerPlaying: (Boolean) -> Unit = {},
     distance: () -> Float = { 0f },
 ) {
+    // Opt-in trailer preview: after a few seconds on a settled page (Wi-Fi only), a muted
+    // trailer fades in over the artwork once it's actually playing.
+    val context = LocalContext.current
+    val tmdb = LocalAppContainer.current.tmdb
+    var trailerId by remember(item.id) { mutableStateOf<String?>(null) }
+    var playing by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(trailer, item.id) {
+        if (!trailer) { trailerId = null; playing = false; onTrailerPlaying(false); return@LaunchedEffect }
+        delay(3_000)
+        if (!isUnmetered(context)) return@LaunchedEffect
+        trailerId = tmdb.info(item)?.trailers?.firstOrNull()?.youtubeId
+    }
+    val trailerAlpha by animateFloatAsState(if (playing) 1f else 0f, tween(800), label = "trailer")
     val art = rememberTmdbArt(item)
     val backdrop = item.background ?: art?.backdrop ?: item.poster
     LaunchedEffect(current, backdrop) { if (current) onCurrentBackdrop(backdrop) }
@@ -188,6 +211,14 @@ private fun HeroPage(
                     scaleY = scale
                 },
         )
+        trailerId?.let { id ->
+            HeroTrailer(
+                youtubeId = id,
+                onPlaying = { playing = true; onTrailerPlaying(true) },
+                onFailed = { trailerId = null; playing = false; onTrailerPlaying(false) },
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = trailerAlpha },
+            )
+        }
         // Darken the top for the status bar, and fade into the page at the bottom.
         Box(
             Modifier.fillMaxSize().background(

@@ -325,6 +325,10 @@ class SettingsRepository(private val context: Context) {
     private val skipModeKey = stringPreferencesKey("skip_mode")
 
     /** Play the next episode automatically when one ends. */
+    private val heroTrailersKey = booleanPreferencesKey("hero_trailers")
+    val heroTrailers: Flow<Boolean> = context.dataStore.data.map { it[heroTrailersKey] ?: false }
+    suspend fun setHeroTrailers(on: Boolean) { context.dataStore.edit { it[heroTrailersKey] = on } }
+
     val autoplayNext: Flow<Boolean> = context.dataStore.data.map { it[autoplayKey] ?: true }
     suspend fun setAutoplayNext(on: Boolean) { context.dataStore.edit { it[autoplayKey] = on } }
 
@@ -446,5 +450,13 @@ class LibraryRepository(private val context: Context, private val client: Stremi
         /** Progress at which a video counts as watched (credits usually start before the end). */
         const val WATCHED_AT = 0.9f
         fun watchedKey(itemId: String, videoId: String) = "$itemId|$videoId"
+    }
+}
+
+/** Theme mode name and pure black flag, read directly for the crash screen. */
+object CrashThemePrefs {
+    suspend fun read(context: Context): Pair<String, Boolean> {
+        val prefs = context.dataStore.data.first()
+        return (prefs[stringPreferencesKey("theme_mode")] ?: "SYSTEM") to (prefs[booleanPreferencesKey("pure_black")] ?: false)
     }
 }

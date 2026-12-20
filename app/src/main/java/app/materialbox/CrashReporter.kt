@@ -53,6 +53,7 @@ object CrashReporter {
 /** Plain-View screen (no Compose) so it still works if the crash came from the UI layer. */
 class CrashActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        applyAppTheme()
         super.onCreate(savedInstanceState)
         val report = CrashReporter.pending(this) ?: run { finish(); return }
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -103,5 +104,25 @@ class CrashActivity : Activity() {
             addView(text)
         }
         setContentView(ScrollView(this).apply { addView(column) })
+        if (pureBlack) window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
+    }
+
+    private var pureBlack = false
+
+    /**
+     * Follows the app's Light/Dark/System choice instead of only the phone's. Read defensively:
+     * if settings can't be read (they may be what crashed), the phone's setting is used.
+     */
+    private fun applyAppTheme() {
+        val prefs = runCatching {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(500) { app.materialbox.data.CrashThemePrefs.read(this@CrashActivity) }
+            }
+        }.getOrNull() ?: return
+        val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val dark = when (prefs.first) { "LIGHT" -> false; "DARK" -> true; else -> systemDark }
+        setTheme(if (dark) android.R.style.Theme_DeviceDefault else android.R.style.Theme_DeviceDefault_Light)
+        pureBlack = dark && prefs.second
     }
 }

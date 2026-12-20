@@ -17,3 +17,6 @@
 # serial name), so serializable enums must keep their names. Without this, release builds
 # crash at startup while building the nav graph (DetailsRoute.kind: MediaKind).
 -keep @kotlinx.serialization.Serializable enum ** { *; }
+
+# Hero trailer WebView bridge: methods are called from JavaScript by name.
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }

@@ -1,5 +1,12 @@
 package app.materialbox.ui.screens
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -134,6 +141,23 @@ fun SettingsScreen(
                 }
             }
             SettingsCategory.HOME -> {
+            item {
+                val trailers by container.settings.heroTrailers.collectAsStateWithLifecycle(initialValue = false)
+                Row(
+                    Modifier.fillMaxWidth().clickable { scope.launch { container.settings.setHeroTrailers(!trailers) } },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Trailer previews", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "A muted trailer plays in the banner after a few seconds. Wi-Fi only; needs your TMDB key.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = trailers, onCheckedChange = { on -> scope.launch { container.settings.setHeroTrailers(on) } })
+                }
+            }
             item {
                 Text(
                     "Choose which catalogs the big rotating banner on Home picks titles from. Their rows still appear below it.",
@@ -309,6 +333,8 @@ fun SettingsScreen(
             item { MdbListSettings() }
             }
             SettingsCategory.ADVANCED -> {
+            item { SectionTitle("Backup") }
+            item { BackupSettings() }
             item { MpvConfigSettings() }
             }
             SettingsCategory.ABOUT -> {
@@ -349,7 +375,7 @@ enum class SettingsCategory(val title: String, val summary: String, val icon: Im
     SUBTITLES("Subtitles", "Size, colour, edge and position", Icons.Rounded.ClosedCaption),
     ADDONS("Addons", "Catalogs and streams", Icons.Rounded.Extension),
     ACCOUNTS("Accounts", "Simkl, TMDB and MDBList", Icons.Rounded.AccountCircle),
-    ADVANCED("Advanced", "mpv.conf", Icons.Rounded.Tune),
+    ADVANCED("Advanced", "Backup and mpv.conf", Icons.Rounded.Tune),
     ABOUT("About & updates", "Version and app updates", Icons.Rounded.Info),
 }
 
@@ -434,6 +460,87 @@ private fun SectionTitle(text: String) {
 }
 
 /** TMDB key and toggle. The key is stored only on this device. */
+@Composable
+private fun BackupSettings() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var includeKeys by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
+
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            message = runCatching {
+                val text = app.materialbox.data.Backup.export(context, includeKeys)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                }
+                "Backup saved."
+            }.getOrElse { "Couldn't save the backup: ${it.message}" }
+        }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                }
+                app.materialbox.data.Backup.decode(text) // validate before asking
+                pendingRestore = text
+            }.onFailure { message = it.message ?: "Couldn't read that file." }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Save your addons, settings, watchlist, history and watched episodes to one file, and restore them on another phone or after reinstalling. Simkl sign-in is never included.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(
+            Modifier.fillMaxWidth().clickable { includeKeys = !includeKeys },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Include API keys", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "TMDB, MDBList and client IDs. Keep the file private if you turn this on.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = includeKeys, onCheckedChange = { includeKeys = it })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val date = java.time.LocalDate.now().toString()
+                exporter.launch("materialbox-backup-$date.json")
+            }) { Text("Export") }
+            OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Restore") }
+        }
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+    }
+
+    pendingRestore?.let { text ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("Restore backup?") },
+            text = { Text("Settings, addons and library entries in the backup replace the ones on this phone. Anything not in the backup is kept.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null
+                    scope.launch {
+                        message = runCatching { "Restored ${app.materialbox.data.Backup.restore(context, text)} items." }
+                            .getOrElse { it.message ?: "Restore failed." }
+                    }
+                }) { Text("Restore") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } },
+        )
+    }
+}
+
 @Composable
 private fun MdbListSettings() {
     val mdblist = LocalAppContainer.current.mdblist

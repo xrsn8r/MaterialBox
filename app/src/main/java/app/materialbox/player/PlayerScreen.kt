@@ -399,6 +399,10 @@ fun PlayerScreen(onExit: () -> Unit) {
         onDispose {
             saveProgress(controller, req)
             controller.release()
+            container.appScope.launch {
+                delay(1_000) // let the progress save land first
+                app.materialbox.widget.ContinueWatchingWidget.refresh(context.applicationContext)
+            }
         }
     }
 

@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
 
     /** stremio:// link waiting for the user to confirm installing it. */
     private val pendingAddon = mutableStateOf<String?>(null)
+    private val pendingOpen = mutableStateOf<app.materialbox.data.model.MediaItem?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(0, 0))
@@ -51,6 +52,8 @@ class MainActivity : ComponentActivity() {
                     AppRoot(
                         pendingAddon = pendingAddon.value,
                         onPendingAddonHandled = { pendingAddon.value = null },
+                        pendingOpen = pendingOpen.value,
+                        onPendingOpenHandled = { pendingOpen.value = null },
                     )
                 }
             }
@@ -68,6 +71,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        // From the Continue watching widget: open that title's page.
+        intent?.getStringExtra(app.materialbox.widget.ContinueWatchingWidget.EXTRA_OPEN_ITEM)?.let { raw ->
+            runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(app.materialbox.data.model.MediaItem.serializer(), raw) }
+                .getOrNull()?.let { pendingOpen.value = it }
+            intent.removeExtra(app.materialbox.widget.ContinueWatchingWidget.EXTRA_OPEN_ITEM)
+            return
+        }
         val data = intent?.data ?: return
         if (data.scheme.equals("stremio", ignoreCase = true)) pendingAddon.value = data.toString()
     }

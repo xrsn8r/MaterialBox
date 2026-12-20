@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.sharedArtwork
+import app.materialbox.ui.SharedOrigin
 import app.materialbox.ui.components.PosterCard
 import app.materialbox.data.resolveRelated
 import app.materialbox.data.model.RelatedTitle
@@ -348,7 +350,7 @@ fun DetailsScreen(
 /** Large artwork with the title logo and genres, fading into the page. */
 @Composable
 private fun Backdrop(item: MediaItem, backdrop: String?, logo: String?, genres: List<String>) {
-    Box(Modifier.fillMaxWidth().height(460.dp)) {
+    Box(Modifier.fillMaxWidth().height(460.dp).sharedArtwork(item.id, active = SharedOrigin.itemId == item.id)) {
         AsyncImage(
             model = backdrop,
             contentDescription = null,
