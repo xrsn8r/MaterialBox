@@ -37,9 +37,15 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
 
+    // Installed here rather than in onCreate so crashes in library start-up code (content
+    // providers such as androidx.startup run between the two) still reach the crash screen.
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        CrashReporter.install(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
-        CrashReporter.install(this)
         container = AppContainer(this)
         // Pick up addon config changes (e.g. a re-configured debrid URL) without blocking startup.
         container.appScope.launch { runCatching { container.addons.refresh() }.onFailure { it.printStackTrace() } }

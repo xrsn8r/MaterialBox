@@ -23,7 +23,8 @@ object CrashReporter {
     private fun file(context: Context) = File(context.filesDir, "last_crash.txt")
 
     fun install(context: Context) {
-        val app = context.applicationContext
+        // During attachBaseContext the application context isn't set up yet; the app itself works.
+        val app = context.applicationContext ?: context
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {

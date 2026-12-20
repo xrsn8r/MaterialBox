@@ -20,3 +20,8 @@
 
 # Hero trailer WebView bridge: methods are called from JavaScript by name.
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+
+# Room (used by WorkManager, which the home-screen widget brings in) creates each database's
+# generated *_Impl class by reflection. R8 stripped WorkDatabase_Impl's constructor in 0.10.0,
+# crashing the app at startup inside androidx.startup, before our crash reporter was installed.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
