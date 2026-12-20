@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.setWatchlisted
+import app.materialbox.data.SimklStatus
+import kotlinx.coroutines.flow.combine
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Download
@@ -139,14 +142,14 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         .map { all -> all.filter { it.startsWith(initial.id + "|") }.map { it.substringAfter('|') }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    val onWatchlist: StateFlow<Boolean> = container.library.watchlist
-        .map { list -> list.any { it.id == initial.id } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** On the watchlist here or in Simkl's Plan to Watch. */
+    val onWatchlist: StateFlow<Boolean> = combine(container.library.watchlist, container.simkl.cachedLists) { list, simkl ->
+        list.any { it.id == initial.id } || simkl?.get(SimklStatus.PLAN_TO_WATCH).orEmpty().any { it.id == initial.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun toggleWatchlist(item: MediaItem) {
-        container.appScope.launch {
-            if (container.library.toggleWatchlist(item)) container.simkl.addToPlanToWatch(item)
-        }
+        val add = !onWatchlist.value
+        container.appScope.launch { container.setWatchlisted(item, add) }
     }
 
     fun toggleWatched(details: Details, episode: EpisodeItem) {

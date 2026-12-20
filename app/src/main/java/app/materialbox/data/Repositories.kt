@@ -353,6 +353,14 @@ class LibraryRepository(private val context: Context, private val client: Stremi
         prefs[watchlistKey]?.let { runCatching { client.json.decodeFromString(itemsSerializer, it) }.getOrNull() }.orEmpty()
     }
 
+    suspend fun setWatchlisted(item: MediaItem, on: Boolean) {
+        context.dataStore.edit { prefs ->
+            val list = prefs[watchlistKey]?.let { runCatching { client.json.decodeFromString(itemsSerializer, it) }.getOrNull() }.orEmpty()
+                .filterNot { it.id == item.id }
+            prefs[watchlistKey] = client.json.encodeToString(itemsSerializer, if (on) listOf(item.copy(description = null)) + list else list)
+        }
+    }
+
     /** Adds or removes; returns true if the item is now on the watchlist. */
     suspend fun toggleWatchlist(item: MediaItem): Boolean {
         var added = false

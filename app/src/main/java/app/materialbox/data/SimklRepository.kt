@@ -140,13 +140,36 @@ class SimklRepository(
         }
     }
 
-    /** Adds to Simkl's Plan to Watch. */
-    suspend fun addToPlanToWatch(item: MediaItem) {
-        val acc = account.first().takeIf { it.signedIn } ?: return
-        runCatching {
-            val body = SimklBodies.planToWatch(item, malFor(item, 1, 1)) ?: return
+    /** Adds to Simkl's Plan to Watch. Returns false when signed out, unsupported or failed. */
+    suspend fun addToPlanToWatch(item: MediaItem): Boolean {
+        val acc = account.first().takeIf { it.signedIn } ?: return false
+        return runCatching {
+            val body = SimklBodies.planToWatch(item, malFor(item, 1, 1)) ?: return false
             authed(acc) { post("$API/sync/add-to-list", body, it) }
-        }
+            updateCache { lists -> lists + (SimklStatus.PLAN_TO_WATCH to (listOf(item) + lists[SimklStatus.PLAN_TO_WATCH].orEmpty()).distinctBy { it.id }) }
+        }.isSuccess
+    }
+
+    /** True if the item is in Simkl's Plan to Watch (from the last fetch). */
+    fun isPlanned(itemId: String): Boolean =
+        _cachedLists.value?.get(SimklStatus.PLAN_TO_WATCH).orEmpty().any { it.id == itemId }
+
+    /**
+     * Takes an item off Simkl's Plan to Watch. Simkl's only removal call also clears watch history,
+     * so it's sent only for items currently in Plan to Watch (which have none).
+     */
+    suspend fun removeFromPlanToWatch(item: MediaItem): Boolean {
+        val acc = account.first().takeIf { it.signedIn } ?: return false
+        if (!isPlanned(item.id)) return false
+        return runCatching {
+            val body = SimklBodies.removal(item, malFor(item, 1, 1)) ?: return false
+            authed(acc) { post("$API/sync/history/remove", body, it) }
+            updateCache { lists -> lists + (SimklStatus.PLAN_TO_WATCH to lists[SimklStatus.PLAN_TO_WATCH].orEmpty().filterNot { it.id == item.id }) }
+        }.isSuccess
+    }
+
+    private fun updateCache(change: (Map<SimklStatus, List<MediaItem>>) -> Map<SimklStatus, List<MediaItem>>) {
+        _cachedLists.value?.let { _cachedLists.value = change(it) }
     }
 
     private suspend fun malFor(item: MediaItem, season: Int, episode: Int): MalEpisode? =
@@ -311,6 +334,13 @@ object SimklBodies {
         return buildJsonObject {
             put(key, buildJsonArray { add(buildJsonObject { put("to", "plantowatch"); put("ids", ids) }) })
         }
+    }
+
+    /** Body for /sync/history/remove: the item's IDs under movies or shows. */
+    fun removal(item: MediaItem, mal: MalEpisode?): JsonObject? {
+        val ids = ids(item, mal) ?: return null
+        val key = if (item.kind == MediaKind.MOVIE) "movies" else "shows"
+        return buildJsonObject { put(key, buildJsonArray { add(buildJsonObject { put("ids", ids) }) }) }
     }
 
     data class Entry(

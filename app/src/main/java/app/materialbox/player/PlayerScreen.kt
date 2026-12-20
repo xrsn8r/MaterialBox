@@ -6,7 +6,6 @@ import android.graphics.SurfaceTexture
 import android.view.LayoutInflater
 import android.view.Surface
 import android.view.TextureView
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -212,10 +211,13 @@ fun PlayerScreen(onExit: () -> Unit) {
     var videoAspect by remember(controller) { mutableStateOf<Float?>(null) }
     LaunchedEffect(textureView, controller) {
         val view = textureView ?: return@LaunchedEffect
+        val blender = GlowBlender()
         while (true) {
             videoAspect = controller.videoAspect()
-            sampleFrame(view)?.let { glow = it.asImageBitmap() }
-            delay(if (controller.state.value.isPlaying) 250 else 1_000)
+            sampleFrame(view)?.let { frame ->
+                blender.add(frame)?.let { glow = it.asImageBitmap() }
+            }
+            delay(if (controller.state.value.isPlaying) 100 else 1_000)
         }
     }
 
@@ -617,21 +619,80 @@ private fun VideoSurface(
     }
 }
 
-/** Soft, heavily blurred copy of the current frame behind the video, crossfading as the picture changes. */
+/** Soft, heavily blurred copy of the current frame behind the video. Smoothing happens in [GlowBlender]. */
 @Composable
 private fun AmbientGlow(frame: ImageBitmap?) {
-    Crossfade(targetState = frame, animationSpec = tween(600), label = "ambient") { bmp ->
-        if (bmp != null) {
-            Image(
-                bitmap = bmp,
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(72.dp, BlurredEdgeTreatment.Unbounded)
-                    .graphicsLayer { alpha = 0.6f },
-            )
+    if (frame == null) return
+    Image(
+        bitmap = frame,
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        modifier = Modifier
+            .fillMaxSize()
+            .blur(72.dp, BlurredEdgeTreatment.Unbounded)
+            .graphicsLayer { alpha = 0.6f },
+    )
+}
+
+/**
+ * Smooths the glow over time: each snapshot is blended a little into the running image, so colours
+ * drift instead of jumping, and a lone black snapshot (taken while a frame was being swapped) is
+ * ignored. A real cut to black is accepted once it persists.
+ */
+internal class GlowBlender(private val weight: Float = 0.2f) {
+    private var acc: FloatArray? = null
+    private var w = 0
+    private var h = 0
+    private var darkStreak = 0
+
+    fun add(frame: Bitmap): Bitmap? {
+        val fw = frame.width
+        val fh = frame.height
+        val px = IntArray(fw * fh)
+        frame.getPixels(px, 0, fw, 0, 0, fw, fh)
+        val current = acc
+        if (current == null || fw != w || fh != h) {
+            w = fw; h = fh
+            acc = FloatArray(px.size * 3).also { a -> px.forEachIndexed { i, c -> a.set(i, c) } }
+            return render()
         }
+        if (luma(px) < 0.02f * lumaOf(current)) {
+            // Suddenly almost black: wait to see if it's a real fade before following it.
+            if (++darkStreak < DARK_FRAMES_TO_ACCEPT) return null
+        } else darkStreak = 0
+        for (i in px.indices) {
+            val c = px[i]
+            val j = i * 3
+            current[j] += (((c shr 16) and 0xFF) - current[j]) * weight
+            current[j + 1] += (((c shr 8) and 0xFF) - current[j + 1]) * weight
+            current[j + 2] += ((c and 0xFF) - current[j + 2]) * weight
+        }
+        return render()
+    }
+
+    private fun FloatArray.set(i: Int, c: Int) {
+        this[i * 3] = ((c shr 16) and 0xFF).toFloat()
+        this[i * 3 + 1] = ((c shr 8) and 0xFF).toFloat()
+        this[i * 3 + 2] = (c and 0xFF).toFloat()
+    }
+
+    private fun render(): Bitmap {
+        val a = acc!!
+        val out = IntArray(w * h) { i ->
+            val j = i * 3
+            (0xFF shl 24) or (a[j].toInt().coerceIn(0, 255) shl 16) or (a[j + 1].toInt().coerceIn(0, 255) shl 8) or a[j + 2].toInt().coerceIn(0, 255)
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun luma(px: IntArray): Float =
+        px.sumOf { ((it shr 16) and 0xFF) + ((it shr 8) and 0xFF) + (it and 0xFF) }.toFloat() / px.size
+
+    private fun lumaOf(a: FloatArray): Float = a.sum() / (a.size / 3)
+
+    private companion object {
+        // 100 ms apart: a cut to black is followed after about half a second.
+        const val DARK_FRAMES_TO_ACCEPT = 5
     }
 }
 

@@ -1,5 +1,6 @@
 package app.materialbox.ui.components
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,8 +62,14 @@ fun ErrorBox(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modif
 }
 
 @Composable
-fun PosterCard(item: MediaItem, onClick: () -> Unit, width: Dp = 120.dp, modifier: Modifier = Modifier) {
-    Column(modifier.width(width).clickable(onClick = onClick)) {
+fun PosterCard(
+    item: MediaItem,
+    onClick: () -> Unit,
+    width: Dp = 120.dp,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
+    Column(modifier.width(width).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Card(shape = MaterialTheme.shapes.large) {
             AsyncImage(
                 model = item.poster,

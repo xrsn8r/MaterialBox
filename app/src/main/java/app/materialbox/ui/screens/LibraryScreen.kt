@@ -1,5 +1,10 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.setWatchlisted
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import android.net.Uri
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.ListItem
@@ -115,6 +120,25 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
     val combinedWatchlist = (watchlist + simklLists[SimklStatus.PLAN_TO_WATCH].orEmpty()).distinctBy { it.id }
 
     val nothing = history.isEmpty() && combinedWatchlist.isEmpty() && simklLists.values.all { it.isEmpty() }
+    var removing by remember { mutableStateOf<MediaItem?>(null) }
+    removing?.let { item ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove from watchlist?") },
+            text = {
+                Text(
+                    item.title + if (container.simkl.isPlanned(item.id)) " will also be removed from Plan to Watch on Simkl." else "",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    removing = null
+                    container.appScope.launch { container.setWatchlisted(item, false) }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         when (simkl) {
@@ -151,7 +175,7 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
             }
             if (combinedWatchlist.isNotEmpty()) {
                 item { Header("Watchlist") }
-                item { PosterRow(combinedWatchlist, onOpen) }
+                item { PosterRow(combinedWatchlist, onOpen, onLongClick = { removing = it }) }
             }
             for (status in listOf(SimklStatus.WATCHING, SimklStatus.ON_HOLD, SimklStatus.COMPLETED, SimklStatus.DROPPED)) {
                 val items = simklLists[status].orEmpty()
@@ -179,9 +203,16 @@ private fun Header(text: String) {
 }
 
 @Composable
-private fun PosterRow(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
+private fun PosterRow(items: List<MediaItem>, onOpen: (MediaItem) -> Unit, onLongClick: ((MediaItem) -> Unit)? = null) {
+    val haptics = LocalHapticFeedback.current
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(items, key = { it.id }) { item -> PosterCard(item, onClick = { onOpen(item) }) }
+        items(items, key = { it.id }) { item ->
+            PosterCard(
+                item,
+                onClick = { onOpen(item) },
+                onLongClick = onLongClick?.let { f -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); f(item) } },
+            )
+        }
     }
 }
 
