@@ -148,13 +148,18 @@ class TvTest {
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Not now").assertExists() }.isSuccess }
         compose.onNodeWithText("Not now").performClick()
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Settings").assertExists() }.isSuccess }
-        // Focus the Settings tab (as moving right along the bar would), then press Down into the page.
-        compose.onNodeWithText("Settings").requestFocus()
+        // Move right along the tab bar to Settings, then press Down into the page.
+        compose.onNodeWithText("Home").requestFocus()
+        compose.onRoot().performKeyInput { repeat(3) { pressKey(Key.DirectionRight) } }
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Server").assertExists() }.isSuccess }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
         compose.onNode(hasSetTextAction() and hasText("Server")).assertIsFocused()
         shot("tv-settings")
+        // Focus landing on the bar from the page (e.g. a focused button vanishing) keeps you on Settings.
+        compose.onNodeWithText("Home").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithText("Server").assertExists()
     }
 
     @OptIn(ExperimentalTestApi::class)

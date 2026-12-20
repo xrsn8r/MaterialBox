@@ -1,5 +1,8 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -131,8 +134,17 @@ private fun TvTabs(
 @Composable
 private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit) {
     val requesters = remember { TvTab.entries.associateWith { FocusRequester() } }
+    // Only pressing left/right along the bar switches tabs. Focus that lands here any other way
+    // (for instance when a focused button disappears) must not pull you off the page.
+    var stepping by remember { mutableStateOf(false) }
     Row(
         Modifier
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
+                    stepping = ev.key == androidx.compose.ui.input.key.Key.DirectionLeft || ev.key == androidx.compose.ui.input.key.Key.DirectionRight
+                }
+                false
+            }
             .focusRestorer(requesters.getValue(tab))
             .fillMaxWidth()
             .padding(start = TvSideMargin, end = TvSideMargin, top = 14.dp, bottom = 4.dp),
@@ -151,7 +163,7 @@ private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit) {
             Row(
                 Modifier
                     .focusRequester(requesters.getValue(t))
-                    .tvFocus(CircleShape, scale = 1f, onFocus = { focused = it; if (it) onTab(t) }, onClick = { onTab(t) })
+                    .tvFocus(CircleShape, scale = 1f, onFocus = { focused = it; if (it && stepping) { stepping = false; onTab(t) } }, onClick = { onTab(t) })
                     .background(
                         when {
                             focused -> cs.onSurface

@@ -209,8 +209,13 @@ fun TvSettings() {
             Line(text, null)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val u = update
-                if (u is UpdateState.Available) TvButton("Install ${u.info.version}", primary = true) { container.updates.install(u.info) }
-                else TvButton("Check for updates") { container.updates.check(manual = true) }
+                // One button whose label changes, so focus stays on it when an update turns up.
+                TvButton(
+                    if (u is UpdateState.Available) "Install ${u.info.version}" else "Check for updates",
+                    primary = u is UpdateState.Available,
+                ) {
+                    if (u is UpdateState.Available) container.updates.install(u.info) else container.updates.check(manual = true)
+                }
             }
         }
         Line("MaterialBox ${BuildConfig.VERSION_NAME} for TV", null)
