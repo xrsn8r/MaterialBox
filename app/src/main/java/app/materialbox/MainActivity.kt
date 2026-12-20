@@ -63,6 +63,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as MaterialBoxApp).container.updates.onResume()
+        // Fetch what other devices changed while the app was away.
+        (application as MaterialBoxApp).container.sync.requestSync()
     }
 
     override fun onNewIntent(intent: Intent) {

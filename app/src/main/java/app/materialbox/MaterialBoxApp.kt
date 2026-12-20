@@ -1,5 +1,6 @@
 package app.materialbox
 
+import app.materialbox.data.sync.SyncManager
 import app.materialbox.data.HomeCache
 import app.materialbox.data.MdbListRepository
 import android.app.Application
@@ -75,6 +76,7 @@ class AppContainer(app: Application) {
     val addons = AddonRepository(app, stremio)
     val content = ContentRepository(stremio, addons)
     val homeCache = HomeCache(app, stremio.json)
+    val sync = SyncManager(app, http, stremio.json, appScope)
     val streams = StreamRepository(stremio)
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)
