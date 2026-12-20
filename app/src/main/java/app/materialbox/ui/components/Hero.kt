@@ -1,5 +1,7 @@
 package app.materialbox.ui.components
 
+import app.materialbox.ui.SharedOrigin
+import app.materialbox.ui.sharedArtwork
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.platform.LocalContext
@@ -193,7 +195,8 @@ private fun HeroPage(
     val surface = MaterialTheme.colorScheme.surface
 
     // Clipped so the zoomed, blurred neighbours never spill into the current page or below the hero.
-    Box(Modifier.fillMaxSize().clipToBounds()) {
+    // The page grows into the details page when opened (container transform, like posters).
+    Box(Modifier.fillMaxSize().sharedArtwork(item.id, active = SharedOrigin.token == "hero|${item.id}").clipToBounds()) {
         AsyncImage(
             model = backdrop,
             contentDescription = null,
@@ -265,7 +268,7 @@ private fun HeroPage(
                 )
             }
             Button(
-                onClick = { onOpen(item) },
+                onClick = { SharedOrigin.tapped("hero", item.id); onOpen(item) },
                 // High contrast in both modes: white in dark mode, near-black in light mode.
                 colors = ButtonDefaults.buttonColors(containerColor = onSurface, contentColor = surface),
                 modifier = Modifier.padding(top = 4.dp).height(52.dp).width(200.dp),

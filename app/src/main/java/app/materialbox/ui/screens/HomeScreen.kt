@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import kotlinx.coroutines.flow.first
+import app.materialbox.ui.SharedOrigin
+import app.materialbox.ui.sharedArtwork
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
@@ -95,10 +98,22 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     fun load(pullToRefresh: Boolean = false) {
         viewModelScope.launch {
-            if (pullToRefresh) refreshing.value = true else _rows.value = UiState.Loading
+            val addonUrls = container.addons.addons.first().map { it.manifestUrl }
+            // Last session's rows first, so Home is instant; fresh rows replace them quietly.
+            if (_rows.value !is UiState.Ready) {
+                container.homeCache.read(addonUrls)?.let { _rows.value = UiState.Ready(it) }
+            }
+            val showing = _rows.value is UiState.Ready
+            if (pullToRefresh) refreshing.value = true else if (!showing) _rows.value = UiState.Loading
             val result = runCatching { container.content.home() }
             needsAddon.value = result.exceptionOrNull() is NoAddonsException
-            _rows.value = result.fold({ UiState.Ready(it) }, { UiState.Error(it.message ?: "Unknown error") })
+            result.onSuccess { rows ->
+                _rows.value = UiState.Ready(rows)
+                container.homeCache.write(addonUrls, rows)
+            }.onFailure { e ->
+                // Keep showing cached rows if the refresh fails (offline); otherwise show the error.
+                if (!showing || needsAddon.value) _rows.value = UiState.Error(e.message ?: "Unknown error")
+            }
             refreshing.value = false
         }
     }
@@ -154,7 +169,7 @@ fun HomeScreen(
             ) {
                 val featured = featuredItems(s.data.filter { it.key !in heroHidden })
                 if (featured.isNotEmpty()) {
-                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }, trailers = heroTrailers) }
+                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }, trailers = heroTrailers && !app.materialbox.player.PlayerSession.active) }
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }
@@ -237,8 +252,10 @@ private fun ContinueWatchingRow(
             items(history, key = { it.item.id }) { entry ->
                 Card(
                     shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.width(240.dp).clip(MaterialTheme.shapes.large)
-                        .combinedClickable(onClick = { onOpen(entry.item) }, onLongClick = { onRemove(entry.item) }),
+                    modifier = Modifier.width(240.dp)
+                        .sharedArtwork(entry.item.id, active = SharedOrigin.token == "continue|${entry.item.id}")
+                        .clip(MaterialTheme.shapes.large)
+                        .combinedClickable(onClick = { SharedOrigin.tapped("continue", entry.item.id); onOpen(entry.item) }, onLongClick = { onRemove(entry.item) }),
                 ) {
                     AsyncImage(
                         model = entry.item.background ?: entry.item.poster,
@@ -258,8 +275,10 @@ private fun ContinueWatchingRow(
                 val art = rememberTmdbArt(item)
                 Card(
                     shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.width(240.dp).clip(MaterialTheme.shapes.large)
-                        .combinedClickable(onClick = { onOpen(item) }, onLongClick = { onRemove(item) }),
+                    modifier = Modifier.width(240.dp)
+                        .sharedArtwork(item.id, active = SharedOrigin.token == "continue|${item.id}")
+                        .clip(MaterialTheme.shapes.large)
+                        .combinedClickable(onClick = { SharedOrigin.tapped("continue", item.id); onOpen(item) }, onLongClick = { onRemove(item) }),
                 ) {
                     AsyncImage(
                         model = item.background ?: art?.backdrop ?: item.poster,

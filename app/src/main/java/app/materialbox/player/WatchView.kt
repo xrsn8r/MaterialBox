@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -74,6 +75,18 @@ data class WatchData(
     val suggestions: List<MediaItem> = emptyList(),
 )
 
+/** The Up Next card in the watch view (the small player has no room for the fullscreen one). */
+data class WatchUpNext(
+    val episode: EpisodeItem?,
+    val label: String?,
+    val loading: Boolean,
+    val failed: Boolean,
+    /** Seconds until autoplay, or null when it won't autoplay. */
+    val countdown: Int?,
+    val onPlay: () -> Unit,
+    val onDismiss: () -> Unit,
+)
+
 /** Watched ticks and resume progress for this title's episodes, by video ID. */
 data class EpisodeProgress(val watched: Set<String> = emptySet(), val progress: Map<String, Float> = emptyMap())
 
@@ -89,6 +102,7 @@ internal fun Details.orderedSeasons(): List<Season> =
 fun WatchContent(
     item: MediaItem,
     data: WatchData,
+    upNext: WatchUpNext? = null,
     currentVideoId: String,
     loadingVideoId: String?,
     progress: EpisodeProgress,
@@ -102,6 +116,9 @@ fun WatchContent(
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (upNext != null) {
+            item(key = "upnext") { UpNextRow(upNext, Modifier.padding(horizontal = 16.dp)) }
+        }
         if (details != null && details.movie == null && details.orderedSeasons().isNotEmpty()) {
             item(key = "episodes") {
                 EpisodesFolder(details, currentVideoId, loadingVideoId, progress, onPlayEpisode, Modifier.padding(horizontal = 16.dp))
@@ -403,6 +420,41 @@ fun EpisodeOverlayPanel(
                         color = Color.White.copy(alpha = 0.7f),
                     )
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun UpNextRow(upNext: WatchUpNext, modifier: Modifier = Modifier) {
+    val ep = upNext.episode ?: return
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                AsyncImage(model = ep.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    upNext.countdown?.let { "Up next in $it" } ?: "Up next",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Text(
+                    listOfNotNull(upNext.label, ep.title).joinToString(" · "),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                if (upNext.failed) Text("No stream found", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                if (upNext.loading) LoadingIndicator(Modifier.size(32.dp))
+                else androidx.compose.material3.FilledIconButton(onClick = upNext.onPlay, enabled = !upNext.failed) {
+                    Icon(Icons.Rounded.PlayArrow, "Play next episode")
+                }
+                androidx.compose.material3.TextButton(onClick = upNext.onDismiss) { Text("Cancel") }
             }
         }
     }

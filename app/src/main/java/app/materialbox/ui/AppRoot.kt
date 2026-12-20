@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import androidx.compose.runtime.key
+import app.materialbox.player.PlayerSession
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.EnterTransition
 import androidx.compose.runtime.CompositionLocalProvider
@@ -90,7 +92,6 @@ import kotlin.reflect.KClass
 @Serializable object SearchRoute
 @Serializable object LibraryRoute
 @Serializable object SettingsRoute
-@Serializable object PlayerRoute
 @Serializable data class SettingsCategoryRoute(val id: String)
 
 /** Details carries the catalog item so the screen can render its header before the network answers. */
@@ -204,7 +205,7 @@ fun AppRoot(
                 }
             }
             composable<SearchRoute> { Page { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
-            composable<LibraryRoute> { Page { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } }) } }
+            composable<LibraryRoute> { Page { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
             composable<SettingsRoute> {
                 Page { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
             }
@@ -218,18 +219,9 @@ fun AppRoot(
                     DetailsScreen(
                         initial = entry.toRoute<DetailsRoute>().toItem(),
                         onBack = { nav.popBackStack() },
-                        onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } },
+                        onPlay = { PlayerSession.open() },
                         onOpenSettings = openAddonSettings,
                         onOpen = openDetails,
-                    )
-                }
-            }
-            composable<PlayerRoute> {
-                Page {
-                    PlayerScreen(
-                        onExit = { nav.popBackStack() },
-                        // A suggestion from the watch view: leave the player for its details page.
-                        onOpen = { item -> nav.popBackStack(); openDetails(item) },
                     )
                 }
             }
@@ -263,6 +255,18 @@ fun AppRoot(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = if (showBar) padding.calculateBottomPadding() else navInset),
         )
+
+        // The player sits above everything, so it can shrink to a mini-player while you browse.
+        // A new title starts a fresh player (the old one saves its progress and stops).
+        if (PlayerSession.active) {
+            key(PlayerSession.generation) {
+                PlayerScreen(
+                    onExit = { PlayerSession.close() },
+                    onOpen = openDetails,
+                    miniBottom = if (showBar) navInset + NavBarControlHeight + 24.dp else navInset + 12.dp,
+                )
+            }
+        }
     }
     }
     }

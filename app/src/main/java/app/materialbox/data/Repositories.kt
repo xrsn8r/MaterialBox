@@ -411,9 +411,27 @@ class LibraryRepository(private val context: Context, private val client: Stremi
      * Saves progress. Returns true the first time this video passes [WATCHED_AT] (so the caller
      * can sync it as watched once).
      */
+    private val logKey = stringPreferencesKey("watch_log")
+
+    /**
+     * Everything watched, newest first: one entry per episode (or film), finished ones included,
+     * unlike [history], which only keeps what's in progress. Shown as Library → History.
+     */
+    val log: Flow<List<WatchEntry>> = context.dataStore.data.map { decode(it[logKey]) }
+
+    suspend fun removeFromLog(itemId: String, videoId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[logKey] = client.json.encodeToString(serializer, decode(prefs[logKey]).filterNot { it.item.id == itemId && it.videoId == videoId })
+        }
+    }
+
+    suspend fun clearLog() { context.dataStore.edit { it.remove(logKey) } }
+
     suspend fun record(entry: WatchEntry): Boolean {
         var newlyWatched = false
         context.dataStore.edit { prefs ->
+            val logged = decode(prefs[logKey]).filterNot { it.item.id == entry.item.id && it.videoId == entry.videoId }
+            prefs[logKey] = client.json.encodeToString(serializer, (listOf(entry.copy(item = entry.item.copy(description = null))) + logged).take(MAX_LOG))
             val list = decode(prefs[key]).filterNot { it.item.id == entry.item.id }
             // Finished titles (>95%) drop out of "continue watching".
             val updated = if (entry.progress > 0.95f) list else listOf(entry) + list
@@ -500,6 +518,7 @@ class LibraryRepository(private val context: Context, private val client: Stremi
 
     companion object {
         private const val MAX_ENTRIES = 100
+        private const val MAX_LOG = 500
         /** Progress at which a video counts as watched (credits usually start before the end). */
         const val WATCHED_AT = 0.9f
         fun watchedKey(itemId: String, videoId: String) = "$itemId|$videoId"

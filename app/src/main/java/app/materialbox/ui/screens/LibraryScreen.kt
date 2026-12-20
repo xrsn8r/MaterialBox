@@ -1,5 +1,15 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.graphics.Color
+import app.materialbox.data.model.MediaKind
 import app.materialbox.data.setWatchlisted
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -84,13 +94,14 @@ fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, on
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text("Library", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(16.dp))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
-            listOf("Saved", "Calendar", "Downloads").forEachIndexed { i, label ->
-                SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
+            listOf("Saved", "History", "Calendar", "Downloads").forEachIndexed { i, label ->
+                SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 4), label = { Text(label, maxLines = 1) })
             }
         }
         when (tab) {
             0 -> SavedTab(contentPadding, onOpen)
-            1 -> CalendarTab(contentPadding, onOpen)
+            1 -> HistoryTab(contentPadding, onOpen)
+            2 -> CalendarTab(contentPadding, onOpen)
             else -> DownloadsTab(contentPadding, onPlay)
         }
     }
@@ -115,9 +126,17 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
         failed -> SimklState.Failed
         else -> SimklState.Loading
     }
-    val simklLists = (simkl as? SimklState.Ready)?.lists.orEmpty()
-    // Your watchlist plus Simkl's Plan to Watch, without duplicates.
-    val combinedWatchlist = (watchlist + simklLists[SimklStatus.PLAN_TO_WATCH].orEmpty()).distinctBy { it.id }
+    val allSimklLists = (simkl as? SimklState.Ready)?.lists.orEmpty()
+    val watchedAll by container.library.watched.collectAsStateWithLifecycle(initialValue = emptySet())
+    var kindFilter by rememberSaveable { mutableStateOf<MediaKind?>(null) }
+    var unwatchedOnly by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(WatchlistSort.ADDED) }
+    // Started titles: anything in progress or with a watched episode.
+    val started = remember(history, watchedAll) { history.map { it.item.id }.toSet() + watchedAll.map { it.substringBefore('|') } }
+    fun List<MediaItem>.filtered() = filter { (kindFilter == null || it.kind == kindFilter) && (!unwatchedOnly || it.id !in started) }
+    val simklLists = allSimklLists.mapValues { (_, v) -> v.filtered() }
+    // Your watchlist plus Simkl's Plan to Watch, without duplicates (newest additions first).
+    val combinedWatchlist = sort.apply((watchlist + allSimklLists[SimklStatus.PLAN_TO_WATCH].orEmpty()).distinctBy { it.id }.filtered())
 
     val nothing = history.isEmpty() && combinedWatchlist.isEmpty() && simklLists.values.all { it.isEmpty() }
     var removing by remember { mutableStateOf<MediaItem?>(null) }
@@ -157,11 +176,19 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
             }
             return@Column
         }
+        LibraryFilters(
+            kind = kindFilter, onKind = { kindFilter = it },
+            unwatched = unwatchedOnly, onUnwatched = { unwatchedOnly = it },
+            sort = sort, onSort = { sort = it },
+        )
         LazyColumn(
             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (history.isNotEmpty()) {
+            if (combinedWatchlist.isEmpty() && simklLists.values.all { it.isEmpty() } && (kindFilter != null || unwatchedOnly)) {
+                item { SyncNote("Nothing matches these filters.") }
+            }
+            if (history.isNotEmpty() && kindFilter == null && !unwatchedOnly) {
                 item { Header("Continue watching") }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -378,3 +405,140 @@ private fun statusText(st: DownloadStatus?): String {
         DownloadStatus.State.MISSING -> "File missing"
     }
 }
+
+
+/** How the watchlist is ordered. */
+enum class WatchlistSort(val label: String) {
+    ADDED("Recently added"), TITLE("Title A–Z"), YEAR("Newest release");
+
+    fun apply(items: List<MediaItem>): List<MediaItem> = when (this) {
+        ADDED -> items
+        TITLE -> items.sortedBy { it.title.lowercase() }
+        YEAR -> items.sortedByDescending { it.year?.take(4)?.toIntOrNull() ?: 0 }
+    }
+}
+
+@Composable
+private fun LibraryFilters(
+    kind: MediaKind?, onKind: (MediaKind?) -> Unit,
+    unwatched: Boolean, onUnwatched: (Boolean) -> Unit,
+    sort: WatchlistSort, onSort: (WatchlistSort) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(bottom = 8.dp),
+    ) {
+        item {
+            Box {
+                FilterChip(
+                    selected = sort != WatchlistSort.ADDED,
+                    onClick = { menu = true },
+                    label = { Text(sort.label) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(18.dp)) },
+                )
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    WatchlistSort.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = { onSort(option); menu = false },
+                            trailingIcon = { if (option == sort) Icon(Icons.Rounded.Check, null) },
+                        )
+                    }
+                }
+            }
+        }
+        val kinds = listOf(null to "All", MediaKind.ANIME to "Anime", MediaKind.SERIES to "Shows", MediaKind.MOVIE to "Movies")
+        items(kinds, key = { it.second }) { (k, label) ->
+            FilterChip(selected = kind == k, onClick = { onKind(k) }, label = { Text(label) })
+        }
+        item { FilterChip(selected = unwatched, onClick = { onUnwatched(!unwatched) }, label = { Text("Not started") }) }
+    }
+}
+
+/** Everything watched, newest first, grouped by day. Long-press removes an entry. */
+@Composable
+private fun HistoryTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
+    val container = LocalAppContainer.current
+    val log by container.library.log.collectAsStateWithLifecycle(initialValue = null)
+    var clearing by remember { mutableStateOf(false) }
+    val entries = log ?: return
+    if (entries.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "Episodes and films you watch are listed here, newest first.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    if (clearing) {
+        AlertDialog(
+            onDismissRequest = { clearing = false },
+            title = { Text("Clear watch history?") },
+            text = { Text("This only clears this list. Continue watching, watched ticks and Simkl aren't changed.") },
+            confirmButton = { TextButton(onClick = { clearing = false; container.appScope.launch { container.library.clearLog() } }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { clearing = false }) { Text("Cancel") } },
+        )
+    }
+    val days = remember(entries) { entries.groupBy { dayLabel(it.updatedAt) }.toList() }
+    LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${entries.size} watched", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                TextButton(onClick = { clearing = true }) { Text("Clear") }
+            }
+        }
+        for ((day, list) in days) {
+            item(key = "h-$day") { Header(day) }
+            items(list, key = { "${it.item.id}|${it.videoId}" }) { e ->
+                HistoryRow(e, onClick = { onOpen(e.item) }, onLongClick = { container.appScope.launch { container.library.removeFromLog(e.item.id, e.videoId) } })
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun HistoryRow(entry: WatchEntry, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Remove from history")
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+            AsyncImage(model = entry.item.background ?: entry.item.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.4f))) {
+                Box(Modifier.fillMaxWidth(entry.progress).height(4.dp).background(MaterialTheme.colorScheme.primary))
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(entry.item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(entry.episodeLabel.takeIf { it.isNotBlank() && it != "Movie" }, if (entry.progress >= 0.9f) "Finished" else "${(entry.progress * 100).toInt()}%", timeLabel(entry.updatedAt)).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun dayLabel(millis: Long): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val day = java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    val today = java.time.LocalDate.now(zone)
+    return when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> day.format(java.time.format.DateTimeFormatter.ofPattern(if (day.year == today.year) "EEEE, d MMMM" else "d MMMM yyyy"))
+    }
+}
+
+private fun timeLabel(millis: Long): String =
+    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))

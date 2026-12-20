@@ -1,5 +1,8 @@
 package app.materialbox.player
 
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -194,7 +197,12 @@ internal data class GestureFeedback(val icon: ImageVector?, val text: String, va
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
+fun PlayerScreen(
+    onExit: () -> Unit,
+    onOpen: (MediaItem) -> Unit = {},
+    /** Space to keep under the mini-player (the floating nav bar, when shown). */
+    miniBottom: Dp = 16.dp,
+) {
     val initial = PlaybackHandoff.current
     if (initial == null) {
         // Process was recreated and the in-memory request is gone; go back rather than show a blank player.
@@ -237,8 +245,16 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
     val collapse = remember { Animatable(0f) } // fullscreen -> watch drag, 0..1
     val expand = remember { Animatable(0f) }   // watch -> fullscreen drag, 0..1
     val reveal = remember { Animatable(0f) }   // fullscreen episode overlay, 0..1
+    val mini = remember { Animatable(0f) }     // watch view (0) -> mini-player (1)
+    val dismissX = remember { Animatable(0f) } // mini-player swiped away
+    val dismissY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val layoutFull = mode == PlayerMode.FULL || inPip
+    val isMini = mode == PlayerMode.MINI && !inPip
+    // The app's own orientation and status bar icons, restored for the mini-player and on close.
+    val windowBase = remember {
+        activity.requestedOrientation to WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars
+    }
 
     fun switchEngine(engine: PlayerEngine) {
         if (engine == activeEngine) return
@@ -401,10 +417,10 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
     // Window: screen on and auto picture-in-picture (Android 12+) for the whole session.
     DisposableEffect(Unit) {
         val window = activity.window
-        val previousOrientation = activity.requestedOrientation
+        val previousOrientation = windowBase.first
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val insets = WindowCompat.getInsetsController(window, window.decorView)
-        val lightStatusBefore = insets.isAppearanceLightStatusBars
+        val lightStatusBefore = windowBase.second
         activity.setPictureInPictureParams(
             PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))
@@ -437,6 +453,12 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insets.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose { }
+        } else if (mode == PlayerMode.MINI) {
+            // Browsing the app with the mini-player: the app's normal orientation and bars.
+            activity.requestedOrientation = windowBase.first
+            insets.show(WindowInsetsCompat.Type.systemBars())
+            insets.isAppearanceLightStatusBars = windowBase.second
             onDispose { }
         } else {
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
@@ -619,10 +641,33 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
         scope.launch { expand.snapTo(0f) }
     }
     fun closeOverlay() { scope.launch { reveal.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) } }
+    // Watch view -> mini-player, animated (back, the minimise button, opening a suggestion).
+    fun toMini() {
+        controlsVisible = false
+        scope.launch {
+            mini.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
+            mode = PlayerMode.MINI
+        }
+    }
+    // Mini-player -> watch view.
+    fun fromMini() {
+        mode = PlayerMode.WATCH
+        rotationUnlocked = false
+        sawPortrait = false
+        scope.launch {
+            dismissX.snapTo(0f); dismissY.snapTo(0f)
+            mini.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+        }
+    }
 
-    // Back: closes the episode overlay, then leaves fullscreen; from the watch view it leaves the player.
-    BackHandler(enabled = mode == PlayerMode.FULL && !inPip) {
-        if (reveal.value > 0f) closeOverlay() else toWatch()
+    // Back: closes the episode overlay, then leaves fullscreen; from the watch view it shrinks to the
+    // mini-player, which leaves back to the app underneath.
+    BackHandler(enabled = !inPip && mode != PlayerMode.MINI) {
+        when {
+            mode == PlayerMode.FULL && reveal.value > 0f -> closeOverlay()
+            mode == PlayerMode.FULL -> toWatch()
+            else -> toMini()
+        }
     }
 
     // Video shape, for sizing the fullscreen side zones to the real pillarbox bars.
@@ -643,11 +688,22 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
     val density = LocalDensity.current
     val flingPx = with(density) { FLING_VELOCITY.toPx() }
 
+    // How far towards the mini-player (0 in fullscreen and the settled watch view).
+    val m = if (layoutFull) 0f else mini.value
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(if (layoutFull) Color.Black else MaterialTheme.colorScheme.surface)
+            .background(if (layoutFull) Color.Black else MaterialTheme.colorScheme.surface.copy(alpha = 1f - m))
+            // Fullscreen and the watch view cover the app: keep touches from reaching it. The
+            // mini-player leaves everything around it usable.
+            .then(if (isMini) Modifier else Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do { val event = awaitPointerEvent() } while (event.changes.any { it.pressed })
+                }
+            })
     ) {
+        val screenW = maxWidth
         val screenH = maxHeight
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val basePlayerH = maxWidth * 9f / 16f
@@ -655,13 +711,38 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
         val currentExpandRange by rememberUpdatedState(expandRangePx)
         val episodesAvailable by rememberUpdatedState(hasEpisodes)
 
-        Column(Modifier.fillMaxSize()) {
-            // Black strip behind the status bar in the watch view (zero height in fullscreen).
-            Box(Modifier.fillMaxWidth().height(if (layoutFull) 0.dp else statusTop).background(Color.Black))
-            val sizeModifier = if (layoutFull) Modifier.fillMaxWidth().weight(1f)
-            else Modifier.fillMaxWidth().height(basePlayerH + (screenH - statusTop - basePlayerH) * expand.value)
+        // Geometry: fullscreen fills the screen; the watch view pins a 16:9 player under the status
+        // bar; the mini-player is a card above the nav bar. Between watch and mini it's interpolated
+        // with the drag, so the player follows the finger.
+        val watchH = basePlayerH + (screenH - statusTop - basePlayerH) * expand.value
+        val miniH = 64.dp
+        val miniY = screenH - miniBottom - miniH
+        fun lerpDp(a: Dp, b: Dp): Dp = a + (b - a) * m
+        val boxX = if (layoutFull) 0.dp else lerpDp(0.dp, 12.dp)
+        val boxY = if (layoutFull) 0.dp else lerpDp(statusTop, miniY)
+        val boxW = if (layoutFull) screenW else lerpDp(screenW, screenW - 24.dp)
+        val boxH = if (layoutFull) screenH else lerpDp(watchH, miniH)
+        val videoW = if (layoutFull) boxW else lerpDp(boxW, miniH * 16f / 9f)
+        val miniRangePx = with(density) { (miniY - statusTop).toPx() }.coerceAtLeast(1f)
+        val currentMiniRange by rememberUpdatedState(miniRangePx)
+        val miniCard = MaterialTheme.colorScheme.surfaceContainerHigh
+
+        Box(Modifier.fillMaxSize()) {
+            // Black strip behind the status bar in the watch view (gone in fullscreen and mini).
+            Box(Modifier.fillMaxWidth().height(if (layoutFull) 0.dp else statusTop * (1f - m)).background(Color.Black))
             Box(
-                sizeModifier
+                Modifier
+                    .offset(boxX, boxY)
+                    .size(boxW, boxH)
+                    .graphicsLayer {
+                        // A mini-player being swiped away.
+                        translationX = dismissX.value
+                        translationY = dismissY.value
+                        alpha = 1f - (kotlin.math.abs(dismissX.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.8f)
+                    }
+                    .shadow(8.dp * m, RoundedCornerShape(20.dp * m))
+                    .clip(RoundedCornerShape(20.dp * m))
+                    .background(androidx.compose.ui.graphics.lerp(Color.Black, miniCard, m))
                     .graphicsLayer {
                         // Swiping down in fullscreen: the picture shrinks and follows the finger.
                         val c = collapse.value
@@ -678,8 +759,9 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
                     .background(Color.Black)
                     .clipToBounds()
             ) {
-                // The picture (and glow) are the blur source for the glass controls.
-                Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                // The picture (and glow) are the blur source for the glass controls. In the
+                // mini-player it narrows to the card's left edge; it's never moved or rebuilt.
+                Box(Modifier.width(videoW).fillMaxHeight().background(Color.Black).hazeSource(haze)) {
                     if (ambient) AmbientGlow(glow)
                     VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
                 }
@@ -765,30 +847,84 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
                                 )
                             }
                         }
+                    } else if (isMini) {
+                        // Mini-player: tap or swipe up to expand; swipe sideways or down to close.
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            // The box resizes while the player moves with the finger: read its width live
+                            // rather than restarting the gesture on it.
+                            val wState = rememberUpdatedState(constraints.maxWidth.toFloat())
+                            val downPx = with(density) { 40.dp.toPx() }
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(Unit) { detectTapGestures(onTap = { fromMini() }) }
+                                    .axisLockedDrag(
+                                        key = controller,
+                                        accept = { _, axis, total -> true.also { drag.down = axis == DragAxis.VERTICAL && total.y < 0 } },
+                                        onDrag = { axis, _, total ->
+                                            scope.launch {
+                                                when {
+                                                    drag.down -> mini.snapTo((1f + total.y / currentMiniRange).coerceIn(0f, 1f))
+                                                    axis == DragAxis.HORIZONTAL -> dismissX.snapTo(total.x)
+                                                    else -> dismissY.snapTo(total.y.coerceAtLeast(0f))
+                                                }
+                                            }
+                                        },
+                                        onEnd = { axis, total, velocity ->
+                                            if (drag.down) {
+                                                val commit = velocity.y < -flingPx || (mini.value < 1f - COMMIT_FRACTION && velocity.y < flingPx)
+                                                if (commit) fromMini() else scope.launch { mini.animateTo(1f, spring(stiffness = Spring.StiffnessMedium)) }
+                                            } else {
+                                                val gone = if (axis == DragAxis.HORIZONTAL) abs(total.x) > wState.value * 0.35f || abs(velocity.x) > flingPx
+                                                else total.y > downPx || velocity.y > flingPx
+                                                scope.launch {
+                                                    if (gone) {
+                                                        if (axis == DragAxis.HORIZONTAL) dismissX.animateTo(if (total.x > 0) wState.value * 1.2f else -wState.value * 1.2f, tween(160))
+                                                        else dismissY.animateTo(downPx * 4, tween(160))
+                                                        onExit()
+                                                    } else {
+                                                        dismissX.animateTo(0f); dismissY.animateTo(0f)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onCancel = { scope.launch { dismissX.animateTo(0f); dismissY.animateTo(0f); if (mode == PlayerMode.MINI) mini.animateTo(1f) } },
+                                    )
+                            )
+                        }
                     } else {
                         // Watch view: seek sideways, swipe up for fullscreen.
                         BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val wPx = constraints.maxWidth.toFloat()
+                            // The box resizes while the player moves with the finger: read its width live
+                            // rather than restarting the gesture on it.
+                            val wState = rememberUpdatedState(constraints.maxWidth.toFloat())
                             Box(
                                 Modifier
                                     .fillMaxSize()
                                     .playerTaps(controller, ::onTap) { onDoubleTap(it) }
                                     .axisLockedDrag(
-                                        key = listOf(controller, wPx),
+                                        key = controller,
                                         accept = { _, axis, total ->
                                             if (axis == DragAxis.HORIZONTAL) true.also { drag.seekBase = controller.state.value.positionMs }
-                                            else total.y < 0
+                                            else true.also { drag.down = total.y > 0 }
                                         },
                                         onDrag = { axis, _, total ->
-                                            if (axis == DragAxis.HORIZONTAL) feedback = drag.seekFeedback(controller, total.x / wPx)
-                                            else {
+                                            if (axis == DragAxis.HORIZONTAL) feedback = drag.seekFeedback(controller, total.x / wState.value)
+                                            else if (drag.down) {
+                                                // Down: shrink towards the mini-player with the finger.
+                                                controlsVisible = false
+                                                scope.launch { mini.snapTo((total.y / currentMiniRange).coerceIn(0f, 1f)) }
+                                            } else {
                                                 val e = (-total.y / currentExpandRange).coerceIn(0f, 1f)
                                                 scope.launch { expand.snapTo(e) }
                                             }
                                         },
                                         onEnd = { axis, _, velocity ->
                                             if (axis == DragAxis.HORIZONTAL) { controller.seekTo(drag.seekTarget); feedback = null }
-                                            else {
+                                            else if (drag.down) {
+                                                val commit = velocity.y > flingPx || (mini.value > COMMIT_FRACTION && velocity.y > -flingPx)
+                                                if (commit) toMini() else scope.launch { mini.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
+                                            } else {
                                                 val commit = velocity.y < -flingPx || (expand.value > COMMIT_FRACTION && velocity.y < flingPx)
                                                 scope.launch {
                                                     if (commit) {
@@ -798,18 +934,18 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
                                                 }
                                             }
                                         },
-                                        onCancel = { feedback = null; scope.launch { expand.animateTo(0f) } },
+                                        onCancel = { feedback = null; scope.launch { expand.animateTo(0f); if (mode == PlayerMode.WATCH) mini.animateTo(0f) } },
                                     )
                             )
                         }
                     }
                 }
 
-                if (state.isBuffering && state.error == null) {
+                if (state.isBuffering && state.error == null && m == 0f) {
                     LoadingIndicator(Modifier.align(Alignment.Center).size(if (layoutFull) 64.dp else 48.dp))
                 }
 
-                state.error?.let { error ->
+                state.error?.takeIf { m == 0f }?.let { error ->
                     ErrorPanel(
                         message = error,
                         otherEngine = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV,
@@ -821,7 +957,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
 
                 feedback?.let { FeedbackBubble(it, Modifier.align(Alignment.Center)) }
 
-                toast?.let {
+                toast?.takeIf { m == 0f }?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.titleMedium,
@@ -841,7 +977,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
 
                 // Skip opening/ending, bottom right above the seek bar.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible,
+                    visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible && m == 0f,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = cornerPadding,
@@ -868,7 +1004,8 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = upNextVisible && !inPip,
+                    // The watch view shows Up Next in its list instead (there's no room on the small player).
+                    visible = upNextVisible && !inPip && layoutFull,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = if (layoutFull) cornerPadding else Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
@@ -885,7 +1022,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = controlsVisible && !inPip && state.error == null && feedback == null && collapse.value == 0f && reveal.value == 0f,
+                    visible = controlsVisible && !inPip && state.error == null && feedback == null && collapse.value == 0f && reveal.value == 0f && m == 0f,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize(),
@@ -900,7 +1037,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
                         haze = haze,
                         compact = !layoutFull,
                         // In fullscreen, back steps down to the watch view; from there it leaves.
-                        onBack = { if (mode == PlayerMode.FULL) toWatch() else onExit() },
+                        onBack = { if (mode == PlayerMode.FULL) toWatch() else toMini() },
                         onToggleFullscreen = { if (mode == PlayerMode.FULL) toWatch() else toFull() },
                         onTogglePlay = { controller.togglePlay(); lastInteraction++ },
                         onSeek = { controller.seekTo(it); lastInteraction++ },
@@ -908,18 +1045,59 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
                         onOpen = { sheet = it; lastInteraction++ },
                     )
                 }
+
+                // Mini-player: title, play/pause and close beside the picture, fading in as it shrinks.
+                if (m > 0f && !layoutFull) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(start = videoW + 12.dp, end = 4.dp)
+                            .graphicsLayer { alpha = ((m - 0.5f) * 2f).coerceIn(0f, 1f) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(request.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                            if (request.episodeLabel.isNotBlank() && request.episodeLabel != "Movie") {
+                                Text(request.episodeLabel, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        IconButton(onClick = { controller.togglePlay() }) {
+                            Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Pause" else "Play", tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                        IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, "Close player", tint = MaterialTheme.colorScheme.onSurface) }
+                    }
+                    val fraction = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(2.dp).graphicsLayer { alpha = m }.background(MaterialTheme.colorScheme.primary))
+                }
             }
 
-            if (!layoutFull) {
+            if (!layoutFull && m < 1f) {
                 WatchContent(
                     item = watchDetails?.item ?: request.item,
                     data = WatchData(watchDetails, suggestions),
+                    upNext = if (upNextVisible) WatchUpNext(
+                        episode = nextEpisode,
+                        label = nextEpisode?.let { e -> request.details?.let { PlaybackPlanner.episodeLabel(it, e) } },
+                        loading = nextLoading,
+                        failed = nextFailed,
+                        countdown = if (autoplay && nextRequest != null && sleep != SleepTimer.EndOfEpisode) countdown else null,
+                        onPlay = ::playNext,
+                        onDismiss = { upNextDismissed = true },
+                    ) else null,
                     currentVideoId = request.videoId,
                     loadingVideoId = loadingEpisode,
                     progress = episodeProgress,
                     onPlayEpisode = ::playEpisode,
-                    onOpen = onOpen,
-                    modifier = Modifier.weight(1f).graphicsLayer { alpha = 1f - expand.value },
+                    // Leaving for another title keeps this one playing in the mini-player.
+                    onOpen = { item -> toMini(); onOpen(item) },
+                    modifier = Modifier
+                        .offset(y = statusTop + watchH)
+                        .fillMaxWidth()
+                        .height((screenH - statusTop - watchH).coerceAtLeast(0.dp))
+                        .graphicsLayer {
+                            alpha = (1f - expand.value) * (1f - mini.value)
+                            translationY = mini.value * 96.dp.toPx()
+                        },
                 )
             }
         }
@@ -975,7 +1153,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
 }
 
 /** Fullscreen or the portrait watch view. */
-enum class PlayerMode { FULL, WATCH }
+enum class PlayerMode { FULL, WATCH, MINI }
 
 /** Per-gesture scratch values shared by the gesture zones. */
 internal class DragHolder {
@@ -1001,6 +1179,7 @@ internal class DragHolder {
  * Vertical swipes in a fullscreen side zone: brightness (left) or volume (right). Horizontal drags
  * here do nothing, and drags starting at the top or bottom edge are left to the system.
  */
+@Composable
 private fun Modifier.levelDrag(
     activity: ComponentActivity,
     audio: AudioManager,
@@ -1272,7 +1451,10 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GlassIconButton(haze, onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+            GlassIconButton(haze, onBack) {
+                // Watch view: minimise to the mini-player. Fullscreen: back to the watch view.
+                if (compact) Icon(Icons.Rounded.ExpandMore, "Minimise") else Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
+            }
             // The watch view shows the title below the player instead.
             if (compact) Spacer(Modifier.weight(1f)) else Column(Modifier.weight(1f)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

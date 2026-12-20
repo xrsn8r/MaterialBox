@@ -1,5 +1,9 @@
 package app.materialbox.player
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -8,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -25,17 +28,24 @@ internal enum class DragAxis { HORIZONTAL, VERTICAL }
  * Taps are left to a [detectTapGestures] placed before this modifier: once a drag is accepted its
  * events are consumed, which cancels the tap.
  */
+@Composable
 internal fun Modifier.axisLockedDrag(
     key: Any?,
     accept: (start: Offset, axis: DragAxis, total: Offset) -> Boolean,
     onDrag: (axis: DragAxis, start: Offset, total: Offset) -> Unit,
     onEnd: (axis: DragAxis, total: Offset, velocity: Velocity) -> Unit,
     onCancel: (axis: DragAxis) -> Unit = {},
-): Modifier = pointerInput(key) {
+): Modifier {
+    // Movement is measured on screen, not in this layout: when the player itself moves with the
+    // finger (shrinking into the mini-player), local positions barely change.
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun screen(local: Offset): Offset = coords[0]?.takeIf { it.isAttached }?.localToRoot(local) ?: local
+    return onGloballyPositioned { coords[0] = it }.pointerInput(key) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val start = down.position
-        val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+        val startScreen = screen(down.position)
+        val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, startScreen) }
         val slop = viewConfiguration.touchSlop
         var total = Offset.Zero
         var axis: DragAxis? = null
@@ -59,8 +69,9 @@ internal fun Modifier.axisLockedDrag(
             if (axis == null && !rejected && change.isConsumed) break
             // Turned down (e.g. a horizontal drag in a side zone): swallow it so it doesn't end as a tap.
             if (rejected) { change.consume(); continue }
-            tracker.addPosition(change.uptimeMillis, change.position)
-            total += change.positionChange()
+            val now = screen(change.position)
+            tracker.addPosition(change.uptimeMillis, now)
+            total = now - startScreen
             if (axis == null) {
                 if (abs(total.x) < slop && abs(total.y) < slop) continue
                 val candidate = if (abs(total.x) > abs(total.y)) DragAxis.HORIZONTAL else DragAxis.VERTICAL
@@ -70,6 +81,7 @@ internal fun Modifier.axisLockedDrag(
             change.consume()
             onDrag(axis, start, total)
         }
+    }
     }
 }
 
