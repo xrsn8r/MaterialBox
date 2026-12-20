@@ -1,5 +1,17 @@
 package app.materialbox.player
 
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import app.materialbox.data.SkipMode
+import app.materialbox.data.SkipSegment
+import app.materialbox.data.model.MediaKind
+import app.materialbox.data.model.EpisodeItem
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
@@ -152,18 +164,82 @@ fun PlayerScreen(onExit: () -> Unit) {
         toast = "Switched to ${engine.label}"
     }
 
-    fun saveProgress() {
-        val s = controller.state.value
+    // Takes the controller and request explicitly: when Up Next swaps episodes, the old one is
+    // saved under its own episode, not the new one.
+    fun saveProgress(c: VideoController, req: PlaybackRequest) {
+        val s = c.state.value
         if (s.durationMs <= 0) return
         val entry = WatchEntry(
-            item = request.item,
-            videoId = request.videoId,
-            episodeLabel = request.episodeLabel,
-            positionMs = s.positionMs,
+            item = req.item,
+            videoId = req.videoId,
+            episodeLabel = req.episodeLabel,
+            positionMs = if (s.ended) s.durationMs else s.positionMs,
             durationMs = s.durationMs,
             updatedAt = System.currentTimeMillis(),
         )
-        container.appScope.launch { container.library.record(entry) }
+        container.appScope.launch {
+            // First time past the watched mark: sync it (no-op when not signed in to Simkl).
+            if (container.library.record(entry)) {
+                val ep = req.episode
+                container.simkl.markWatched(req.item, ep?.season ?: 0, ep?.number ?: 0, isMovie = req.details?.movie != null)
+            }
+        }
+    }
+
+    val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
+    val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
+
+    // Anime openings/endings from AniSkip for this episode.
+    var segments by remember(request.videoId) { mutableStateOf(emptyList<SkipSegment>()) }
+    LaunchedEffect(request.videoId, skipMode) {
+        val ep = request.episode
+        segments = if (skipMode == SkipMode.OFF || request.item.kind != MediaKind.ANIME || ep == null) emptyList()
+        else container.skips.segments(request.item.id, ep.season, ep.number)
+    }
+    val activeSegment = segments.firstOrNull { state.positionMs >= it.startMs && state.positionMs < it.endMs - 1_000 }
+    // Automatic skipping jumps each segment once, so seeking back into it lets you watch it.
+    val autoSkipped = remember(request.videoId) { mutableSetOf<SkipSegment>() }
+    LaunchedEffect(activeSegment, skipMode) {
+        val seg = activeSegment ?: return@LaunchedEffect
+        if (skipMode == SkipMode.AUTO && autoSkipped.add(seg)) {
+            controller.seekTo(seg.endMs)
+            toast = if (seg.kind == SkipSegment.Kind.OPENING) "Skipped opening" else "Skipped ending"
+        }
+    }
+
+    // Up Next: shown from the ending (or the last 30 s), for shows only.
+    val nextEpisode = remember(request.videoId) { request.details?.let { d -> request.episode?.let { PlaybackPlanner.nextEpisode(d, it) } } }
+    val creditsAt = segments.firstOrNull { it.kind == SkipSegment.Kind.ENDING && it.startMs > state.durationMs / 2 }?.startMs
+        ?: (state.durationMs - UP_NEXT_LEAD_MS)
+    var upNextDismissed by remember(request.videoId) { mutableStateOf(false) }
+    val upNextVisible = nextEpisode != null && !upNextDismissed && state.error == null &&
+        state.durationMs > MIN_UP_NEXT_DURATION_MS && (state.ended || state.positionMs >= creditsAt)
+    var nextRequest by remember(request.videoId) { mutableStateOf<PlaybackRequest?>(null) }
+    var nextLoading by remember(request.videoId) { mutableStateOf(false) }
+    var nextFailed by remember(request.videoId) { mutableStateOf(false) }
+    // Find the next episode's stream as soon as the card appears, so playing it is instant.
+    LaunchedEffect(upNextVisible) {
+        if (!upNextVisible || nextRequest != null || nextLoading) return@LaunchedEffect
+        nextLoading = true
+        nextRequest = PlaybackPlanner.next(container, request)
+        nextFailed = nextRequest == null
+        nextLoading = false
+    }
+    fun playNext() {
+        val next = nextRequest ?: return
+        PlaybackHandoff.current = next
+        request = next
+        controlsVisible = false
+    }
+    var countdown by remember(request.videoId) { mutableIntStateOf(UP_NEXT_COUNTDOWN_S) }
+    LaunchedEffect(upNextVisible, autoplay, nextRequest, state.isPlaying, state.ended) {
+        if (!upNextVisible || !autoplay || nextRequest == null) return@LaunchedEffect
+        // Count down while playing; once the episode has ended, finish the countdown regardless.
+        while (countdown > 0) {
+            delay(1_000)
+            if (controller.state.value.isPlaying || controller.state.value.ended) countdown--
+        }
+        playNext()
     }
 
     // Window: landscape, immersive, screen on, auto picture-in-picture (Android 12+).
@@ -198,17 +274,19 @@ fun PlayerScreen(onExit: () -> Unit) {
     }
 
     DisposableEffect(controller) {
+        val req = request
         onDispose {
-            saveProgress()
+            saveProgress(controller, req)
             controller.release()
         }
     }
 
     // Periodic progress save so a crash or kill doesn't lose the resume point.
     LaunchedEffect(controller) {
+        val req = request
         while (true) {
             delay(10_000)
-            saveProgress()
+            saveProgress(controller, req)
         }
     }
 
@@ -270,6 +348,44 @@ fun PlayerScreen(onExit: () -> Unit) {
                     .padding(top = 48.dp)
                     .background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.large)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
+        // Skip opening/ending, bottom right above the seek bar.
+        AnimatedVisibility(
+            visible = activeSegment != null && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(end = 24.dp, bottom = 112.dp),
+        ) {
+            val seg = activeSegment
+            FilledTonalButton(onClick = { seg?.let { controller.seekTo(it.endMs) } }) {
+                Icon(Icons.Rounded.FastForward, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(seg?.kind?.label ?: "Skip")
+            }
+        }
+
+        AnimatedVisibility(
+            visible = upNextVisible && !inPip,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(end = 24.dp, bottom = 112.dp),
+        ) {
+            UpNextCard(
+                episode = nextEpisode,
+                label = nextEpisode?.let { e -> request.details?.let { PlaybackPlanner.episodeLabel(it, e) } },
+                loading = nextLoading,
+                failed = nextFailed,
+                countdown = if (autoplay && nextRequest != null) countdown else null,
+                onPlay = ::playNext,
+                onDismiss = { upNextDismissed = true },
             )
         }
 
@@ -641,4 +757,60 @@ private fun formatTime(ms: Long): String {
     val m = (total % 3600) / 60
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+private const val UP_NEXT_LEAD_MS = 30_000L
+private const val MIN_UP_NEXT_DURATION_MS = 3 * 60_000L
+private const val UP_NEXT_COUNTDOWN_S = 10
+
+@Composable
+private fun UpNextCard(
+    episode: EpisodeItem?,
+    label: String?,
+    loading: Boolean,
+    failed: Boolean,
+    countdown: Int?,
+    onPlay: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (episode == null) return
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+        modifier = Modifier.width(320.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                episode.thumbnail?.let {
+                    AsyncImage(
+                        model = it,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(96.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.medium),
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Up next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(label.orEmpty(), style = MaterialTheme.typography.labelLarge)
+                    Text(episode.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    failed -> Text(
+                        "No stream found for the next episode",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    loading -> Text("Finding a stream…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    else -> Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (countdown != null) "Play in $countdown" else "Play now")
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    }
 }

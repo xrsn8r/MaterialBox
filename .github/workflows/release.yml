@@ -103,6 +103,7 @@ jobs:
           MB_KEYSTORE_PASSWORD: ${{ secrets.MB_KEYSTORE_PASSWORD }}
           MB_KEY_ALIAS: ${{ secrets.MB_KEY_ALIAS }}
           MB_KEY_PASSWORD: ${{ secrets.MB_KEY_PASSWORD }}
+          MB_SIMKL_CLIENT_ID: ${{ secrets.MB_SIMKL_CLIENT_ID }}
         run: |
           ./gradlew :app:assembleRelease
           mkdir -p dist

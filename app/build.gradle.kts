@@ -37,6 +37,10 @@ android {
         versionCode = versionCodeValue
         versionName = versionNameValue
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Simkl app client ID (public by design: Simkl's PIN sign-in uses no secret). From the
+        // MB_SIMKL_CLIENT_ID repository secret in CI; when empty, it can be entered in Settings.
+        val simklClientId = (System.getenv("MB_SIMKL_CLIENT_ID") ?: "").replace("\"", "")
+        buildConfigField("String", "SIMKL_CLIENT_ID", "\"$simklClientId\"")
     }
 
     signingConfigs {

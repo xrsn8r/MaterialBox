@@ -35,6 +35,18 @@ gh secret set MB_KEY_PASSWORD --repo xrsn8r/MaterialBox
 
 The release workflow refuses to publish if any secret is missing, so a release can never go out signed with a throwaway key.
 
+### Optional: Simkl client ID
+
+Simkl sync needs a Simkl app. Create one at https://simkl.com/settings/developer/ with the redirect URI
+`urn:ietf:wg:oauth:2.0:oob`, then either paste its Client ID in the app (Settings → Simkl) or bake it into
+releases with a fifth secret:
+
+```
+gh secret set MB_SIMKL_CLIENT_ID --repo xrsn8r/MaterialBox
+```
+
+The client ID isn't a password, but keeping it in a secret keeps it out of the repository.
+
 ## Cutting a release
 
 The app's version lives in `version.txt` at the repo root. Any of these publishes a release:

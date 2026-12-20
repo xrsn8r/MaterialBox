@@ -1,5 +1,12 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.animateContentSize
@@ -94,6 +101,7 @@ import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.StreamOption
 import app.materialbox.player.PlaybackHandoff
+import app.materialbox.player.PlaybackPlanner
 import app.materialbox.player.PlaybackRequest
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.ErrorBox
@@ -120,6 +128,29 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
     val resume: StateFlow<WatchEntry?> = container.library.history
         .map { list -> list.firstOrNull { it.item.id == initial.id } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Video IDs of this title marked watched. */
+    val watched: StateFlow<Set<String>> = container.library.watched
+        .map { all -> all.filter { it.startsWith(initial.id + "|") }.map { it.substringAfter('|') }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val onWatchlist: StateFlow<Boolean> = container.library.watchlist
+        .map { list -> list.any { it.id == initial.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun toggleWatchlist(item: MediaItem) {
+        container.appScope.launch {
+            if (container.library.toggleWatchlist(item)) container.simkl.addToPlanToWatch(item)
+        }
+    }
+
+    fun toggleWatched(details: Details, episode: EpisodeItem) {
+        container.appScope.launch {
+            val now = episode.videoId !in watched.value
+            container.library.setWatched(details.item.id, episode.videoId, now)
+            if (now) container.simkl.markWatched(details.item, episode.season, episode.number, isMovie = details.movie != null)
+        }
+    }
 
     /** TMDB extras (credits, studios, trailers…); null until loaded or without a TMDB key. */
     val tmdb = MutableStateFlow<ExtraInfo?>(null)
@@ -160,31 +191,11 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
 
     fun closeStreams() { streams.value = null }
 
-    /** Builds the player request: engine from settings for this kind, resume point from the library. */
-    suspend fun prepare(details: Details, episode: EpisodeItem, option: StreamOption): PlaybackRequest {
-        val engine = container.settings.engines.first()[details.item.kind]
-            ?: container.settings.defaultEngine(details.item.kind)
-        return PlaybackRequest(
-            item = details.item,
-            videoId = episode.videoId,
-            episodeLabel = episodeLabel(details, episode),
-            title = details.item.title,
-            url = option.url!!,
-            headers = option.headers,
-            subtitles = option.subtitles,
-            engine = engine,
-            startPositionMs = container.library.resumePosition(details.item.id, episode.videoId),
-        )
-    }
+    suspend fun prepare(details: Details, episode: EpisodeItem, option: StreamOption): PlaybackRequest =
+        PlaybackPlanner.request(container, details, episode, option)
 
     companion object {
-        fun episodeLabel(details: Details, episode: EpisodeItem): String = when {
-            details.movie != null -> "Movie"
-            // Single-season shows (typical for Kitsu-style anime IDs) don't need a season number.
-            details.seasons.count { it.number > 0 } <= 1 && episode.season > 0 -> "Episode ${episode.number}"
-            episode.season == 0 -> "Special ${episode.number}"
-            else -> "S${episode.season} · E${episode.number}"
-        }
+        fun episodeLabel(details: Details, episode: EpisodeItem): String = PlaybackPlanner.episodeLabel(details, episode)
     }
 }
 
@@ -202,6 +213,8 @@ fun DetailsScreen(
     val sheet by vm.streams.collectAsStateWithLifecycle()
     val resume by vm.resume.collectAsStateWithLifecycle()
     val tmdb by vm.tmdb.collectAsStateWithLifecycle()
+    val watched by vm.watched.collectAsStateWithLifecycle()
+    val onWatchlist by vm.onWatchlist.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     val ready = (state as? UiState.Ready)?.data
@@ -226,6 +239,10 @@ fun DetailsScreen(
                         backdrop = backdrop,
                         logo = s.data.logo ?: initial.logo ?: art?.logo,
                         resume = resume,
+                        watched = watched,
+                        onWatchlist = onWatchlist,
+                        onToggleWatchlist = { vm.toggleWatchlist(s.data.item) },
+                        onToggleWatched = { vm.toggleWatched(s.data, it) },
                         onEpisode = { vm.openStreams(s.data, it) },
                     )
                 }
@@ -321,6 +338,10 @@ private fun DetailsContent(
     backdrop: String?,
     logo: String?,
     resume: WatchEntry?,
+    watched: Set<String>,
+    onWatchlist: Boolean,
+    onToggleWatchlist: () -> Unit,
+    onToggleWatched: (EpisodeItem) -> Unit,
     onEpisode: (EpisodeItem) -> Unit,
 ) {
     val context = LocalContext.current
@@ -352,21 +373,36 @@ private fun DetailsContent(
         // Play / resume.
         item {
             val target: EpisodeItem? = details.movie ?: resumeEpisode
-                ?: details.seasons.firstOrNull { it.number > 0 }?.episodes?.firstOrNull()
+                ?: nextUnwatched(details, watched)
                 ?: allEpisodes.firstOrNull()
-            if (target != null) {
-                val resuming = resume?.videoId == target.videoId && resume.positionMs > 0
-                val label = buildString {
-                    append(if (resuming) "Resume" else "Play")
-                    if (details.movie == null) append("  ·  ").append(DetailsViewModel.episodeLabel(details, target))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (target != null) {
+                    val resuming = resume?.videoId == target.videoId && resume.positionMs > 0
+                    val label = buildString {
+                        append(if (resuming) "Resume" else "Play")
+                        if (details.movie == null) append("  ·  ").append(DetailsViewModel.episodeLabel(details, target))
+                    }
+                    Button(onClick = { onEpisode(target) }, modifier = Modifier.weight(1f).height(56.dp)) {
+                        Icon(Icons.Rounded.PlayArrow, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
-                Button(
-                    onClick = { onEpisode(target) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(56.dp),
+                FilledTonalIconToggleButton(
+                    checked = onWatchlist,
+                    onCheckedChange = { onToggleWatchlist() },
+                    modifier = Modifier.size(56.dp),
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(label, style = MaterialTheme.typography.titleMedium)
+                    Icon(
+                        if (onWatchlist) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+                        if (onWatchlist) "Remove from watchlist" else "Add to watchlist",
+                    )
                 }
             }
         }
@@ -461,7 +497,9 @@ private fun DetailsContent(
                             episode = ep,
                             label = DetailsViewModel.episodeLabel(details, ep),
                             progress = resume?.takeIf { it.videoId == ep.videoId }?.progress,
+                            watched = ep.videoId in watched,
                             onClick = { onEpisode(ep) },
+                            onLongClick = { onToggleWatched(ep) },
                         )
                     }
                 }
@@ -572,8 +610,26 @@ private fun ExpandableText(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun EpisodeCard(episode: EpisodeItem, label: String, progress: Float?, onClick: () -> Unit) {
-    Column(Modifier.width(260.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onClick)) {
+private fun EpisodeCard(
+    episode: EpisodeItem,
+    label: String,
+    progress: Float?,
+    watched: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    Column(
+        Modifier
+            .width(260.dp)
+            .clip(MaterialTheme.shapes.large)
+            // Long-press toggles watched.
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() },
+                onLongClickLabel = if (watched) "Mark unwatched" else "Mark watched",
+            )
+    ) {
         Box {
             AsyncImage(
                 model = episode.thumbnail,
@@ -585,7 +641,19 @@ private fun EpisodeCard(episode: EpisodeItem, label: String, progress: Float?, o
                     .clip(MaterialTheme.shapes.large)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             )
-            progress?.let {
+            if (watched) {
+                Icon(
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = "Watched",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .padding(2.dp)
+                        .size(20.dp),
+                )
+            } else progress?.let {
                 LinearProgressIndicator(
                     progress = { it },
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp),
@@ -812,4 +880,11 @@ private fun BlurredBackground(backdrop: String?) {
             )
         )
     }
+}
+
+/** The episode after the furthest one watched (specials aside), or the first episode if none are watched. */
+internal fun nextUnwatched(details: Details, watched: Set<String>): EpisodeItem? {
+    val ordered = details.seasons.filter { it.number > 0 }.sortedBy { it.number }.flatMap { s -> s.episodes.sortedBy { it.number } }
+    val last = ordered.indexOfLast { it.videoId in watched }
+    return ordered.getOrNull(last + 1) ?: ordered.firstOrNull().takeIf { last < 0 }
 }

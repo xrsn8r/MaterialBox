@@ -7,6 +7,9 @@ import app.materialbox.data.LibraryRepository
 import app.materialbox.data.SettingsRepository
 import app.materialbox.data.StreamRepository
 import app.materialbox.data.TmdbRepository
+import app.materialbox.data.SkipTimesRepository
+import app.materialbox.data.SimklRepository
+import app.materialbox.data.AnimeMapping
 import app.materialbox.data.stremio.StremioClient
 import app.materialbox.update.UpdateController
 import app.materialbox.update.Updater
@@ -62,5 +65,8 @@ class AppContainer(app: Application) {
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)
     val tmdb = TmdbRepository(app, http)
+    val anime = AnimeMapping(http)
+    val simkl = SimklRepository(app, http, anime)
+    val skips = SkipTimesRepository(http, anime)
     val updates = UpdateController(app, Updater(app, http), appScope)
 }

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.BuildConfig
 import app.materialbox.data.PlayerEngine
+import app.materialbox.data.SkipMode
 import app.materialbox.data.ThemeMode
 import app.materialbox.data.model.MediaKind
 import app.materialbox.ui.HeaderFont
@@ -62,6 +63,8 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     val engines by container.settings.engines.collectAsStateWithLifecycle(initialValue = emptyMap())
     val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val heroHidden by container.settings.heroHidden.collectAsStateWithLifecycle(initialValue = emptySet())
+    val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
+    val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
@@ -118,6 +121,41 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        item { SectionTitle("Playback") }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Autoplay next episode", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Up Next appears at the credits; with autoplay it starts after a 10-second countdown.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = autoplay, onCheckedChange = { on -> scope.launch { container.settings.setAutoplayNext(on) } })
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth()) {
+                Text("Skip anime openings and endings", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 6.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SkipMode.entries.forEachIndexed { i, mode ->
+                        SegmentedButton(
+                            selected = skipMode == mode,
+                            onClick = { scope.launch { container.settings.setSkipMode(mode) } },
+                            shape = SegmentedButtonDefaults.itemShape(i, SkipMode.entries.size),
+                        ) { Text(mode.label) }
+                    }
+                }
+                Text(
+                    "Times come from AniSkip, a community database, so not every episode has them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
 
         item { SectionTitle("Addons") }
@@ -207,6 +245,9 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                 Switch(checked = shown, onCheckedChange = { on -> scope.launch { container.settings.setInHero(key, on) } })
             }
         }
+
+        item { SectionTitle("Simkl") }
+        item { SimklSettings() }
 
         item { SectionTitle("TMDB enrichment") }
         item { TmdbSettings() }

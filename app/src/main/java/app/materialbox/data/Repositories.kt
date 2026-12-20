@@ -3,6 +3,7 @@ package app.materialbox.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -178,6 +179,9 @@ class StreamRepository(private val client: StremioClient) {
     }
 }
 
+/** Anime openings/endings: don't show, offer a Skip button, or skip automatically. */
+enum class SkipMode(val label: String) { OFF("Off"), BUTTON("Button"), AUTO("Automatic") }
+
 /** App appearance: follow the system, or force light or dark. */
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
@@ -208,6 +212,18 @@ class SettingsRepository(private val context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[themeModeKey] = mode.name }
     }
+
+    private val autoplayKey = booleanPreferencesKey("autoplay_next")
+    private val skipModeKey = stringPreferencesKey("skip_mode")
+
+    /** Play the next episode automatically when one ends. */
+    val autoplayNext: Flow<Boolean> = context.dataStore.data.map { it[autoplayKey] ?: true }
+    suspend fun setAutoplayNext(on: Boolean) { context.dataStore.edit { it[autoplayKey] = on } }
+
+    val skipMode: Flow<SkipMode> = context.dataStore.data.map { prefs ->
+        prefs[skipModeKey]?.let { runCatching { SkipMode.valueOf(it) }.getOrNull() } ?: SkipMode.BUTTON
+    }
+    suspend fun setSkipMode(mode: SkipMode) { context.dataStore.edit { it[skipModeKey] = mode.name } }
 
     private val heroHiddenKey = stringSetPreferencesKey("hero_hidden_catalogs")
 
@@ -244,13 +260,59 @@ class LibraryRepository(private val context: Context, private val client: Stremi
     private fun decode(raw: String?): List<WatchEntry> =
         raw?.let { runCatching { client.json.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
 
-    suspend fun record(entry: WatchEntry) {
+    /**
+     * Saves progress. Returns true the first time this video passes [WATCHED_AT] (so the caller
+     * can sync it as watched once).
+     */
+    suspend fun record(entry: WatchEntry): Boolean {
+        var newlyWatched = false
         context.dataStore.edit { prefs ->
             val list = decode(prefs[key]).filterNot { it.item.id == entry.item.id }
             // Finished titles (>95%) drop out of "continue watching".
             val updated = if (entry.progress > 0.95f) list else listOf(entry) + list
             prefs[key] = client.json.encodeToString(serializer, updated.take(MAX_ENTRIES))
+            if (entry.progress >= WATCHED_AT) {
+                val mark = watchedKey(entry.item.id, entry.videoId)
+                val now = prefs[watchedSetKey].orEmpty()
+                if (mark !in now) {
+                    prefs[watchedSetKey] = now + mark
+                    newlyWatched = true
+                }
+            }
         }
+        return newlyWatched
+    }
+
+    private val watchedSetKey = stringSetPreferencesKey("watched_videos")
+    private val watchlistKey = stringPreferencesKey("watchlist")
+    private val itemsSerializer = ListSerializer(MediaItem.serializer())
+
+    /** Watched videos as "itemId|videoId". */
+    val watched: Flow<Set<String>> = context.dataStore.data.map { it[watchedSetKey].orEmpty() }
+
+    suspend fun setWatched(itemId: String, videoId: String, watched: Boolean) {
+        context.dataStore.edit {
+            val now = it[watchedSetKey].orEmpty()
+            val mark = watchedKey(itemId, videoId)
+            it[watchedSetKey] = if (watched) now + mark else now - mark
+        }
+    }
+
+    /** Titles saved for later, newest first. Kept on the device; Simkl's Plan to Watch is synced on top. */
+    val watchlist: Flow<List<MediaItem>> = context.dataStore.data.map { prefs ->
+        prefs[watchlistKey]?.let { runCatching { client.json.decodeFromString(itemsSerializer, it) }.getOrNull() }.orEmpty()
+    }
+
+    /** Adds or removes; returns true if the item is now on the watchlist. */
+    suspend fun toggleWatchlist(item: MediaItem): Boolean {
+        var added = false
+        context.dataStore.edit { prefs ->
+            val list = prefs[watchlistKey]?.let { runCatching { client.json.decodeFromString(itemsSerializer, it) }.getOrNull() }.orEmpty()
+            val updated = if (list.any { it.id == item.id }) list.filterNot { it.id == item.id }
+            else listOf(item.copy(description = null)).also { added = true } + list
+            prefs[watchlistKey] = client.json.encodeToString(itemsSerializer, updated)
+        }
+        return added
     }
 
     suspend fun resumePosition(itemId: String, videoId: String): Long =
@@ -263,7 +325,10 @@ class LibraryRepository(private val context: Context, private val client: Stremi
         }
     }
 
-    private companion object {
-        const val MAX_ENTRIES = 100
+    companion object {
+        private const val MAX_ENTRIES = 100
+        /** Progress at which a video counts as watched (credits usually start before the end). */
+        const val WATCHED_AT = 0.9f
+        fun watchedKey(itemId: String, videoId: String) = "$itemId|$videoId"
     }
 }
