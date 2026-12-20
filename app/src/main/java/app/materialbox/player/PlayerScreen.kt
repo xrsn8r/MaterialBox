@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import android.os.Build
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -204,6 +205,8 @@ fun PlayerScreen(
     onOpen: (MediaItem) -> Unit = {},
     /** Space to keep under the mini-player (the floating nav bar, when shown). */
     miniBottom: Dp = 16.dp,
+    /** The app's content, blurred behind the mini-player card (Android 16+). */
+    appHaze: HazeState? = null,
 ) {
     val initial = PlaybackHandoff.current
     if (initial == null) {
@@ -728,6 +731,9 @@ fun PlayerScreen(
         val miniRangePx = with(density) { (miniY - statusTop).toPx() }.coerceAtLeast(1f)
         val currentMiniRange by rememberUpdatedState(miniRangePx)
         val miniCard = MaterialTheme.colorScheme.surfaceContainerHigh
+        // Frosted glass behind the mini-player card, like the nav bar.
+        val glass = appHaze != null && Build.VERSION.SDK_INT >= 36
+        val miniOutline = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
 
         Box(Modifier.fillMaxSize()) {
             // Black strip behind the status bar in the watch view (gone in fullscreen and mini).
@@ -744,7 +750,14 @@ fun PlayerScreen(
                     }
                     .shadow(8.dp * m, RoundedCornerShape(20.dp * m))
                     .clip(RoundedCornerShape(20.dp * m))
-                    .background(androidx.compose.ui.graphics.lerp(Color.Black, miniCard, m))
+                    .then(
+                        if (glass && m > 0f) Modifier.hazeBlur(
+                            HazeInput.Sources(appHaze!!),
+                            HazeMaterials.thin(MaterialTheme.colorScheme.surfaceContainer),
+                        ) else Modifier
+                    )
+                    .background(androidx.compose.ui.graphics.lerp(Color.Black, if (glass) Color.Transparent else miniCard, m))
+                    .then(if (m > 0f) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(20.dp * m)) else Modifier)
                     .graphicsLayer {
                         // Swiping down in fullscreen: the picture shrinks and follows the finger.
                         val c = collapse.value
@@ -758,7 +771,7 @@ fun PlayerScreen(
                             clip = true
                         }
                     }
-                    .background(Color.Black)
+                    .background(androidx.compose.ui.graphics.lerp(Color.Black, Color.Transparent, m))
                     .clipToBounds()
             ) {
                 // The picture (and glow) are the blur source for the glass controls. In the

@@ -264,6 +264,7 @@ fun AppRoot(
                     onExit = { PlayerSession.close() },
                     onOpen = openDetails,
                     miniBottom = if (showBar) navInset + NavBarControlHeight + 24.dp else navInset + 12.dp,
+                    appHaze = hazeState,
                 )
             }
         }
