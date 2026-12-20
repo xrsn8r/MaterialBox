@@ -71,6 +71,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
@@ -207,6 +213,7 @@ fun DetailsScreen(
     ArtworkTheme(seed) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize()) {
+                BlurredBackground(backdrop)
                 when (val s = state) {
                     UiState.Loading -> {
                         Backdrop(initial, backdrop, logo = initial.logo ?: art?.logo, genres = initial.genres)
@@ -252,22 +259,34 @@ fun DetailsScreen(
 /** Large artwork with the title logo and genres, fading into the page. */
 @Composable
 private fun Backdrop(item: MediaItem, backdrop: String?, logo: String?, genres: List<String>) {
-    val bg = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxWidth().height(460.dp)) {
         AsyncImage(
             model = backdrop,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                // Fade the artwork's own alpha towards the bottom so it melts into the blurred
+                // page background, with no visible edge.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.Black,
+                            0.55f to Color.Black,
+                            1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
         )
+        // Darken the top for the status bar and back button.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = 0.4f),
                     0.25f to Color.Transparent,
-                    0.5f to Color.Transparent,
-                    0.85f to bg.copy(alpha = 0.9f),
-                    1f to bg,
                 )
             )
         )
@@ -764,5 +783,33 @@ private fun StreamRow(option: StreamOption, onClick: () -> Unit) {
         trailingContent = option.quality?.let { { Text(if (it >= 2160) "4K" else "${it}p", style = MaterialTheme.typography.labelLarge) } },
     ) {
         Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Page background: the artwork heavily blurred and dimmed with the page colour (Nuvio-style).
+ * Real blur on Android 12+ (all supported devices); the scrim keeps text readable in both modes.
+ */
+@Composable
+private fun BlurredBackground(backdrop: String?) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxSize()) {
+        AsyncImage(
+            model = backdrop,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(60.dp, BlurredEdgeTreatment.Rectangle),
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to bg.copy(alpha = 0.55f),
+                    0.5f to bg.copy(alpha = 0.72f),
+                    1f to bg.copy(alpha = 0.85f),
+                )
+            )
+        )
     }
 }
