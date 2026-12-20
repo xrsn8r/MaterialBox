@@ -71,6 +71,8 @@ class SyncManager(
     private val http: OkHttpClient,
     private val json: Json,
     private val scope: CoroutineScope,
+    /** Called after a sync changed the addon list, so missing addon manifests can be fetched. */
+    private val onAddonsChanged: suspend () -> Unit = {},
 ) {
     private val serverKey = stringPreferencesKey("sync_server")
     private val tokenKey = stringPreferencesKey("sync_token")
@@ -225,14 +227,17 @@ class SyncManager(
         // Apply only what came from elsewhere (our own pushes are already on the phone).
         val ours = outgoing.associateBy { SyncCodec.Id(it.kind, it.key) }
         val foreign = pulled.filter { r -> ours[SyncCodec.Id(r.kind, r.key)]?.let { it.updatedAt != r.updatedAt || it.deleted != r.deleted } ?: true }
+        var changed = emptySet<String>()
         context.dataStore.edit { p ->
             if (foreign.isNotEmpty()) {
                 val updates = SyncCodec.apply(p.asMap().mapKeys { it.key.name }, foreign, scope, json) { id -> nextSnapshot[id]?.updatedAt ?: 0 }
                 for ((name, value) in updates) setPref(p, name, value)
+                changed = updates.keys
             }
             p[sinceKey] = since
         }
         saveSnapshot(scope, nextSnapshot)
+        if ("addon_urls" in changed) runCatching { onAddonsChanged() }
     }
 
     private fun setPref(p: MutablePreferences, name: String, value: Any?) {

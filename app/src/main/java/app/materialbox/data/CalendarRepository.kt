@@ -25,7 +25,6 @@ data class CalendarEntry(val item: MediaItem, val episode: EpisodeItem, val labe
 class CalendarRepository(
     private val content: ContentRepository,
     private val library: LibraryRepository,
-    private val simkl: SimklRepository,
 ) {
     private var cache: Pair<Long, List<CalendarEntry>>? = null
 
@@ -42,12 +41,7 @@ class CalendarRepository(
     }
 
     private suspend fun followedShows(): List<MediaItem> {
-        runCatching { simkl.refreshLists() }
-        val simklLists = simkl.cachedLists.value.orEmpty()
-        return (library.history.first().map { it.item } +
-            library.watchlist.first() +
-            simklLists[SimklStatus.WATCHING].orEmpty() +
-            simklLists[SimklStatus.PLAN_TO_WATCH].orEmpty())
+        return (library.history.first().map { it.item } + library.watchlist.first())
             .filter { it.kind != MediaKind.MOVIE }
             .distinctBy { it.id }
             .take(MAX_SHOWS)

@@ -76,7 +76,7 @@ class AppContainer(app: Application) {
     val addons = AddonRepository(app, stremio)
     val content = ContentRepository(stremio, addons)
     val homeCache = HomeCache(app, stremio.json)
-    val sync = SyncManager(app, http, stremio.json, appScope)
+    val sync = SyncManager(app, http, stremio.json, appScope, onAddonsChanged = { addons.syncManifests() })
     val streams = StreamRepository(stremio)
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)
@@ -85,7 +85,7 @@ class AppContainer(app: Application) {
     val anime = AnimeMapping(http)
     val simkl = SimklRepository(app, http, anime)
     val skips = SkipTimesRepository(http, anime, settings)
-    val calendar = CalendarRepository(content, library, simkl)
+    val calendar = CalendarRepository(content, library)
     val downloads = DownloadRepository(app)
     /** Kept loaded so players can read it synchronously when they start. */
     val playerPrefs = settings.playerPrefs.stateIn(appScope, SharingStarted.Eagerly, PlayerPrefs())

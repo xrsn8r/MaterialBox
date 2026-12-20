@@ -91,14 +91,3 @@ class DownloadNameTest {
         assertEquals("Movie - Movie.mkv", DownloadRepository.fileName("Movie", "Movie", "https://x/resolve/abc"))
     }
 }
-
-class SimklRemovalTest {
-    @Test fun removalBodyUsesShowOrMovieIds() {
-        val show = MediaItem("tt0903747", "series", MediaKind.SERIES, "Breaking Bad")
-        val body = SimklBodies.removal(show, null)!!
-        assertEquals("tt0903747", body["shows"]!!.jsonArray[0].jsonObject["ids"]!!.jsonObject["imdb"]!!.toString().trim('"'))
-        val anime = MediaItem("tvdb:267440", "series", MediaKind.ANIME, "Attack on Titan")
-        assertEquals("16498", SimklBodies.removal(anime, MalEpisode(16498, 1))!!["shows"]!!.jsonArray[0].jsonObject["ids"]!!.jsonObject["mal"]!!.toString())
-        assertNull(SimklBodies.removal(show.copy(id = "kitsu:1"), null))
-    }
-}

@@ -53,8 +53,9 @@ object SyncCodec {
 
     enum class Type { STRING, BOOLEAN, STRING_SET }
 
-    /** Settings that follow the profile (how it looks and plays). */
+    /** Settings that follow the profile: its addons, and how it looks and plays. */
     val profileSettings: Map<String, Type> = mapOf(
+        "addon_urls" to Type.STRING_SET,
         "theme_mode" to Type.STRING,
         "pure_black" to Type.BOOLEAN,
         "autoplay_next" to Type.BOOLEAN,
@@ -72,9 +73,8 @@ object SyncCodec {
         "recent_searches" to Type.STRING,
     )
 
-    /** Settings shared by every profile: addons and service keys. */
+    /** Settings shared by every profile: service keys and the mpv config. */
     val accountSettings: Map<String, Type> = mapOf(
-        "addon_urls" to Type.STRING_SET,
         "tmdb_key" to Type.STRING,
         "tmdb_logos" to Type.BOOLEAN,
         "mdblist_key" to Type.STRING,

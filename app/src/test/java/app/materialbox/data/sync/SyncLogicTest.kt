@@ -28,16 +28,20 @@ class SyncLogicTest {
     @Test fun profileRecordsCoverLibraryAndProfileSettingsOnly() {
         val ids = SyncCodec.records(prefs, SyncScope.PROFILE, json).keys
         assertEquals(
-            setOf(SyncCodec.Id("progress", "a"), SyncCodec.Id("progress", "b"), SyncCodec.Id("watched", "a|a:1:1"), SyncCodec.Id("setting", "theme_mode")),
+            setOf(
+                SyncCodec.Id("progress", "a"), SyncCodec.Id("progress", "b"), SyncCodec.Id("watched", "a|a:1:1"),
+                SyncCodec.Id("setting", "theme_mode"), SyncCodec.Id("setting", "addon_urls"),
+            ),
             ids,
         )
-        assertEquals(setOf(SyncCodec.Id("setting", "addon_urls")), SyncCodec.records(prefs, SyncScope.ACCOUNT, json).keys)
+        // Addons are per profile now; nothing in this sample is account-wide.
+        assertTrue(SyncCodec.records(prefs, SyncScope.ACCOUNT, json).isEmpty())
     }
 
     @Test fun firstSyncSendsEverythingThenNothing() {
         val current = SyncCodec.records(prefs, SyncScope.PROFILE, json)
         val first = SyncDiff.localChanges(current, emptyMap(), now = 1_000)
-        assertEquals(4, first.size)
+        assertEquals(5, first.size)
         // Watch entries keep the time they were watched.
         assertEquals(100L, first.single { it.key == "a" && it.kind == "progress" }.updatedAt)
         val snap = SyncDiff.nextSnapshot(emptyMap(), first, emptyList())

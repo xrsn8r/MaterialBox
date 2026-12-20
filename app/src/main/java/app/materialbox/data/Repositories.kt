@@ -180,6 +180,23 @@ class AddonRepository(private val context: Context, private val client: StremioC
         }
     }
 
+    /**
+     * After a sync changed the addon list: downloads manifests this device doesn't have yet and
+     * forgets ones no longer installed.
+     */
+    suspend fun syncManifests() {
+        val prefs = context.dataStore.data.first()
+        val urls = prefs[urlsKey].orEmpty()
+        val stale = prefs.asMap().keys.map { it.name }.filter { it.startsWith("manifest:") && it.removePrefix("manifest:") !in urls }
+        val missing = urls.filter { prefs[manifestKey(it)] == null }
+        val fetched = missing.mapNotNull { url -> runCatching { url to client.manifest(url).second }.getOrNull() }
+        if (stale.isEmpty() && fetched.isEmpty()) return
+        context.dataStore.edit { p ->
+            stale.forEach { p.remove(stringPreferencesKey(it)) }
+            fetched.forEach { (url, raw) -> p[manifestKey(url)] = raw }
+        }
+    }
+
     /** Re-downloads manifests so configuration changes on the addon's site are picked up. */
     suspend fun refresh() {
         val urls = context.dataStore.data.first()[urlsKey].orEmpty()

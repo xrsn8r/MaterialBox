@@ -72,7 +72,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.materialbox.data.SimklStatus
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalAppContainer
@@ -80,13 +79,6 @@ import app.materialbox.ui.components.PosterCard
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-/** Simkl's lists from the last sync; null while loading or when not signed in. */
-private sealed interface SimklState {
-    data object Off : SimklState
-    data object Loading : SimklState
-    data class Ready(val lists: Map<SimklStatus, List<MediaItem>>) : SimklState
-    data object Failed : SimklState
-}
 
 @Composable
 fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onPlay: () -> Unit) {
@@ -112,21 +104,7 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
     val container = LocalAppContainer.current
     val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val watchlist by container.library.watchlist.collectAsStateWithLifecycle(initialValue = emptyList())
-    val account by container.simkl.account.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
-
-    val cached by container.simkl.cachedLists.collectAsStateWithLifecycle()
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(account?.signedIn) {
-        if (account?.signedIn == true) failed = runCatching { container.simkl.refreshLists() }.isFailure
-    }
-    val simkl: SimklState = when {
-        account?.signedIn != true -> SimklState.Off
-        cached != null -> SimklState.Ready(cached!!)
-        failed -> SimklState.Failed
-        else -> SimklState.Loading
-    }
-    val allSimklLists = (simkl as? SimklState.Ready)?.lists.orEmpty()
     val watchedAll by container.library.watched.collectAsStateWithLifecycle(initialValue = emptySet())
     var kindFilter by rememberSaveable { mutableStateOf<MediaKind?>(null) }
     var unwatchedOnly by rememberSaveable { mutableStateOf(false) }
@@ -134,21 +112,15 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
     // Started titles: anything in progress or with a watched episode.
     val started = remember(history, watchedAll) { history.map { it.item.id }.toSet() + watchedAll.map { it.substringBefore('|') } }
     fun List<MediaItem>.filtered() = filter { (kindFilter == null || it.kind == kindFilter) && (!unwatchedOnly || it.id !in started) }
-    val simklLists = allSimklLists.mapValues { (_, v) -> v.filtered() }
-    // Your watchlist plus Simkl's Plan to Watch, without duplicates (newest additions first).
-    val combinedWatchlist = sort.apply((watchlist + allSimklLists[SimklStatus.PLAN_TO_WATCH].orEmpty()).distinctBy { it.id }.filtered())
+    val combinedWatchlist = sort.apply(watchlist.filtered())
 
-    val nothing = history.isEmpty() && combinedWatchlist.isEmpty() && simklLists.values.all { it.isEmpty() }
+    val nothing = history.isEmpty() && combinedWatchlist.isEmpty()
     var removing by remember { mutableStateOf<MediaItem?>(null) }
     removing?.let { item ->
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove from watchlist?") },
-            text = {
-                Text(
-                    item.title + if (container.simkl.isPlanned(item.id)) " will also be removed from Plan to Watch on Simkl." else "",
-                )
-            },
+            text = { Text(item.title) },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null
@@ -160,12 +132,7 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
     }
 
     Column(Modifier.fillMaxSize()) {
-        when (simkl) {
-            SimklState.Loading -> SyncNote("Syncing with Simkl…")
-            SimklState.Failed -> SyncNote("Couldn't reach Simkl. Showing what's on this phone.")
-            else -> Unit
-        }
-        if (nothing && simkl != SimklState.Loading) {
+        if (nothing) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
                     "Things you start watching show up here so you can pick up where you left off. " +
@@ -185,7 +152,7 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (combinedWatchlist.isEmpty() && simklLists.values.all { it.isEmpty() } && (kindFilter != null || unwatchedOnly)) {
+            if (combinedWatchlist.isEmpty() && (kindFilter != null || unwatchedOnly)) {
                 item { SyncNote("Nothing matches these filters.") }
             }
             if (history.isNotEmpty() && kindFilter == null && !unwatchedOnly) {
@@ -203,12 +170,6 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
             if (combinedWatchlist.isNotEmpty()) {
                 item { Header("Watchlist") }
                 item { PosterRow(combinedWatchlist, onOpen, onLongClick = { removing = it }) }
-            }
-            for (status in listOf(SimklStatus.WATCHING, SimklStatus.ON_HOLD, SimklStatus.COMPLETED, SimklStatus.DROPPED)) {
-                val items = simklLists[status].orEmpty()
-                if (items.isEmpty()) continue
-                item(key = status.name + "-h") { Header(status.label) }
-                item(key = status.name) { PosterRow(items, onOpen) }
             }
         }
     }

@@ -12,7 +12,6 @@ import app.materialbox.data.model.RelatedTitle
 import app.materialbox.data.model.ScoreRating
 import app.materialbox.data.StreamInfo
 import app.materialbox.data.setWatchlisted
-import app.materialbox.data.SimklStatus
 import kotlinx.coroutines.flow.combine
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -153,10 +152,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         .map { all -> all.filter { it.startsWith(initial.id + "|") }.map { it.substringAfter('|') }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    /** On the watchlist here or in Simkl's Plan to Watch. */
-    val onWatchlist: StateFlow<Boolean> = combine(container.library.watchlist, container.simkl.cachedLists) { list, simkl ->
-        list.any { it.id == initial.id } || simkl?.get(SimklStatus.PLAN_TO_WATCH).orEmpty().any { it.id == initial.id }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val onWatchlist: StateFlow<Boolean> = container.library.watchlist.map { list -> list.any { it.id == initial.id } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun toggleWatchlist(item: MediaItem) {
         val add = !onWatchlist.value

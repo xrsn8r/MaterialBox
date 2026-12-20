@@ -111,7 +111,7 @@ fun AccountSettings() {
                 when {
                     state.syncing -> "Syncing…"
                     state.error != null -> state.error!!
-                    state.lastSyncAt > 0 -> "Synced " + DateUtils.getRelativeTimeSpanString(state.lastSyncAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+                    state.lastSyncAt > 0 -> "Synced " + ago(state.lastSyncAt)
                     else -> "Not synced yet"
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -144,7 +144,7 @@ fun AccountSettings() {
                         Column(Modifier.weight(1f)) {
                             Text(d.name + if (d.current) " (this phone)" else "", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Last seen " + DateUtils.getRelativeTimeSpanString(d.lastSeen, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS),
+                                "Last seen " + ago(d.lastSeen),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -209,4 +209,11 @@ private fun ProfileDot(p: SyncProfile) {
     Box(Modifier.size(32.dp).clip(CircleShape).background(Color(p.color)), contentAlignment = Alignment.Center) {
         Text(p.name.take(1).uppercase(), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
     }
+}
+
+/** "just now" for the last minute, then "5 minutes ago", "2 hours ago"… */
+private fun ago(at: Long): String {
+    val now = System.currentTimeMillis()
+    return if (now - at < 60_000) "just now"
+    else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
 }

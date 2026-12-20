@@ -77,26 +77,6 @@ class SimklBodiesTest {
         assertNull(SimklBodies.planToWatch(movie.copy(id = "kitsu:1"), null))
     }
 
-    @Test fun parsesAllItems() {
-        val entries = SimklBodies.parseAllItems(Json.parseToJsonElement("""
-            {"movies":[{"status":"plantowatch","movie":{"title":"Inception","year":2010,"poster":"ab/cd","ids":{"imdb":"tt1375666","tmdb":27205}}}],
-             "shows":[{"status":"watching","show":{"title":"Severance","ids":{"tvdb":371980}}}],
-             "anime":[{"status":"completed","show":{"title":"Frieren","ids":{"mal":52991}}},
-                      {"status":"mystery","show":{"title":"Nope","ids":{"mal":1}}}]}
-        """))
-        assertEquals(3, entries.size)
-        val m = entries[0]
-        assertEquals(SimklStatus.PLAN_TO_WATCH, m.status)
-        assertEquals("tt1375666", m.appId)
-        assertEquals("https://simkl.in/posters/ab/cd_m.jpg", m.poster)
-        assertEquals("tvdb:371980", entries[1].appId)
-        assertEquals(SimklStatus.COMPLETED, entries[2].status)
-        assertNull(entries[2].appId)
-        assertEquals(52991, entries[2].malId)
-    }
-}
-
-class SkipTimesTest {
     @Test fun parsesOpeningsAndEndings() {
         val segs = SkipTimesRepository.parse(Json.parseToJsonElement("""
             {"found":true,"results":[

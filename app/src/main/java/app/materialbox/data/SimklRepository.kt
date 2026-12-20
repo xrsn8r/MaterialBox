@@ -70,7 +70,6 @@ class SimklRepository(
 
     suspend fun signOut() {
         context.dataStore.edit { it.remove(tokenKey); it.remove(refreshKey) }
-        _cachedLists.value = null
     }
 
     data class Pin(
@@ -166,72 +165,11 @@ class SimklRepository(
         return runCatching {
             val body = SimklBodies.planToWatch(item, malFor(item, 1, 1)) ?: return false
             authed(acc) { post("$API/sync/add-to-list", body, it) }
-            updateCache { lists -> lists + (SimklStatus.PLAN_TO_WATCH to (listOf(item) + lists[SimklStatus.PLAN_TO_WATCH].orEmpty()).distinctBy { it.id }) }
         }.isSuccess
-    }
-
-    /** True if the item is in Simkl's Plan to Watch (from the last fetch). */
-    fun isPlanned(itemId: String): Boolean =
-        _cachedLists.value?.get(SimklStatus.PLAN_TO_WATCH).orEmpty().any { it.id == itemId }
-
-    /**
-     * Takes an item off Simkl's Plan to Watch. Simkl's only removal call also clears watch history,
-     * so it's sent only for items currently in Plan to Watch (which have none).
-     */
-    suspend fun removeFromPlanToWatch(item: MediaItem): Boolean {
-        val acc = account.first().takeIf { it.signedIn } ?: return false
-        if (!isPlanned(item.id)) return false
-        return runCatching {
-            val body = SimklBodies.removal(item, malFor(item, 1, 1)) ?: return false
-            authed(acc) { post("$API/sync/history/remove", body, it) }
-            updateCache { lists -> lists + (SimklStatus.PLAN_TO_WATCH to lists[SimklStatus.PLAN_TO_WATCH].orEmpty().filterNot { it.id == item.id }) }
-        }.isSuccess
-    }
-
-    private fun updateCache(change: (Map<SimklStatus, List<MediaItem>>) -> Map<SimklStatus, List<MediaItem>>) {
-        _cachedLists.value?.let { _cachedLists.value = change(it) }
     }
 
     private suspend fun malFor(item: MediaItem, season: Int, episode: Int): MalEpisode? =
         if (item.kind == MediaKind.ANIME) anime.malEpisode(item.id, season.coerceAtLeast(1), episode.coerceAtLeast(1)) else null
-
-    private val _cachedLists = MutableStateFlow<Map<SimklStatus, List<MediaItem>>?>(null)
-    /** Last fetched lists (shared by Home and Library); null before the first fetch or when signed out. */
-    val cachedLists: StateFlow<Map<SimklStatus, List<MediaItem>>?> = _cachedLists
-    private val refreshLock = Mutex()
-
-    /** Fetches the lists unless they were fetched in the last few minutes. Throws on failure. */
-    @Suppress("UNUSED_PARAMETER")
-    suspend fun refreshLists(force: Boolean = false) = refreshLock.withLock {
-        // Simkl is tracker only: the app sends watched episodes and watchlist adds to it, but never
-        // reads its lists back (your library lives on this phone and your MaterialBox server).
-        // With nothing fetched, Plan to Watch removals (which need to know the list) aren't sent.
-        _cachedLists.value = null
-    }
-
-    /** The user's lists from Simkl, grouped by status, as items the app can open. */
-    suspend fun lists(): Map<SimklStatus, List<MediaItem>> {
-        val acc = account.first().takeIf { it.signedIn } ?: return emptyMap()
-        val raw = authed(acc) { a -> withContext(Dispatchers.IO) { getRaw("$API/sync/all-items/?extended=full", a.clientId, a.token) } }
-        val entries = SimklBodies.parseAllItems(json.parseToJsonElement(raw))
-        // Anime lists are per MAL entry; map each to the app's ID (TVDB groups seasons).
-        return entries.mapNotNull { e ->
-            val id = e.appId ?: e.malId?.let { anime.appIdForMal(it) } ?: return@mapNotNull null
-            e.status to e.toMediaItem(id)
-        }.groupBy({ it.first }, { it.second }).mapValues { (_, items) -> items.distinctBy { it.id } }
-    }
-
-    private fun getRaw(url: String, clientId: String, token: String?): String {
-        val req = Request.Builder().url(url.toHttpUrl())
-            .header("simkl-api-key", clientId)
-            .apply { if (token != null) header("Authorization", "Bearer $token") }
-            .build()
-        http.newCall(req).execute().use { res ->
-            if (res.code == 401) throw SimklUnauthorized()
-            if (!res.isSuccessful) throw IOException("Simkl HTTP ${res.code}")
-            return res.body.string()
-        }
-    }
 
     /** OAuth endpoints answer 400 with a JSON error (e.g. authorization_pending), so the body is returned either way. */
     private fun postForm(url: String, body: JsonObject): JsonObject {
@@ -257,26 +195,6 @@ class SimklRepository(
 
     private companion object {
         const val API = "https://api.simkl.com"
-        const val LISTS_TTL_MS = 5 * 60_000L
-    }
-}
-
-enum class SimklStatus(val label: String) {
-    WATCHING("Watching on Simkl"),
-    PLAN_TO_WATCH("Plan to watch"),
-    ON_HOLD("On hold"),
-    COMPLETED("Completed"),
-    DROPPED("Dropped");
-
-    companion object {
-        fun parse(s: String?): SimklStatus? = when (s) {
-            "watching" -> WATCHING
-            "plantowatch" -> PLAN_TO_WATCH
-            "hold" -> ON_HOLD
-            "completed" -> COMPLETED
-            "dropped" -> DROPPED
-            else -> null
-        }
     }
 }
 
@@ -378,67 +296,6 @@ object SimklBodies {
         }
     }
 
-    /** Body for /sync/history/remove: the item's IDs under movies or shows. */
-    fun removal(item: MediaItem, mal: MalEpisode?): JsonObject? {
-        val ids = ids(item, mal) ?: return null
-        val key = if (item.kind == MediaKind.MOVIE) "movies" else "shows"
-        return buildJsonObject { put(key, buildJsonArray { add(buildJsonObject { put("ids", ids) }) }) }
-    }
-
-    data class Entry(
-        val status: SimklStatus,
-        val title: String,
-        val year: Int?,
-        val poster: String?,
-        val kind: MediaKind,
-        /** App ID when derivable from IMDb/TVDB; null for anime that only has a MAL ID. */
-        val appId: String?,
-        val malId: Int?,
-    ) {
-        fun toMediaItem(id: String) = MediaItem(
-            id = id,
-            type = when {
-                kind == MediaKind.MOVIE -> "movie"
-                id.startsWith("kitsu:") -> "anime"
-                else -> "series"
-            },
-            kind = kind,
-            title = title,
-            poster = poster,
-            year = year?.toString(),
-        )
-    }
-
-    /** Parses /sync/all-items: {"movies":[{movie,status}], "shows":[{show,status}], "anime":[{show,status}]}. */
-    fun parseAllItems(root: JsonElement): List<Entry> {
-        val o = root as? JsonObject ?: return emptyList()
-        return listOf("movies" to MediaKind.MOVIE, "shows" to MediaKind.SERIES, "anime" to MediaKind.ANIME).flatMap { (key, kind) ->
-            (o[key] as? JsonArray).orEmpty().mapNotNull { el ->
-                val row = el as? JsonObject ?: return@mapNotNull null
-                val status = SimklStatus.parse(row.str("status")) ?: return@mapNotNull null
-                val media = (row["movie"] ?: row["show"] ?: row["anime"]) as? JsonObject ?: return@mapNotNull null
-                val ids = media["ids"] as? JsonObject
-                val imdb = ids?.str("imdb")?.takeIf { it.startsWith("tt") }
-                val tvdb = ids?.int("tvdb") ?: ids?.str("tvdb")?.toIntOrNull()
-                val mal = ids?.int("mal") ?: ids?.str("mal")?.toIntOrNull()
-                val appId = when (kind) {
-                    MediaKind.MOVIE -> imdb ?: ids?.int("tmdb")?.let { "tmdb:$it" }
-                    MediaKind.SERIES -> imdb ?: tvdb?.let { "tvdb:$it" }
-                    // Anime: TVDB groups seasons (the app's preference); otherwise resolve from MAL.
-                    MediaKind.ANIME -> tvdb?.let { "tvdb:$it" }
-                }
-                Entry(
-                    status = status,
-                    title = media.str("title") ?: return@mapNotNull null,
-                    year = media.int("year"),
-                    poster = media.str("poster")?.let { "https://simkl.in/posters/${it}_m.jpg" },
-                    kind = kind,
-                    appId = appId,
-                    malId = mal,
-                ).takeIf { it.appId != null || it.malId != null }
-            }
-        }
-    }
 }
 
 private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
