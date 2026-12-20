@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
@@ -160,9 +159,9 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
             composable<PlayerRoute> { PlayerScreen(onExit = { nav.popBackStack() }) }
         }
 
-        // Frosted status bar: content scrolling under it is lightly blurred and tinted.
-        // Not on the player, which hides the bars.
-        if (destination?.hasRoute(PlayerRoute::class) != true) {
+        // Frosted status bar on the main tabs: content scrolling under it is lightly blurred and
+        // tinted. Details has its own dark top gradient (and a back button the fade would touch).
+        if (showBar) {
             StatusBarBlur(hazeState, Modifier.align(Alignment.TopCenter))
         }
 
@@ -223,28 +222,47 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
 }
 
 /**
- * A thin frosted strip behind the status bar: Haze blur that softens towards its lower edge on
- * Android 16+, a light gradient scrim on older versions.
+ * A frosted strip behind the status bar. The blur and tint are full strength under the bar and
+ * fade smoothly to nothing over [FadeBelowStatusBar] below it, so there's no visible edge.
+ * Haze blur on Android 16+, a gradient scrim on older versions.
  */
 @Composable
 private fun StatusBarBlur(hazeState: HazeState, modifier: Modifier = Modifier) {
     val surface = MaterialTheme.colorScheme.surface
-    // Exactly the status bar, so nothing below it (like the details back button) gets blurred.
-    val height = Modifier.height(with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() })
+    val barHeight = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+    val total = barHeight + FadeBelowStatusBar
+    // Fraction of the strip that stays fully opaque (the status bar itself, minus a little
+    // so the fade starts slightly inside it).
+    val solid = ((barHeight * 0.6f) / total).coerceIn(0f, 1f)
+    val fade = Brush.verticalGradient(
+        0f to Color.Black,
+        solid to Color.Black,
+        solid + (1f - solid) * 0.5f to Color.Black.copy(alpha = 0.35f),
+        1f to Color.Transparent,
+    )
+    val strip = modifier.fillMaxWidth().height(total)
     if (Build.VERSION.SDK_INT >= 36) {
         Box(
-            modifier.fillMaxWidth().then(height).hazeBlur(
+            strip.hazeBlur(
                 HazeInput.Sources(hazeState),
                 HazeMaterials.ultraThin(surface).then {
-                    progressive(HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0.35f))
+                    blurRadius(14.dp)
+                    mask(fade)
                 },
             )
         )
     } else {
         Box(
-            modifier.fillMaxWidth().then(height).background(
-                Brush.verticalGradient(listOf(surface.copy(alpha = 0.55f), Color.Transparent))
+            strip.background(
+                Brush.verticalGradient(
+                    0f to surface.copy(alpha = 0.6f),
+                    solid to surface.copy(alpha = 0.45f),
+                    1f to Color.Transparent,
+                )
             )
         )
     }
 }
+
+/** How far below the status bar the frosted strip fades out. */
+private val FadeBelowStatusBar = 36.dp
