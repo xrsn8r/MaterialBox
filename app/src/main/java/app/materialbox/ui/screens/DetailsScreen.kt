@@ -94,6 +94,7 @@ import app.materialbox.ui.components.ErrorBox
 import app.materialbox.ui.components.UiState
 import app.materialbox.ui.components.TitleLogo
 import app.materialbox.ui.components.rememberTmdbArt
+import app.materialbox.ui.components.withHalo
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -285,7 +286,7 @@ private fun Backdrop(item: MediaItem, backdrop: String?, logo: String?, genres: 
             if (genres.isNotEmpty()) {
                 Text(
                     genres.take(3).joinToString("  •  "),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.withHalo(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )

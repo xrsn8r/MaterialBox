@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
@@ -78,8 +79,8 @@ fun TitleLogo(
     } else {
         Text(
             item.title,
-            style = textStyle,
-            color = Color.White,
+            style = textStyle.withHalo(),
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
             textAlign = textAlign,
             maxLines = 3,
@@ -131,7 +132,7 @@ fun HeroPager(
                         .height(8.dp)
                         .width(width)
                         .background(
-                            if (selected) Color.White else Color.White.copy(alpha = 0.45f),
+                            if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                             CircleShape,
                         )
                 )
@@ -164,8 +165,9 @@ private fun HeroPage(item: MediaItem, onOpen: (MediaItem) -> Unit, current: Bool
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = 0.45f),
                     0.25f to Color.Transparent,
-                    0.55f to Color.Transparent,
-                    0.85f to surface.copy(alpha = 0.85f),
+                    0.45f to Color.Transparent,
+                    0.72f to surface.copy(alpha = 0.7f),
+                    0.85f to surface.copy(alpha = 0.92f),
                     1f to surface,
                 )
             )
@@ -189,22 +191,33 @@ private fun HeroPage(item: MediaItem, onOpen: (MediaItem) -> Unit, current: Bool
             }
             val line = listOfNotNull(kind, item.genres.firstOrNull(), item.runtime, item.year?.take(4))
                 .joinToString("  •  ")
-            Text(line, style = MaterialTheme.typography.titleSmall, color = Color.White, textAlign = TextAlign.Center)
+            val onSurface = MaterialTheme.colorScheme.onSurface
+            Text(line, style = MaterialTheme.typography.titleSmall.withHalo(), color = onSurface, textAlign = TextAlign.Center)
             item.rating?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     "IMDb $it",
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
+                    color = onSurface,
                     modifier = Modifier
-                        .border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                        .background(surface.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                        .border(1.dp, onSurface.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
             Button(
                 onClick = { onOpen(item) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                // High contrast in both modes: white in dark mode, near-black in light mode.
+                colors = ButtonDefaults.buttonColors(containerColor = onSurface, contentColor = surface),
                 modifier = Modifier.padding(top = 4.dp).height(52.dp).width(200.dp),
             ) { Text("View Details", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }
+
+/**
+ * A soft glow in the background colour behind text drawn over artwork, so it stays readable on
+ * busy or same-coloured images without the hard look of an outline.
+ */
+@Composable
+fun TextStyle.withHalo(): TextStyle =
+    copy(shadow = Shadow(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), blurRadius = 12f))
