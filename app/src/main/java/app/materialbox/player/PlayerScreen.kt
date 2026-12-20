@@ -1,5 +1,30 @@
 package app.materialbox.player
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.layout.wrapContentSize
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
@@ -207,6 +232,7 @@ fun PlayerScreen(onExit: () -> Unit) {
     // Ambient mode: sample the picture a few times a second and glow it into the black bars.
     val ambient = remember { container.playerPrefs.value.ambient }
     var textureView by remember { mutableStateOf<TextureView?>(null) }
+    val haze = rememberHazeState()
     var glow by remember { mutableStateOf<ImageBitmap?>(null) }
     var videoAspect by remember(controller) { mutableStateOf<Float?>(null) }
     LaunchedEffect(textureView, controller) {
@@ -355,8 +381,11 @@ fun PlayerScreen(onExit: () -> Unit) {
             }
             .playerDragGestures(controller, activity) { feedback = it }
     ) {
-        if (ambient) AmbientGlow(glow)
-        VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
+        // The picture (and glow) are the blur source for the glass controls.
+        Box(Modifier.fillMaxSize().hazeSource(haze)) {
+            if (ambient) AmbientGlow(glow)
+            VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
+        }
 
         if (state.isBuffering && state.error == null) {
             LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
@@ -398,10 +427,17 @@ fun PlayerScreen(onExit: () -> Unit) {
                 .padding(end = 24.dp, bottom = 112.dp),
         ) {
             val seg = activeSegment
-            FilledTonalButton(onClick = { seg?.let { controller.seekTo(it.endMs) } }) {
-                Icon(Icons.Rounded.FastForward, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(seg?.kind?.label ?: "Skip")
+            Row(
+                Modifier
+                    .height(48.dp)
+                    .glass(haze, CircleShape)
+                    .clickable { seg?.let { controller.seekTo(it.endMs) } }
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White)
+                Text(seg?.kind?.label ?: "Skip", color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
         }
 
@@ -436,6 +472,7 @@ fun PlayerScreen(onExit: () -> Unit) {
                 subtitle = request.episodeLabel,
                 engine = activeEngine,
                 state = state,
+                haze = haze,
                 onBack = onExit,
                 onTogglePlay = { controller.togglePlay(); lastInteraction++ },
                 onSeek = { controller.seekTo(it); lastInteraction++ },
@@ -635,12 +672,12 @@ private fun AmbientGlow(frame: ImageBitmap?) {
 }
 
 /**
- * Smooths the glow over time: each snapshot (10 a second) moves the running image 4% of the way,
- * so a scene change drifts in over 2–3 seconds, like YouTube's ambient mode. Colours
+ * Smooths the glow over time: each snapshot (10 a second) moves the running image 2% of the way,
+ * so a scene change drifts in over about 5 seconds, like YouTube's ambient mode. Colours
  * drift instead of jumping, and a lone black snapshot (taken while a frame was being swapped) is
  * ignored. A real cut to black is accepted once it persists.
  */
-internal class GlowBlender(private val weight: Float = 0.04f) {
+internal class GlowBlender(private val weight: Float = 0.02f) {
     private var acc: FloatArray? = null
     private var w = 0
     private var h = 0
@@ -705,25 +742,39 @@ internal fun sampleFrame(view: TextureView): Bitmap? {
     return view.getBitmap(w, h)
 }
 
+/** Frosted glass over the video (blurs what's underneath; tinted so it reads even when it can't blur). */
+@Composable
+private fun Modifier.glass(haze: HazeState, shape: Shape): Modifier = this
+    .clip(shape)
+    .hazeBlur(HazeInput.Sources(haze), HazeMaterials.ultraThin(Color.Black))
+    .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+
+@Composable
+private fun GlassIconButton(
+    haze: HazeState,
+    onClick: () -> Unit,
+    size: Dp = 48.dp,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier.size(size).glass(haze, CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { CompositionLocalProvider(LocalContentColor provides Color.White) { content() } }
+}
+
 @Composable
 private fun Controls(
     title: String,
     subtitle: String,
     engine: PlayerEngine,
     state: PlaybackState,
+    haze: HazeState,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onOpen: (Sheet) -> Unit,
 ) {
-    var scrubbing by remember { mutableStateOf(false) }
-    val duration = state.durationMs.coerceAtLeast(1)
-    val slider = remember { SliderState() }
-    // Follow playback unless the user is dragging.
-    if (!scrubbing) slider.value = (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
-    val shown = slider.value
-
     // Equal margins left and right (the larger of the two cutout insets) so the controls stay
     // centred over the video instead of shifting away from the camera side.
     val density = LocalDensity.current
@@ -734,69 +785,127 @@ private fun Controls(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f))
+            // Shade only the top and bottom edges; the picture stays visible in the middle.
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.55f),
+                    0.28f to Color.Transparent,
+                    0.62f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.6f),
+                )
+            )
             .windowInsetsPadding(safe.only(WindowInsetsSides.Vertical))
             .padding(horizontal = side)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(8.dp).align(Alignment.TopStart),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).align(Alignment.TopStart),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
-            }
+            GlassIconButton(haze, onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
-            AssistChip(
-                onClick = { onOpen(Sheet.ENGINE) },
-                label = { Text(engine.label) },
-                leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(AssistChipDefaults.IconSize)) },
-                colors = AssistChipDefaults.assistChipColors(labelColor = Color.White, leadingIconContentColor = Color.White),
-            )
-            IconButton(onClick = { onOpen(Sheet.AUDIO) }) { Icon(Icons.Rounded.Language, "Audio language", tint = Color.White) }
-            IconButton(onClick = { onOpen(Sheet.SUBTITLES) }) { Icon(Icons.Rounded.Subtitles, "Subtitles", tint = Color.White) }
+            // One glass pill for the player switch and track pickers.
+            Row(
+                Modifier.height(48.dp).glass(haze, CircleShape).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier.clip(CircleShape).clickable { onOpen(Sheet.ENGINE) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.SwapHoriz, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text(engine.label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+                Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.2f)))
+                IconButton(onClick = { onOpen(Sheet.AUDIO) }) { Icon(Icons.Rounded.RecordVoiceOver, "Audio language", tint = Color.White) }
+                IconButton(onClick = { onOpen(Sheet.SUBTITLES) }) { Icon(Icons.Rounded.ClosedCaption, "Subtitles", tint = Color.White) }
+            }
         }
 
         Row(
             Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
+            horizontalArrangement = Arrangement.spacedBy(36.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { onSeekBy(-10_000) }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Rounded.Replay10, "Back 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
+            GlassIconButton(haze, { onSeekBy(-10_000) }, size = 60.dp) {
+                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(30.dp))
             }
-            FilledIconButton(
-                onClick = onTogglePlay,
-                modifier = Modifier.size(80.dp),
-                shape = if (state.isPlaying) MaterialTheme.shapes.large else IconButtonDefaults.filledShape,
-            ) {
-                Icon(
-                    if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (state.isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(40.dp),
-                )
+            GlassIconButton(haze, onTogglePlay, size = 84.dp) {
+                AnimatedContent(state.isPlaying, label = "playPause") { playing ->
+                    Icon(
+                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        if (playing) "Pause" else "Play",
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
             }
-            IconButton(onClick = { onSeekBy(10_000) }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
+            GlassIconButton(haze, { onSeekBy(10_000) }, size = 60.dp) {
+                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(30.dp))
             }
         }
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Slider(
-                state = slider,
-                onValueChange = { scrubbing = true; slider.value = it },
-                onValueChangeFinished = {
-                    onSeek((slider.value * duration).toLong())
-                    scrubbing = false
+        GlassSeekBar(
+            positionMs = state.positionMs,
+            durationMs = state.durationMs,
+            haze = haze,
+            onSeek = onSeek,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+        )
+    }
+}
+
+/**
+ * Apple Music-style scrubber: a thick frosted bar (blurring the picture under it) with a solid fill,
+ * no thumb. It thickens while dragged; elapsed time sits left and time remaining right.
+ */
+@Composable
+private fun GlassSeekBar(positionMs: Long, durationMs: Long, haze: HazeState, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val duration = durationMs.coerceAtLeast(1)
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    val fraction = if (dragging) dragFraction else (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val barHeight by animateDpAsState(if (dragging) 16.dp else 10.dp, label = "seekHeight")
+    val shownMs = (fraction * duration).toLong()
+
+    Column(modifier) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .pointerInput(duration) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        dragging = true
+                        dragFraction = (down.position.x / size.width).coerceIn(0f, 1f)
+                        horizontalDrag(down.id) { change ->
+                            dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                            change.consume()
+                        }
+                        onSeek((dragFraction * duration).toLong())
+                        dragging = false
+                    }
                 },
-            )
-            Row(Modifier.fillMaxWidth()) {
-                Text(formatTime((shown * duration).toLong()), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.weight(1f))
-                Text(formatTime(state.durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.fillMaxWidth().height(barHeight).glass(haze, CircleShape)) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(fraction)
+                        .background(Color.White.copy(alpha = if (dragging) 1f else 0.92f), CircleShape)
+                )
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+            val timeStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+            Text(formatTime(shownMs), color = Color.White.copy(alpha = 0.85f), style = timeStyle)
+            Spacer(Modifier.weight(1f))
+            Text("-" + formatTime((durationMs - shownMs).coerceAtLeast(0)), color = Color.White.copy(alpha = 0.85f), style = timeStyle)
         }
     }
 }

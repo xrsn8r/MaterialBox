@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.StreamInfo
 import app.materialbox.data.setWatchlisted
 import app.materialbox.data.SimklStatus
 import kotlinx.coroutines.flow.combine
@@ -901,16 +902,21 @@ private fun StreamPickerSheet(
                         modifier = Modifier.padding(24.dp),
                     )
                     else -> {
-                        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                        val manyAddons = result.options.map { it.addonName }.distinct().size > 1
+                        LazyColumn(
+                            Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             items(result.options) { option ->
                                 StreamRow(
                                     option,
+                                    showAddon = manyAddons,
                                     onClick = { onChoose(option) },
                                     onDownload = if (option.addonName != "Downloaded" && DownloadRepository.canDownload(option)) {
                                         { onDownload(option) }
                                     } else null,
                                 )
-                                HorizontalDivider()
                             }
                         }
                     }
@@ -921,19 +927,64 @@ private fun StreamPickerSheet(
 }
 
 @Composable
-private fun StreamRow(option: StreamOption, onClick: () -> Unit, onDownload: (() -> Unit)?) {
-    ListItem(
+private fun StreamRow(option: StreamOption, showAddon: Boolean, onClick: () -> Unit, onDownload: (() -> Unit)?) {
+    val info = remember(option) { StreamInfo.of(option) }
+    val offline = option.addonName == "Downloaded"
+    Surface(
         onClick = onClick,
-        supportingContent = option.detail?.let { { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) } },
-        overlineContent = { Text(option.addonName) },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                option.quality?.let { Text(if (it >= 2160) "4K" else "${it}p", style = MaterialTheme.typography.labelLarge) }
-                if (onDownload != null) IconButton(onClick = onDownload) { Icon(Icons.Rounded.Download, "Download") }
-            }
-        },
+        shape = MaterialTheme.shapes.large,
+        color = if (offline) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val badge = if (offline) "Offline" else info.quality
+                    badge?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier
+                                .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    Text(
+                        if (offline) "Downloaded copy" else info.title ?: option.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (info.tags.isNotEmpty()) {
+                    Text(
+                        info.tags.joinToString("  ·  "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val langs = listOfNotNull(
+                    info.audioFlags.takeIf { it.isNotEmpty() }?.let { "Audio " + it.joinToString(" ") },
+                    info.subtitleFlags.takeIf { it.isNotEmpty() }?.let { "Subs " + it.joinToString(" ") },
+                    info.bitrate,
+                    option.addonName.takeIf { showAddon && !offline },
+                )
+                if (langs.isNotEmpty()) {
+                    Text(
+                        langs.joinToString("   "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (onDownload != null) IconButton(onClick = onDownload) { Icon(Icons.Rounded.Download, "Download") }
+        }
     }
 }
 

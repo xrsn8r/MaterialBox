@@ -1,5 +1,6 @@
 package app.materialbox.ui.components
 
+import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.absoluteValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TileMode
@@ -168,7 +169,8 @@ private fun HeroPage(
     val logo = item.logo ?: art?.logo
     val surface = MaterialTheme.colorScheme.surface
 
-    Box(Modifier.fillMaxSize()) {
+    // Clipped so the zoomed, blurred neighbours never spill into the current page or below the hero.
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         AsyncImage(
             model = backdrop,
             contentDescription = null,
