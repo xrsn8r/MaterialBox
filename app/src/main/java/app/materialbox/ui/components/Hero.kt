@@ -101,26 +101,30 @@ fun HeroPager(
     onCurrentBackdrop: (String?) -> Unit = {},
 ) {
     val height = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
-    val pager = rememberPagerState { items.size }
+    // Endless: a very long run of pages starting in the middle, each showing items[page % size],
+    // so the carousel always moves forward (last → first) and can be swiped either way forever.
+    val size = items.size
+    val loops = if (size > 1) LOOPS else 1
+    val pager = rememberPagerState(initialPage = if (size > 1) size * (LOOPS / 2) else 0) { size * loops }
 
     // Advance every 7 s; touching the pager restarts the timer (settledPage changes).
-    LaunchedEffect(pager.settledPage, items.size) {
-        if (items.size < 2) return@LaunchedEffect
+    LaunchedEffect(pager.settledPage, size) {
+        if (size < 2) return@LaunchedEffect
         delay(7_000)
-        pager.animateScrollToPage((pager.settledPage + 1) % items.size)
+        pager.animateScrollToPage(pager.settledPage + 1)
     }
 
     Box(modifier.fillMaxWidth().height(height)) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-            HeroPage(items[page], onOpen, current = page == pager.currentPage, onCurrentBackdrop)
+            HeroPage(items[page % size], onOpen, current = page == pager.currentPage, onCurrentBackdrop)
         }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            repeat(items.size) { i ->
-                val selected = i == pager.currentPage
+            repeat(size) { i ->
+                val selected = i == pager.currentPage % size
                 val width by animateDpAsState(if (selected) 28.dp else 8.dp, label = "dot")
                 Box(
                     Modifier
@@ -135,6 +139,9 @@ fun HeroPager(
         }
     }
 }
+
+/** Pages either side of the start; far more than anyone will swipe. */
+private const val LOOPS = 1000
 
 @Composable
 private fun HeroPage(item: MediaItem, onOpen: (MediaItem) -> Unit, current: Boolean, onCurrentBackdrop: (String?) -> Unit) {

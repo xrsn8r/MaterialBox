@@ -1,6 +1,19 @@
 package app.materialbox.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
@@ -147,6 +160,12 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
             composable<PlayerRoute> { PlayerScreen(onExit = { nav.popBackStack() }) }
         }
 
+        // Frosted status bar: content scrolling under it is lightly blurred and tinted.
+        // Not on the player, which hides the bars.
+        if (destination?.hasRoute(PlayerRoute::class) != true) {
+            StatusBarBlur(hazeState, Modifier.align(Alignment.TopCenter))
+        }
+
         AnimatedVisibility(
             showBar,
             enter = slideInVertically { it },
@@ -199,6 +218,33 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
                 }) { Text("Install") }
             },
             dismissButton = { TextButton(onClick = onPendingAddonHandled) { Text("Cancel") } },
+        )
+    }
+}
+
+/**
+ * A thin frosted strip behind the status bar: Haze blur that softens towards its lower edge on
+ * Android 16+, a light gradient scrim on older versions.
+ */
+@Composable
+private fun StatusBarBlur(hazeState: HazeState, modifier: Modifier = Modifier) {
+    val surface = MaterialTheme.colorScheme.surface
+    // Exactly the status bar, so nothing below it (like the details back button) gets blurred.
+    val height = Modifier.height(with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() })
+    if (Build.VERSION.SDK_INT >= 36) {
+        Box(
+            modifier.fillMaxWidth().then(height).hazeBlur(
+                HazeInput.Sources(hazeState),
+                HazeMaterials.ultraThin(surface).then {
+                    progressive(HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0.35f))
+                },
+            )
+        )
+    } else {
+        Box(
+            modifier.fillMaxWidth().then(height).background(
+                Brush.verticalGradient(listOf(surface.copy(alpha = 0.55f), Color.Transparent))
+            )
         )
     }
 }
