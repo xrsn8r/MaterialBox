@@ -146,7 +146,7 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
                 )
             }
             composable<SearchRoute> { SearchScreen(contentPadding = padding, onOpen = openDetails) }
-            composable<LibraryRoute> { LibraryScreen(contentPadding = padding, onOpen = openDetails) }
+            composable<LibraryRoute> { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } }) }
             composable<SettingsRoute> { SettingsScreen(contentPadding = padding) }
             composable<DetailsRoute> { entry ->
                 DetailsScreen(

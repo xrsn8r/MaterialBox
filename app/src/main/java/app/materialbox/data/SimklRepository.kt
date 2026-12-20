@@ -10,6 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -66,6 +70,7 @@ class SimklRepository(
 
     suspend fun signOut() {
         context.dataStore.edit { it.remove(tokenKey); it.remove(refreshKey) }
+        _cachedLists.value = null
     }
 
     data class Pin(
@@ -147,6 +152,20 @@ class SimklRepository(
     private suspend fun malFor(item: MediaItem, season: Int, episode: Int): MalEpisode? =
         if (item.kind == MediaKind.ANIME) anime.malEpisode(item.id, season.coerceAtLeast(1), episode.coerceAtLeast(1)) else null
 
+    private val _cachedLists = MutableStateFlow<Map<SimklStatus, List<MediaItem>>?>(null)
+    /** Last fetched lists (shared by Home and Library); null before the first fetch or when signed out. */
+    val cachedLists: StateFlow<Map<SimklStatus, List<MediaItem>>?> = _cachedLists
+    private var fetchedAt = 0L
+    private val refreshLock = Mutex()
+
+    /** Fetches the lists unless they were fetched in the last few minutes. Throws on failure. */
+    suspend fun refreshLists(force: Boolean = false) = refreshLock.withLock {
+        if (!account.first().signedIn) { _cachedLists.value = null; return@withLock }
+        if (!force && _cachedLists.value != null && System.currentTimeMillis() - fetchedAt < LISTS_TTL_MS) return@withLock
+        _cachedLists.value = lists()
+        fetchedAt = System.currentTimeMillis()
+    }
+
     /** The user's lists from Simkl, grouped by status, as items the app can open. */
     suspend fun lists(): Map<SimklStatus, List<MediaItem>> {
         val acc = account.first().takeIf { it.signedIn } ?: return emptyMap()
@@ -195,6 +214,7 @@ class SimklRepository(
 
     private companion object {
         const val API = "https://api.simkl.com"
+        const val LISTS_TTL_MS = 5 * 60_000L
     }
 }
 

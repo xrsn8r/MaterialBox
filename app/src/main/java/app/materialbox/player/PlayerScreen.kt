@@ -1,5 +1,9 @@
 package app.materialbox.player
 
+import androidx.media3.ui.SubtitleView
+import androidx.media3.ui.CaptionStyleCompat
+import app.materialbox.data.SubtitleStyle
+import app.materialbox.data.SubEdge
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
@@ -142,7 +146,7 @@ fun PlayerScreen(onExit: () -> Unit) {
         when (request.engine) {
             PlayerEngine.EXOPLAYER -> ExoController(context, container.http, request)
             // If libmpv can't initialise on this device, fall back instead of crashing.
-            PlayerEngine.MPV -> runCatching { MpvController(context, request) }.getOrElse {
+            PlayerEngine.MPV -> runCatching { MpvController(context, request, container.playerPrefs.value) }.getOrElse {
                 toast = "mpv unavailable, using ExoPlayer"
                 ExoController(context, container.http, request)
             }
@@ -194,7 +198,7 @@ fun PlayerScreen(onExit: () -> Unit) {
     LaunchedEffect(request.videoId, skipMode) {
         val ep = request.episode
         segments = if (skipMode == SkipMode.OFF || request.item.kind != MediaKind.ANIME || ep == null) emptyList()
-        else container.skips.segments(request.item.id, ep.season, ep.number)
+        else container.skips.segments(request.item.id, request.item.title, ep.season, ep.number)
     }
     val activeSegment = segments.firstOrNull { state.positionMs >= it.startMs && state.positionMs < it.endMs - 1_000 }
     // Automatic skipping jumps each segment once, so seeking back into it lets you watch it.
@@ -203,7 +207,7 @@ fun PlayerScreen(onExit: () -> Unit) {
         val seg = activeSegment ?: return@LaunchedEffect
         if (skipMode == SkipMode.AUTO && autoSkipped.add(seg)) {
             controller.seekTo(seg.endMs)
-            toast = if (seg.kind == SkipSegment.Kind.OPENING) "Skipped opening" else "Skipped ending"
+            toast = seg.kind.label.replace("Skip ", "Skipped ")
         }
     }
 
@@ -320,7 +324,7 @@ fun PlayerScreen(onExit: () -> Unit) {
             }
             .playerDragGestures(controller, activity) { feedback = it }
     ) {
-        VideoSurface(controller)
+        VideoSurface(controller, container.playerPrefs.value.subtitleStyle)
 
         if (state.isBuffering && state.error == null) {
             LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
@@ -513,7 +517,7 @@ private fun FeedbackBubble(feedback: GestureFeedback, modifier: Modifier = Modif
 }
 
 @Composable
-private fun VideoSurface(controller: VideoController) {
+private fun VideoSurface(controller: VideoController, subtitleStyle: SubtitleStyle) {
     when (controller) {
         is ExoController -> AndroidView(
             factory = { ctx ->
@@ -521,6 +525,7 @@ private fun VideoSurface(controller: VideoController) {
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     player = controller.player
+                    subtitleView?.let { applySubtitleStyle(it, subtitleStyle) }
                 }
             },
             update = { it.player = controller.player },
@@ -813,4 +818,20 @@ private fun UpNextCard(
             }
         }
     }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun applySubtitleStyle(view: SubtitleView, style: SubtitleStyle) {
+    val black = android.graphics.Color.BLACK
+    val (edgeType, background) = when (style.edge) {
+        SubEdge.OUTLINE -> CaptionStyleCompat.EDGE_TYPE_OUTLINE to android.graphics.Color.TRANSPARENT
+        SubEdge.SHADOW -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW to android.graphics.Color.TRANSPARENT
+        SubEdge.BOX -> CaptionStyleCompat.EDGE_TYPE_NONE to 0xB3000000.toInt()
+        SubEdge.NONE -> CaptionStyleCompat.EDGE_TYPE_NONE to android.graphics.Color.TRANSPARENT
+    }
+    view.setStyle(CaptionStyleCompat(style.color.argb.toInt(), background, android.graphics.Color.TRANSPARENT, edgeType, black, null))
+    view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.sizePercent / 100f)
+    view.setBottomPaddingFraction(style.bottomPercent / 100f)
+    // Our style wins over colours/sizes embedded in plain subtitle files.
+    view.setApplyEmbeddedFontSizes(false)
 }

@@ -2,6 +2,11 @@ package app.materialbox
 
 import android.app.Application
 import app.materialbox.data.AddonRepository
+import app.materialbox.data.DownloadRepository
+import app.materialbox.data.CalendarRepository
+import app.materialbox.data.PlayerPrefs
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import app.materialbox.data.ContentRepository
 import app.materialbox.data.LibraryRepository
 import app.materialbox.data.SettingsRepository
@@ -67,6 +72,10 @@ class AppContainer(app: Application) {
     val tmdb = TmdbRepository(app, http)
     val anime = AnimeMapping(http)
     val simkl = SimklRepository(app, http, anime)
-    val skips = SkipTimesRepository(http, anime)
+    val skips = SkipTimesRepository(http, anime, settings)
+    val calendar = CalendarRepository(content, library, simkl)
+    val downloads = DownloadRepository(app)
+    /** Kept loaded so players can read it synchronously when they start. */
+    val playerPrefs = settings.playerPrefs.stateIn(appScope, SharingStarted.Eagerly, PlayerPrefs())
     val updates = UpdateController(app, Updater(app, http), appScope)
 }

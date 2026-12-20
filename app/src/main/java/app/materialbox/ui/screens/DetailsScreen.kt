@@ -1,5 +1,10 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Download
+import app.materialbox.data.DownloadRepository
+import app.materialbox.data.DownloadRecord
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
@@ -170,9 +175,48 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         }
     }
 
+    val downloads: StateFlow<List<DownloadRecord>> = container.downloads.records
+        .map { all -> all.filter { it.item.id == initial.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun download(details: Details, episode: EpisodeItem, option: StreamOption, onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val label = episodeLabel(details, episode)
+            val title = if (details.movie == null) episode.title else null
+            runCatching { container.downloads.enqueue(details.item, episode.videoId, label, title, option) }
+                .onSuccess { onResult("Downloading ${if (details.movie == null) label else details.item.title}") }
+                .onFailure { onResult(it.message ?: "Couldn't start the download") }
+        }
+    }
+
+    /** The downloaded copy of an episode as a stream option, if it has finished. */
+    private fun offlineOption(details: Details, episode: EpisodeItem): StreamOption? {
+        val (record, file) = container.downloads.completedFile(downloads.value, details.item.id, episode.videoId) ?: return null
+        return StreamOption(
+            addonName = "Downloaded",
+            label = "Play offline",
+            detail = record.fileName,
+            url = android.net.Uri.fromFile(file).toString(),
+            infoHash = null,
+            headers = emptyMap(),
+            subtitles = record.subtitles,
+            quality = null,
+        )
+    }
+
     fun openStreams(details: Details, episode: EpisodeItem) {
         viewModelScope.launch {
             val addons = container.addons.addons.first()
+            val offline = offlineOption(details, episode)
+            if (offline != null) {
+                // Offer the download straight away; online streams follow if the addons answer.
+                streams.value = StreamSheet(episode, UiState.Ready(StreamRepository.Result(listOf(offline), emptyList())))
+                val online = runCatching { container.streams.streams(addons, details, episode) }.getOrNull()
+                if (streams.value?.episode == episode && online != null) {
+                    streams.value = StreamSheet(episode, UiState.Ready(online.copy(options = listOf(offline) + online.options)))
+                }
+                return@launch
+            }
             if (addons.isEmpty()) {
                 streams.value = StreamSheet(episode, UiState.Ready(StreamRepository.Result(emptyList(), emptyList())), noAddons = true)
                 return@launch
@@ -215,6 +259,8 @@ fun DetailsScreen(
     val tmdb by vm.tmdb.collectAsStateWithLifecycle()
     val watched by vm.watched.collectAsStateWithLifecycle()
     val onWatchlist by vm.onWatchlist.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val ready = (state as? UiState.Ready)?.data
@@ -240,6 +286,7 @@ fun DetailsScreen(
                         logo = s.data.logo ?: initial.logo ?: art?.logo,
                         resume = resume,
                         watched = watched,
+                        downloaded = downloads.map { it.videoId }.toSet(),
                         onWatchlist = onWatchlist,
                         onToggleWatchlist = { vm.toggleWatchlist(s.data.item) },
                         onToggleWatched = { vm.toggleWatched(s.data, it) },
@@ -260,6 +307,11 @@ fun DetailsScreen(
                         if (ready.movie == null) " · ${current.episode.title}" else "",
                     onDismiss = vm::closeStreams,
                     onOpenSettings = { vm.closeStreams(); onOpenSettings() },
+                    onDownload = { option ->
+                        vm.download(ready, current.episode, option) {
+                            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
                     onChoose = { option ->
                         scope.launch {
                             PlaybackHandoff.current = vm.prepare(ready, current.episode, option)
@@ -339,6 +391,7 @@ private fun DetailsContent(
     logo: String?,
     resume: WatchEntry?,
     watched: Set<String>,
+    downloaded: Set<String>,
     onWatchlist: Boolean,
     onToggleWatchlist: () -> Unit,
     onToggleWatched: (EpisodeItem) -> Unit,
@@ -498,6 +551,7 @@ private fun DetailsContent(
                             label = DetailsViewModel.episodeLabel(details, ep),
                             progress = resume?.takeIf { it.videoId == ep.videoId }?.progress,
                             watched = ep.videoId in watched,
+                            downloaded = ep.videoId in downloaded,
                             onClick = { onEpisode(ep) },
                             onLongClick = { onToggleWatched(ep) },
                         )
@@ -615,6 +669,7 @@ private fun EpisodeCard(
     label: String,
     progress: Float?,
     watched: Boolean,
+    downloaded: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -641,6 +696,19 @@ private fun EpisodeCard(
                     .clip(MaterialTheme.shapes.large)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             )
+            if (downloaded) {
+                Icon(
+                    Icons.Rounded.DownloadDone,
+                    contentDescription = "Downloaded",
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+                        .padding(3.dp)
+                        .size(18.dp),
+                )
+            }
             if (watched) {
                 Icon(
                     Icons.Rounded.CheckCircle,
@@ -803,6 +871,7 @@ private fun StreamPickerSheet(
     title: String,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
+    onDownload: (StreamOption) -> Unit,
     onChoose: (StreamOption) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(
@@ -831,7 +900,13 @@ private fun StreamPickerSheet(
                     else -> {
                         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
                             items(result.options) { option ->
-                                StreamRow(option, onClick = { onChoose(option) })
+                                StreamRow(
+                                    option,
+                                    onClick = { onChoose(option) },
+                                    onDownload = if (option.addonName != "Downloaded" && DownloadRepository.canDownload(option)) {
+                                        { onDownload(option) }
+                                    } else null,
+                                )
                                 HorizontalDivider()
                             }
                         }
@@ -843,12 +918,17 @@ private fun StreamPickerSheet(
 }
 
 @Composable
-private fun StreamRow(option: StreamOption, onClick: () -> Unit) {
+private fun StreamRow(option: StreamOption, onClick: () -> Unit, onDownload: (() -> Unit)?) {
     ListItem(
         onClick = onClick,
         supportingContent = option.detail?.let { { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) } },
         overlineContent = { Text(option.addonName) },
-        trailingContent = option.quality?.let { { Text(if (it >= 2160) "4K" else "${it}p", style = MaterialTheme.typography.labelLarge) } },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                option.quality?.let { Text(if (it >= 2160) "4K" else "${it}p", style = MaterialTheme.typography.labelLarge) }
+                if (onDownload != null) IconButton(onClick = onDownload) { Icon(Icons.Rounded.Download, "Download") }
+            }
+        },
     ) {
         Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

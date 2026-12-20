@@ -3,6 +3,9 @@ package app.materialbox.player
 import android.content.Context
 import android.util.Base64
 import android.view.Surface
+import app.materialbox.data.PlayerPrefs
+import app.materialbox.data.SubEdge
+import app.materialbox.data.SubtitleStyle
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +18,11 @@ import java.security.cert.X509Certificate
  * mpv via libmpv. Used for anime by default: better ASS subtitle rendering,
  * broader codec support and mpv's high-quality scalers.
  */
-class MpvController(context: Context, private val request: PlaybackRequest) : VideoController {
+class MpvController(
+    context: Context,
+    private val request: PlaybackRequest,
+    private val prefs: PlayerPrefs = PlayerPrefs(),
+) : VideoController {
 
     override val engineName = "mpv"
     private val _state = MutableStateFlow(PlaybackState())
@@ -91,6 +98,14 @@ class MpvController(context: Context, private val request: PlaybackRequest) : Vi
             if (request.startPositionMs > 0) {
                 setOptionString("start", "${request.startPositionMs / 1000.0}")
             }
+            applySubtitleStyle(prefs.subtitleStyle)
+            // The user's own mpv.conf (Settings → Players) loads at init and wins over the defaults above.
+            if (prefs.mpvConfig.isNotBlank()) {
+                val dir = File(context.filesDir, "mpv").apply { mkdirs() }
+                File(dir, "mpv.conf").writeText(prefs.mpvConfig)
+                setOptionString("config-dir", dir.absolutePath)
+                setOptionString("config", "yes")
+            }
             init()
             addObserver(observer)
             observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
@@ -102,6 +117,25 @@ class MpvController(context: Context, private val request: PlaybackRequest) : Vi
     }
 
     private var started = false
+
+    /** Plain-text subtitles only: sub-ass-override=no leaves styled anime subtitles as authored. */
+    private fun MPVLib.applySubtitleStyle(style: SubtitleStyle) {
+        fun hex(argb: Long) = "#%08X".format(argb)
+        setOptionString("sub-scale", "${style.sizePercent / 100.0}")
+        setOptionString("sub-color", hex(style.color.argb))
+        setOptionString("sub-margin-y", "${(style.bottomPercent * 7.2).toInt()}") // mpv's scale: 720 units tall
+        when (style.edge) {
+            SubEdge.OUTLINE -> { setOptionString("sub-border-size", "3"); setOptionString("sub-shadow-offset", "0") }
+            SubEdge.SHADOW -> { setOptionString("sub-border-size", "0"); setOptionString("sub-shadow-offset", "2") }
+            SubEdge.NONE -> { setOptionString("sub-border-size", "0"); setOptionString("sub-shadow-offset", "0") }
+            SubEdge.BOX -> {
+                setOptionString("sub-border-style", "opaque-box")
+                setOptionString("sub-border-size", "2")
+                setOptionString("sub-border-color", "#B3000000")
+                setOptionString("sub-back-color", "#B3000000")
+            }
+        }
+    }
 
     fun attachSurface(surface: Surface) {
         if (released) return

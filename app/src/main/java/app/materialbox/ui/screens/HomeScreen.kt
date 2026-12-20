@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.rememberTmdbArt
+import app.materialbox.data.SimklStatus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -110,6 +112,13 @@ fun HomeScreen(
     val state by vm.rows.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
+    // Shows you're watching on Simkl (from any app) that aren't already in the local list.
+    val simklLists by container.simkl.cachedLists.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { runCatching { container.simkl.refreshLists() } }
+    val simklWatching = remember(simklLists, history) {
+        val local = history.map { it.item.id }.toSet()
+        simklLists?.get(SimklStatus.WATCHING).orEmpty().filter { it.id !in local }
+    }
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
     val heroHidden by vm.heroHidden.collectAsStateWithLifecycle()
 
@@ -140,7 +149,7 @@ fun HomeScreen(
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }
-                if (history.isNotEmpty()) item { ContinueWatchingRow(history, onOpen) }
+                if (history.isNotEmpty() || simklWatching.isNotEmpty()) item { ContinueWatchingRow(history, simklWatching, onOpen) }
                 if (s.data.isEmpty()) {
                     item {
                         Text(
@@ -182,7 +191,7 @@ private fun featuredItems(rows: List<HomeRow>): List<MediaItem> {
 }
 
 @Composable
-private fun ContinueWatchingRow(history: List<WatchEntry>, onOpen: (MediaItem) -> Unit) {
+private fun ContinueWatchingRow(history: List<WatchEntry>, simkl: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
     Column {
         Text(
             "Continue watching",
@@ -209,6 +218,22 @@ private fun ContinueWatchingRow(history: List<WatchEntry>, onOpen: (MediaItem) -
                     Column(Modifier.padding(12.dp)) {
                         Text(entry.item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(entry.episodeLabel, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    }
+                }
+            }
+            items(simkl, key = { "simkl-" + it.id }) { item ->
+                // Simkl only has posters; TMDB (when set up) gives a proper landscape still.
+                val art = rememberTmdbArt(item)
+                Card(onClick = { onOpen(item) }, shape = MaterialTheme.shapes.large, modifier = Modifier.width(240.dp)) {
+                    AsyncImage(
+                        model = item.background ?: art?.backdrop ?: item.poster,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(135.dp),
+                    )
+                    Column(Modifier.padding(12.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Watching on Simkl", style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     }
                 }
             }

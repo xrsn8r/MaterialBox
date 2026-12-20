@@ -33,6 +33,11 @@ object PlaybackPlanner {
         val details = current.details ?: return null
         val episode = current.episode ?: return null
         val next = nextEpisode(details, episode) ?: return null
+        // A downloaded next episode plays from the phone.
+        container.downloads.completedFile(container.downloads.records.first(), details.item.id, next.videoId)?.let { (record, file) ->
+            val local = StreamOption("Downloaded", "Play offline", record.fileName, android.net.Uri.fromFile(file).toString(), null, emptyMap(), record.subtitles, null)
+            return request(container, details, next, local).copy(engine = current.engine, startPositionMs = 0)
+        }
         val addons = container.addons.addons.first()
         if (addons.isEmpty()) return null
         val options = runCatching { container.streams.streams(addons, details, next).options }.getOrNull() ?: return null

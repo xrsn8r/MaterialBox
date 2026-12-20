@@ -1,5 +1,26 @@
 package app.materialbox.ui.screens
 
+import android.net.Uri
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.materialbox.data.CalendarEntry
+import app.materialbox.data.DownloadStatus
+import app.materialbox.player.PlaybackHandoff
+import app.materialbox.player.PlaybackRequest
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +45,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,17 +74,41 @@ private sealed interface SimklState {
 }
 
 @Composable
-fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
+fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onPlay: () -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Text("Library", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(16.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+            listOf("Saved", "Calendar", "Downloads").forEachIndexed { i, label ->
+                SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) }
+            }
+        }
+        when (tab) {
+            0 -> SavedTab(contentPadding, onOpen)
+            1 -> CalendarTab(contentPadding, onOpen)
+            else -> DownloadsTab(contentPadding, onPlay)
+        }
+    }
+}
+
+@Composable
+private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val container = LocalAppContainer.current
     val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val watchlist by container.library.watchlist.collectAsStateWithLifecycle(initialValue = emptyList())
     val account by container.simkl.account.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
 
-    val simkl by produceState<SimklState>(SimklState.Off, account?.signedIn) {
-        if (account?.signedIn != true) { value = SimklState.Off; return@produceState }
-        value = SimklState.Loading
-        value = runCatching { container.simkl.lists() }.fold({ SimklState.Ready(it) }, { SimklState.Failed })
+    val cached by container.simkl.cachedLists.collectAsStateWithLifecycle()
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(account?.signedIn) {
+        if (account?.signedIn == true) failed = runCatching { container.simkl.refreshLists() }.isFailure
+    }
+    val simkl: SimklState = when {
+        account?.signedIn != true -> SimklState.Off
+        cached != null -> SimklState.Ready(cached!!)
+        failed -> SimklState.Failed
+        else -> SimklState.Loading
     }
     val simklLists = (simkl as? SimklState.Ready)?.lists.orEmpty()
     // Your watchlist plus Simkl's Plan to Watch, without duplicates.
@@ -68,8 +116,7 @@ fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
 
     val nothing = history.isEmpty() && combinedWatchlist.isEmpty() && simklLists.values.all { it.isEmpty() }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text("Library", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(16.dp))
+    Column(Modifier.fillMaxSize()) {
         when (simkl) {
             SimklState.Loading -> SyncNote("Syncing with Simkl…")
             SimklState.Failed -> SyncNote("Couldn't reach Simkl. Showing what's on this phone.")
@@ -155,5 +202,148 @@ private fun ContinueCard(entry: WatchEntry, onOpen: () -> Unit, onRemove: () -> 
             }
             IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, "Remove from Continue watching") }
         }
+    }
+}
+
+private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CalendarTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
+    val container = LocalAppContainer.current
+    val entries by produceState<List<CalendarEntry>?>(null) {
+        value = runCatching { container.calendar.upcoming() }.getOrDefault(emptyList())
+    }
+    val list = entries
+    when {
+        list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) }
+        list.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "New episodes of shows you're watching, have on your watchlist or follow on Simkl show up here, " +
+                    "from a week ago to two months ahead.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        else -> {
+            val today = LocalDate.now()
+            LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
+                list.groupBy { it.date }.forEach { (date, day) ->
+                    item(key = "d-$date") {
+                        val name = when (date) {
+                            today -> "Today"
+                            today.plusDays(1) -> "Tomorrow"
+                            today.minusDays(1) -> "Yesterday"
+                            else -> date.format(dayFormat)
+                        }
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (date < today) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    items(day, key = { "${it.item.id}|${it.episode.videoId}" }) { e ->
+                        ListItem(
+                            onClick = { onOpen(e.item) },
+                            leadingContent = {
+                                AsyncImage(
+                                    model = e.item.poster,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.width(48.dp).height(72.dp).clip(MaterialTheme.shapes.medium),
+                                )
+                            },
+                            supportingContent = { Text("${e.label} · ${e.episode.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        ) { Text(e.item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsTab(contentPadding: PaddingValues, onPlay: () -> Unit) {
+    val container = LocalAppContainer.current
+    val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
+    // DownloadManager has no change callback; poll while this tab is open.
+    val statuses by produceState(emptyMap<Long, DownloadStatus>(), records) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { container.downloads.statuses(records) }
+            delay(1_000)
+        }
+    }
+    if (records.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "Download an episode or movie with the download button next to a stream. Downloads play without a connection.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
+        items(records, key = { it.id }) { r ->
+            val st = statuses[r.id]
+            val done = st?.state == DownloadStatus.State.DONE
+            ListItem(
+                onClick = {
+                    if (!done) return@ListItem
+                    scope.launch {
+                        val engine = container.settings.engines.first()[r.item.kind] ?: container.settings.defaultEngine(r.item.kind)
+                        PlaybackHandoff.current = PlaybackRequest(
+                            item = r.item,
+                            videoId = r.videoId,
+                            episodeLabel = r.episodeLabel,
+                            title = r.item.title,
+                            url = Uri.fromFile(container.downloads.fileOf(r)).toString(),
+                            headers = emptyMap(),
+                            subtitles = r.subtitles,
+                            engine = engine,
+                            startPositionMs = container.library.resumePosition(r.item.id, r.videoId),
+                        )
+                        onPlay()
+                    }
+                },
+                leadingContent = {
+                    AsyncImage(
+                        model = r.item.poster,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(48.dp).height(72.dp).clip(MaterialTheme.shapes.medium),
+                    )
+                },
+                supportingContent = {
+                    Column {
+                        Text(listOfNotNull(r.episodeLabel, r.episodeTitle).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(statusText(st), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (st != null && st.state in setOf(DownloadStatus.State.RUNNING, DownloadStatus.State.QUEUED, DownloadStatus.State.PAUSED)) {
+                            LinearProgressIndicator(progress = { st.progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                        }
+                    }
+                },
+                trailingContent = {
+                    IconButton(onClick = { scope.launch { container.downloads.delete(r) } }) {
+                        Icon(Icons.Rounded.Delete, if (done) "Delete download" else "Cancel download")
+                    }
+                },
+            ) { Text(r.item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+private fun statusText(st: DownloadStatus?): String {
+    fun size(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(b / (1L shl 30).toDouble()) else "${b / (1L shl 20)} MB"
+    return when (st?.state) {
+        null -> ""
+        DownloadStatus.State.QUEUED -> "Waiting…"
+        DownloadStatus.State.RUNNING -> if (st.total > 0) "${size(st.bytes)} of ${size(st.total)}" else "${size(st.bytes)}…"
+        DownloadStatus.State.PAUSED -> "Paused (waiting for a connection)"
+        DownloadStatus.State.DONE -> "Downloaded · ${size(st.total)} · tap to play"
+        DownloadStatus.State.FAILED -> "Failed. The link may have expired; delete and download again."
+        DownloadStatus.State.MISSING -> "File missing"
     }
 }

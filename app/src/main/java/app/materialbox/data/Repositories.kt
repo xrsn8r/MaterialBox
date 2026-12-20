@@ -179,6 +179,26 @@ class StreamRepository(private val client: StremioClient) {
     }
 }
 
+/** How plain-text subtitles look. Styled (ASS) anime subtitles keep their own look in mpv. */
+@Serializable
+data class SubtitleStyle(
+    /** Percent of the default size. */
+    val sizePercent: Int = 100,
+    val color: SubColor = SubColor.WHITE,
+    val edge: SubEdge = SubEdge.OUTLINE,
+    /** Lift from the bottom, percent of the screen height. */
+    val bottomPercent: Int = 6,
+)
+
+enum class SubColor(val label: String, val argb: Long) {
+    WHITE("White", 0xFFFFFFFF), YELLOW("Yellow", 0xFFFFEB3B), CYAN("Cyan", 0xFF80DEEA), GREEN("Green", 0xFFA5D6A7)
+}
+
+enum class SubEdge(val label: String) { OUTLINE("Outline"), SHADOW("Shadow"), BOX("Box"), NONE("None") }
+
+/** Everything a player needs from settings when it starts. */
+data class PlayerPrefs(val subtitleStyle: SubtitleStyle = SubtitleStyle(), val mpvConfig: String = "")
+
 /** Anime openings/endings: don't show, offer a Skip button, or skip automatically. */
 enum class SkipMode(val label: String) { OFF("Off"), BUTTON("Button"), AUTO("Automatic") }
 
@@ -212,6 +232,27 @@ class SettingsRepository(private val context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[themeModeKey] = mode.name }
     }
+
+    private val subStyleKey = stringPreferencesKey("subtitle_style")
+    private val mpvConfigKey = stringPreferencesKey("mpv_config")
+    private val animeSkipIdKey = stringPreferencesKey("anime_skip_client_id")
+    private val prefsJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    val playerPrefs: Flow<PlayerPrefs> = context.dataStore.data.map { prefs ->
+        PlayerPrefs(
+            subtitleStyle = prefs[subStyleKey]?.let { runCatching { prefsJson.decodeFromString(SubtitleStyle.serializer(), it) }.getOrNull() }
+                ?: SubtitleStyle(),
+            mpvConfig = prefs[mpvConfigKey].orEmpty(),
+        )
+    }
+    suspend fun setSubtitleStyle(style: SubtitleStyle) {
+        context.dataStore.edit { it[subStyleKey] = prefsJson.encodeToString(SubtitleStyle.serializer(), style) }
+    }
+    suspend fun setMpvConfig(text: String) { context.dataStore.edit { it[mpvConfigKey] = text } }
+
+    /** anime-skip.com client ID; blank uses their public shared one. */
+    val animeSkipClientId: Flow<String> = context.dataStore.data.map { it[animeSkipIdKey].orEmpty() }
+    suspend fun setAnimeSkipClientId(id: String) { context.dataStore.edit { it[animeSkipIdKey] = id.trim() } }
 
     private val autoplayKey = booleanPreferencesKey("autoplay_next")
     private val skipModeKey = stringPreferencesKey("skip_mode")

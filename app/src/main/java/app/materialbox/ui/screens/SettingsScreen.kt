@@ -149,14 +149,15 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                         ) { Text(mode.label) }
                     }
                 }
-                Text(
-                    "Times come from AniSkip, a community database, so not every episode has them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
         }
+        item { AnimeSkipSettings() }
+
+        item { SectionTitle("Subtitles") }
+        item { SubtitleStyleSettings() }
+
+        item { SectionTitle("mpv") }
+        item { MpvConfigSettings() }
 
         item { SectionTitle("Addons") }
         item {
