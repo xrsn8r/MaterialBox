@@ -53,6 +53,7 @@ class BackupTest {
     fun trailerPageOnlyEmbedsASafeVideoId() {
         val html = trailerHtml("Way9Dexny3w'</script><script>alert(1)")
         assertTrue(html.contains("videoId:'Way9Dexny3wscriptscriptalert1'"))
+        assertTrue(html.contains("function fit()"))
         assertFalse(html.contains("alert(1)"))
     }
 }

@@ -284,7 +284,12 @@ fun DetailsScreen(
     val seed = rememberArtworkSeed(backdrop)
 
     ArtworkTheme(seed) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // The whole page is the shared element: it grows out of the tapped poster and shrinks
+        // back into it, following the predictive back swipe.
+        Surface(
+            Modifier.sharedArtwork(initial.id, active = SharedOrigin.itemId == initial.id).fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
             Box(Modifier.fillMaxSize()) {
                 BlurredBackground(backdrop)
                 when (val s = state) {
@@ -350,7 +355,7 @@ fun DetailsScreen(
 /** Large artwork with the title logo and genres, fading into the page. */
 @Composable
 private fun Backdrop(item: MediaItem, backdrop: String?, logo: String?, genres: List<String>) {
-    Box(Modifier.fillMaxWidth().height(460.dp).sharedArtwork(item.id, active = SharedOrigin.itemId == item.id)) {
+    Box(Modifier.fillMaxWidth().height(460.dp)) {
         AsyncImage(
             model = backdrop,
             contentDescription = null,

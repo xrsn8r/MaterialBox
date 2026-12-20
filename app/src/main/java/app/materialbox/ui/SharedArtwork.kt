@@ -1,5 +1,8 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -34,7 +37,10 @@ object SharedOrigin {
     }
 }
 
-/** Container transform between a poster and the details artwork for the same title. */
+/** Length of the poster ↔ details container transform. */
+const val SHARED_MS = 380
+
+/** Container transform between a poster and the details page for the same title. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedArtwork(itemId: String, active: Boolean): Modifier {
@@ -45,9 +51,11 @@ fun Modifier.sharedArtwork(itemId: String, active: Boolean): Modifier {
         this@sharedArtwork.sharedBounds(
             rememberSharedContentState("art-$itemId"),
             nav,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+            enter = fadeIn(tween(SHARED_MS)),
+            exit = fadeOut(tween(SHARED_MS)),
+            // Content keeps its own layout and is scaled, so the page shrinks into the poster
+            // (and grows out of it) as one piece instead of reflowing.
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.TopCenter),
             clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(16.dp)),
         )
     }

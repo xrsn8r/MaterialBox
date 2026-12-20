@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -171,10 +173,25 @@ fun AppRoot(
             // Predictive back: the pop transitions follow the back swipe. The page being left stays
             // opaque and shrinks into a rounded card with your finger (fading only at the very end),
             // while the previous page settles into place underneath it.
-            enterTransition = { fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(280), initialScale = 0.96f) },
-            exitTransition = { fadeOut(tween(140, delayMillis = 140)) },
-            popEnterTransition = { scaleIn(tween(300), initialScale = 0.94f) },
-            popExitTransition = { scaleOut(tween(300), targetScale = 0.9f) + fadeOut(tween(90, delayMillis = 210)) },
+            // Opening a title from its poster is a container transform instead: the details page
+            // itself grows from the poster (and shrinks back into it), so the page-level motion is
+            // switched off and the screen underneath stays put.
+            enterTransition = {
+                if (opensFromPoster(targetState)) fadeIn(tween(SHARED_MS))
+                else fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(280), initialScale = 0.96f)
+            },
+            exitTransition = {
+                if (opensFromPoster(targetState)) ExitTransition.KeepUntilTransitionsFinished
+                else fadeOut(tween(140, delayMillis = 140))
+            },
+            popEnterTransition = {
+                if (opensFromPoster(initialState)) EnterTransition.None
+                else scaleIn(tween(300), initialScale = 0.94f)
+            },
+            popExitTransition = {
+                if (opensFromPoster(initialState)) fadeOut(tween(SHARED_MS))
+                else scaleOut(tween(300), targetScale = 0.9f) + fadeOut(tween(90, delayMillis = 210))
+            },
         ) {
             composable<HomeRoute> {
                 Page {
@@ -196,7 +213,8 @@ fun AppRoot(
                 Page { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
             }
             composable<DetailsRoute> { entry ->
-                Page {
+                // Transparent while it's a container transform, so only the shared page moves.
+                Page(opaque = !opensFromPoster(entry)) {
                     DetailsScreen(
                         initial = entry.toRoute<DetailsRoute>().toItem(),
                         onBack = { nav.popBackStack() },
@@ -332,12 +350,16 @@ private val FadeBelowStatusBar = 36.dp
  * with corners that round off as it shrinks during a predictive back swipe.
  */
 @Composable
-private fun AnimatedContentScope.Page(content: @Composable () -> Unit) {
+private fun AnimatedContentScope.Page(opaque: Boolean = true, content: @Composable () -> Unit) {
     val corner by transition.animateDp(label = "pageCorner") { if (it == EnterExitState.Visible) 0.dp else 32.dp }
     Box(
         Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(corner))
-            .background(MaterialTheme.colorScheme.background),
+            .then(if (opaque) Modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.background) else Modifier),
     ) { CompositionLocalProvider(LocalNavScope provides this@Page) { content() } }
 }
+
+/** True when this details page was opened by tapping its poster (so it animates as a shared element). */
+private fun opensFromPoster(entry: androidx.navigation.NavBackStackEntry): Boolean =
+    SharedOrigin.token != null && entry.destination.hasRoute(DetailsRoute::class) &&
+        runCatching { entry.toRoute<DetailsRoute>().id }.getOrNull() == SharedOrigin.itemId

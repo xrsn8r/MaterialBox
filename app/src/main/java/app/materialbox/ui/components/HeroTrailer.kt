@@ -22,19 +22,30 @@ internal fun trailerHtml(youtubeId: String): String {
         <!doctype html><html><head>
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <style>
-          html,body{margin:0;height:100%;overflow:hidden;background:#000}
-          #p{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
-             width:max(100vw,calc(100vh*16/9))!important;height:max(100vh,calc(100vw*9/16))!important;border:0;pointer-events:none}
+          html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+          #p{position:absolute;border:0;pointer-events:none}
         </style></head><body><div id="p"></div>
         <script src="https://www.youtube.com/iframe_api"></script>
         <script>
+          // Cover the whole hero like the artwork does, measured from the real window (the
+          // WebView may load before it has its final size), plus extra height so YouTube's
+          // title bar and "More videos" strip fall outside the visible area.
+          function fit(){
+            var f=document.getElementById('p'); if(!f) return;
+            var w=window.innerWidth, h=window.innerHeight; if(!w||!h) return;
+            var H=h+2*Math.max(90,h*0.12), W=H*16/9;
+            if(W<w){ W=w; H=W*9/16; }
+            f.style.width=W+'px'; f.style.height=H+'px';
+            f.style.left=((w-W)/2)+'px'; f.style.top=((h-H)/2)+'px';
+          }
+          window.addEventListener('resize',fit);
           function onYouTubeIframeAPIReady(){
             new YT.Player('p',{videoId:'$id',host:'https://www.youtube-nocookie.com',
               playerVars:{autoplay:1,mute:1,controls:0,loop:1,playlist:'$id',playsinline:1,rel:0,
                 iv_load_policy:3,disablekb:1,fs:0,cc_load_policy:0,origin:'https://materialbox.app'},
               events:{
-                onReady:function(e){e.target.mute();try{e.target.unloadModule('captions');}catch(x){}e.target.playVideo();},
-                onStateChange:function(e){ if(e.data==1){ try{e.target.unloadModule('captions');e.target.unloadModule('cc');}catch(x){} Bridge.playing(); } },
+                onReady:function(e){fit();e.target.mute();try{e.target.unloadModule('captions');}catch(x){}e.target.playVideo();},
+                onStateChange:function(e){ fit(); if(e.data==0) e.target.playVideo(); if(e.data==1){ try{e.target.unloadModule('captions');e.target.unloadModule('cc');}catch(x){} Bridge.playing(); } },
                 onError:function(){ Bridge.failed(); }
               }});
           }
@@ -57,7 +68,10 @@ fun HeroTrailer(youtubeId: String, onPlaying: () -> Unit, onFailed: () -> Unit, 
                 @SuppressLint("ClickableViewAccessibility")
                 override fun dispatchTouchEvent(event: MotionEvent?) = false
             }.apply {
-                setBackgroundColor(Color.BLACK)
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                setBackgroundColor(Color.TRANSPARENT)
                 isFocusable = false
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
