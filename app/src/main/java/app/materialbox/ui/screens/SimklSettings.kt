@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.data.SimklBodies
 import app.materialbox.data.SimklRepository
 import app.materialbox.ui.LocalAppContainer
 import kotlinx.coroutines.delay
@@ -61,7 +62,7 @@ fun SimklSettings() {
             }
             acc.clientId.isBlank() -> {
                 Text(
-                    "Create an app at simkl.com/settings/developer (redirect URI urn:ietf:wg:oauth:2.0:oob) and paste its Client ID here.",
+                    "Create an app at simkl.com/settings/developer and paste its Client ID here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -108,19 +109,22 @@ private fun PinDialog(pin: SimklRepository.Pin, onDone: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    var expired by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
 
-    // Poll until the code is entered or it expires.
+    // Poll until the code is entered, refused or runs out. Simkl may ask us to slow down.
     LaunchedEffect(pin) {
         val deadline = System.currentTimeMillis() + pin.expiresInSec * 1000L
+        var interval = pin.intervalSec * 1000L
         while (System.currentTimeMillis() < deadline) {
-            delay(pin.intervalSec * 1000L)
-            if (runCatching { container.simkl.pollPin(pin) }.getOrDefault(false)) {
-                onDone()
-                return@LaunchedEffect
+            delay(interval)
+            when (val r = runCatching { container.simkl.pollPin(pin) }.getOrDefault(SimklBodies.Poll.Pending)) {
+                is SimklBodies.Poll.Approved -> { onDone(); return@LaunchedEffect }
+                SimklBodies.Poll.SlowDown -> interval += 5_000
+                is SimklBodies.Poll.Failed -> { failure = r.message; return@LaunchedEffect }
+                SimklBodies.Poll.Pending -> Unit
             }
         }
-        expired = true
+        failure = "The code expired. Close this and try again."
     }
 
     AlertDialog(
@@ -128,7 +132,7 @@ private fun PinDialog(pin: SimklRepository.Pin, onDone: () -> Unit) {
         title = { Text("Sign in to Simkl") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (expired) "The code expired. Close this and try again." else "Open ${pin.verificationUrl} and enter this code:")
+                Text(failure ?: "Open simkl.com/pin and enter this code (the button fills it in for you):")
                 Text(
                     pin.userCode,
                     style = MaterialTheme.typography.displaySmall,
@@ -136,7 +140,7 @@ private fun PinDialog(pin: SimklRepository.Pin, onDone: () -> Unit) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (!expired) Text("This closes by itself once you've entered it.", style = MaterialTheme.typography.bodySmall)
+                if (failure == null) Text("This closes by itself once you've entered it.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {

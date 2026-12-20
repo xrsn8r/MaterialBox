@@ -37,8 +37,8 @@ The release workflow refuses to publish if any secret is missing, so a release c
 
 ### Optional: Simkl client ID
 
-Simkl sync needs a Simkl app. Create one at https://simkl.com/settings/developer/ with the redirect URI
-`urn:ietf:wg:oauth:2.0:oob`, then either paste its Client ID in the app (Settings → Simkl) or bake it into
+Simkl sync needs a Simkl app. Create one at https://simkl.com/settings/developer/ (any redirect URI; the app signs in with a
+code), then either paste its Client ID in the app (Settings → Simkl) or bake it into
 releases with a fifth secret:
 
 ```

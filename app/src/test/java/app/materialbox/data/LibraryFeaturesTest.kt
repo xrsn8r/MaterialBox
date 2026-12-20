@@ -111,3 +111,30 @@ class SkipTimesTest {
         assertEquals(emptyList<SkipSegment>(), SkipTimesRepository.parse(Json.parseToJsonElement("""{"found":false,"results":[]}""")))
     }
 }
+
+class SimklAuthTest {
+    private fun obj(s: String) = Json.parseToJsonElement(s).jsonObject
+
+    @Test fun parsesDeviceCode() {
+        // Shape of a real /oauth2/device answer.
+        val pin = SimklBodies.parseDevice(obj("""
+            {"device_code":"abc","user_code":"FK9F-GVS2","verification_uri":"https://simkl.com/pin",
+             "verification_uri_complete":"https://simkl.com/pin?user_code=FK9F-GVS2","expires_in":900,"interval":5}
+        """))!!
+        assertEquals("FK9F-GVS2", pin.userCode)
+        assertEquals("abc", pin.deviceCode)
+        assertEquals("https://simkl.com/pin?user_code=FK9F-GVS2", pin.verificationUrl)
+        assertEquals(5, pin.intervalSec)
+        assertNull(SimklBodies.parseDevice(obj("""{"error":"invalid_client"}""")))
+    }
+
+    @Test fun parsesTokenPolls() {
+        assertEquals(SimklBodies.Poll.Pending, SimklBodies.parseTokenPoll(obj("""{"error":"authorization_pending"}""")))
+        assertEquals(SimklBodies.Poll.SlowDown, SimklBodies.parseTokenPoll(obj("""{"error":"slow_down"}""")))
+        assert(SimklBodies.parseTokenPoll(obj("""{"error":"expired_token"}""")) is SimklBodies.Poll.Failed)
+        assertEquals(
+            SimklBodies.Poll.Approved("tok", "ref"),
+            SimklBodies.parseTokenPoll(obj("""{"access_token":"tok","token_type":"bearer","refresh_token":"ref"}""")),
+        )
+    }
+}
