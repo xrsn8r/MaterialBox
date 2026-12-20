@@ -21,11 +21,20 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
+import io.ktor.server.routing.put
+import io.ktor.server.http.content.staticResources
+import io.ktor.server.application.createApplicationPlugin
+import io.ktor.server.response.header
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
 import kotlin.time.Duration.Companion.minutes
 
@@ -36,8 +45,10 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class SyncResponse(val seq: Long, val changes: List<SyncRecord>, val more: Boolean)
 @Serializable data class Health(val ok: Boolean, val version: String)
 @Serializable data class ApiError(val error: String)
+@Serializable data class AddonList(val urls: List<String>)
+@Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.0.0"
+const val SERVER_VERSION = "1.1.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -68,6 +79,19 @@ fun Application.module(store: Store, password: String) {
             requestKey { call -> call.request.origin.remoteAddress }
         }
     }
+    // The web page (src/main/resources/web) only talks to this server and fetches addon manifests.
+    install(createApplicationPlugin("SecurityHeaders") {
+        onCall { call ->
+            call.response.header("X-Content-Type-Options", "nosniff")
+            call.response.header("Referrer-Policy", "no-referrer")
+            call.response.header("X-Frame-Options", "DENY")
+            call.response.header(
+                "Content-Security-Policy",
+                "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; " +
+                    "style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            )
+        }
+    })
     install(Authentication) {
         bearer("device") {
             authenticate { cred -> store.deviceForToken(cred.token)?.let { UserIdPrincipal(it.id) } }
@@ -75,6 +99,7 @@ fun Application.module(store: Store, password: String) {
     }
 
     routing {
+        staticResources("/", "web")
         route("/api") {
             get("/health") { call.respond(Health(true, SERVER_VERSION)) }
 
@@ -124,6 +149,22 @@ fun Application.module(store: Store, password: String) {
                     else call.respond(HttpStatusCode.Conflict, ApiError("Can't delete that profile"))
                 }
 
+                get("/profiles/{id}/overview") {
+                    val id = call.parameters["id"]!!
+                    if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@get }
+                    call.respond(ProfileOverview(addonUrls(store, id), store.counts(id)))
+                }
+                put("/profiles/{id}/addons") {
+                    val id = call.parameters["id"]!!
+                    if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@put }
+                    val urls = call.receive<AddonList>().urls.map { it.trim() }.distinct()
+                    require(urls.size <= MAX_ADDONS) { "At most $MAX_ADDONS addons" }
+                    for (u in urls) require(u.length <= 2048 && (u.startsWith("https://") || u.startsWith("http://")) && u.endsWith("/manifest.json")) { "Not an addon manifest URL" }
+                    // Same shape the app syncs: a sorted JSON array under setting/addon_urls.
+                    store.put(id, "setting", ADDONS_KEY, JsonArray(urls.sorted().map { JsonPrimitive(it) }))
+                    call.respond(AddonList(addonUrls(store, id)))
+                }
+
                 post("/sync") {
                     val req = call.receive<SyncRequest>()
                     if (req.profile != ACCOUNT_SCOPE && store.profile(req.profile) == null) {
@@ -140,6 +181,12 @@ fun Application.module(store: Store, password: String) {
 }
 
 private const val MAX_PROFILES = 8
+private const val MAX_ADDONS = 30
+private const val ADDONS_KEY = "addon_urls"
+
+private fun addonUrls(store: Store, profile: String): List<String> =
+    store.record(profile, "setting", ADDONS_KEY)?.takeUnless { it.deleted }?.value
+        ?.let { runCatching { it.jsonArray.mapNotNull { e -> e.jsonPrimitive.contentOrNull } }.getOrNull() }.orEmpty()
 
 private fun io.ktor.server.application.ApplicationCall.deviceId(): String = principal<UserIdPrincipal>()!!.name
 

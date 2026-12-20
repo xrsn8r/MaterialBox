@@ -1,5 +1,8 @@
 package app.materialbox.server
 
+import kotlinx.serialization.json.jsonArray
+import io.ktor.client.statement.bodyAsText
+import io.ktor.client.request.put
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -50,6 +53,35 @@ class ServerTest {
         contentType(ContentType.Application.Json)
         setBody(req)
     }.body<SyncResponse>()
+
+    @Test fun webPageIsServedWithStrictHeaders() = withServer { client, _ ->
+        val res = client.get("/")
+        assertEquals(HttpStatusCode.OK, res.status)
+        assertTrue(res.bodyAsText().contains("app.js"))
+        assertTrue(res.headers["Content-Security-Policy"]!!.contains("script-src 'self'"))
+        assertEquals("DENY", res.headers["X-Frame-Options"])
+        assertEquals(HttpStatusCode.OK, client.get("/app.js").status)
+    }
+
+    @Test fun profileAddonsCanBeSetAndReachDevicesThroughSync() = withServer { client, _ ->
+        val t = client.login().body<LoginResponse>()
+        val me = t.profiles.single().id
+        val put = client.put("/api/profiles/$me/addons") {
+            bearerAuth(t.token); contentType(ContentType.Application.Json)
+            setBody(AddonList(listOf("https://b.example/manifest.json", "https://a.example/manifest.json")))
+        }
+        assertEquals(HttpStatusCode.OK, put.status)
+        val overview = client.get("/api/profiles/$me/overview") { bearerAuth(t.token) }.body<ProfileOverview>()
+        assertEquals(listOf("https://a.example/manifest.json", "https://b.example/manifest.json"), overview.addons)
+        // The phone sees it as an ordinary synced setting.
+        val rec = client.sync(t.token, SyncRequest(me, 0)).changes.single { it.kind == "setting" && it.key == "addon_urls" }
+        assertEquals(2, rec.value!!.jsonArray.size)
+        // Bad URLs are refused.
+        val bad = client.put("/api/profiles/$me/addons") {
+            bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(AddonList(listOf("javascript:alert(1)")))
+        }
+        assertEquals(HttpStatusCode.BadRequest, bad.status)
+    }
 
     @Test fun healthNeedsNoSignIn() = withServer { client, _ ->
         assertEquals(HttpStatusCode.OK, client.get("/api/health").status)

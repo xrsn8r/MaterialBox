@@ -196,6 +196,31 @@ class Store(private val file: File) : AutoCloseable {
         SyncResult(if (more) page.last().first else currentSeq(), page.map { it.second }, more)
     }
 
+    /** One record of [scope], or null if it was never written. */
+    fun record(scope: String, kind: String, key: String): SyncRecord? = synchronized(lock) {
+        conn.prepareStatement("SELECT value, updated_at, deleted FROM records WHERE profile_id = ? AND kind = ? AND key = ?").use {
+            it.setString(1, scope); it.setString(2, kind); it.setString(3, key)
+            it.executeQuery().use { rs ->
+                if (!rs.next()) null
+                else SyncRecord(kind, key, rs.getString(1)?.let { v -> json.parseToJsonElement(v) }, rs.getLong(2), rs.getInt(3) == 1)
+            }
+        }
+    }
+
+    /** Writes one record as a change made now (always newer than what's stored). */
+    fun put(scope: String, kind: String, key: String, value: JsonElement?, now: Long = System.currentTimeMillis()): Unit = synchronized(lock) {
+        val at = maxOf(now, (record(scope, kind, key)?.updatedAt ?: 0) + 1)
+        sync(scope, Long.MAX_VALUE, listOf(SyncRecord(kind, key, value, at, deleted = value == null)), limit = 0)
+    }
+
+    /** How many live records of each kind a profile has (for the web page's summary). */
+    fun counts(scope: String): Map<String, Int> = synchronized(lock) {
+        conn.prepareStatement("SELECT kind, COUNT(*) FROM records WHERE profile_id = ? AND deleted = 0 GROUP BY kind").use {
+            it.setString(1, scope)
+            it.executeQuery().use { rs -> buildMap { while (rs.next()) put(rs.getString(1), rs.getInt(2)) } }
+        }
+    }
+
     private fun currentSeq(): Long =
         conn.prepareStatement("SELECT value FROM meta WHERE key = 'seq'").use { it.executeQuery().use { rs -> if (rs.next()) rs.getString(1).toLong() else 0L } }
 

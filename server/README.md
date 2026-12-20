@@ -71,6 +71,17 @@ The first build takes a few minutes. Then open `https://sync.yourdomain.com/api/
 browser. It should show `{"ok":true,...}`. Sign in from MaterialBox → Settings → Accounts with
 that address and your password.
 
+## The web page
+
+Open `https://<your domain>` in any browser and sign in with the account password to:
+
+- add, rename, recolour and delete profiles (each with its watch counts)
+- add and remove each profile's addons, or copy addons from another profile
+- see signed-in devices and sign them out
+
+Devices pick up addon changes the next time the app opens. A phone using a deleted profile moves to
+another one by itself.
+
 ## Everyday tasks
 
 **Update** to the latest version:

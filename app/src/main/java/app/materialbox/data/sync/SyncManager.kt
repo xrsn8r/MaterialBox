@@ -195,6 +195,10 @@ class SyncManager(
                 // Signed out from another device (or the server was reset): forget the sign-in.
                 context.dataStore.edit { it.remove(tokenKey) }
             }
+            if (e.message == NO_SUCH_PROFILE) {
+                // The profile was deleted (e.g. on the web page): move to another one.
+                scope.launch { runCatching { profiles().firstOrNull()?.let { useProfile(it, keepLocal = false) } } }
+            }
             publish(context.dataStore.data.first(), syncing = false, error = e.message)
             throw e
         } catch (e: IOException) {
@@ -300,6 +304,7 @@ class SyncManager(
     }
 
     companion object {
+        const val NO_SUCH_PROFILE = "No such profile"
         const val UNAUTHORIZED = "Signed out of the sync server. Sign in again."
         private const val SEP = "\u0001"
         private val JSON = "application/json".toMediaType()
