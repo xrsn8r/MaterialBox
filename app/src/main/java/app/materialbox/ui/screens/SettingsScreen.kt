@@ -152,6 +152,20 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             }
         }
         item { AnimeSkipSettings() }
+        item {
+            val prefs by container.playerPrefs.collectAsStateWithLifecycle()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ambient mode", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Softly glows the picture's colours into the black bars around it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = prefs.ambient, onCheckedChange = { on -> scope.launch { container.settings.setAmbient(on) } })
+            }
+        }
 
         item { SectionTitle("Subtitles") }
         item { SubtitleStyleSettings() }

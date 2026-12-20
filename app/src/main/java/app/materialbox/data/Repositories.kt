@@ -197,7 +197,12 @@ enum class SubColor(val label: String, val argb: Long) {
 enum class SubEdge(val label: String) { OUTLINE("Outline"), SHADOW("Shadow"), BOX("Box"), NONE("None") }
 
 /** Everything a player needs from settings when it starts. */
-data class PlayerPrefs(val subtitleStyle: SubtitleStyle = SubtitleStyle(), val mpvConfig: String = "")
+data class PlayerPrefs(
+    val subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    val mpvConfig: String = "",
+    /** Glow the picture's colours into the black bars around it, like YouTube's ambient mode. */
+    val ambient: Boolean = true,
+)
 
 /** Anime openings/endings: don't show, offer a Skip button, or skip automatically. */
 enum class SkipMode(val label: String) { OFF("Off"), BUTTON("Button"), AUTO("Automatic") }
@@ -243,11 +248,15 @@ class SettingsRepository(private val context: Context) {
             subtitleStyle = prefs[subStyleKey]?.let { runCatching { prefsJson.decodeFromString(SubtitleStyle.serializer(), it) }.getOrNull() }
                 ?: SubtitleStyle(),
             mpvConfig = prefs[mpvConfigKey].orEmpty(),
+            ambient = prefs[ambientKey] ?: true,
         )
     }
     suspend fun setSubtitleStyle(style: SubtitleStyle) {
         context.dataStore.edit { it[subStyleKey] = prefsJson.encodeToString(SubtitleStyle.serializer(), style) }
     }
+    private val ambientKey = booleanPreferencesKey("ambient_mode")
+    suspend fun setAmbient(on: Boolean) { context.dataStore.edit { it[ambientKey] = on } }
+
     suspend fun setMpvConfig(text: String) { context.dataStore.edit { it[mpvConfigKey] = text } }
 
     /** anime-skip.com client ID; blank uses their public shared one. */

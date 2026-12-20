@@ -149,4 +149,9 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
             else -> MimeTypes.APPLICATION_SUBRIP
         }
     }
+
+    override fun videoAspect(): Float? {
+        val v = player.videoSize
+        return if (v.width > 0 && v.height > 0) v.width * v.pixelWidthHeightRatio / v.height else null
+    }
 }

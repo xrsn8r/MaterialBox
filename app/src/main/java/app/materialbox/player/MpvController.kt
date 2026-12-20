@@ -233,4 +233,7 @@ class MpvController(
             }.getOrNull()
         }
     }
+
+    override fun videoAspect(): Float? =
+        if (released) null else mpv.getPropertyDouble("video-params/aspect")?.toFloat()?.takeIf { it > 0f }
 }

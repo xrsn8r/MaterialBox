@@ -29,4 +29,6 @@ interface VideoController {
     fun selectTrack(type: TrackType, id: String?)
     fun pause()
     fun release()
+    /** Display aspect ratio of the video, once known. */
+    fun videoAspect(): Float? = null
 }

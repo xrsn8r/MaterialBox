@@ -1,5 +1,20 @@
 package app.materialbox.player
 
+import androidx.compose.foundation.layout.wrapContentSize
+import android.graphics.Bitmap
+import android.graphics.SurfaceTexture
+import android.view.LayoutInflater
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import app.materialbox.R
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.CaptionStyleCompat
 import app.materialbox.data.SubtitleStyle
@@ -190,6 +205,20 @@ fun PlayerScreen(onExit: () -> Unit) {
         }
     }
 
+    // Ambient mode: sample the picture a few times a second and glow it into the black bars.
+    val ambient = remember { container.playerPrefs.value.ambient }
+    var textureView by remember { mutableStateOf<TextureView?>(null) }
+    var glow by remember { mutableStateOf<ImageBitmap?>(null) }
+    var videoAspect by remember(controller) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(textureView, controller) {
+        val view = textureView ?: return@LaunchedEffect
+        while (true) {
+            videoAspect = controller.videoAspect()
+            sampleFrame(view)?.let { glow = it.asImageBitmap() }
+            delay(if (controller.state.value.isPlaying) 250 else 1_000)
+        }
+    }
+
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
     val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
 
@@ -324,7 +353,8 @@ fun PlayerScreen(onExit: () -> Unit) {
             }
             .playerDragGestures(controller, activity) { feedback = it }
     ) {
-        VideoSurface(controller, container.playerPrefs.value.subtitleStyle)
+        if (ambient) AmbientGlow(glow)
+        VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
 
         if (state.isBuffering && state.error == null) {
             LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
@@ -516,24 +546,60 @@ private fun FeedbackBubble(feedback: GestureFeedback, modifier: Modifier = Modif
     }
 }
 
+/**
+ * The picture. With ambient mode on, both engines draw into a TextureView (readable, so the glow can
+ * sample it, reported through [onTexture]); otherwise into a SurfaceView, which is a little cheaper.
+ */
 @Composable
-private fun VideoSurface(controller: VideoController, subtitleStyle: SubtitleStyle) {
+private fun VideoSurface(
+    controller: VideoController,
+    subtitleStyle: SubtitleStyle,
+    ambient: Boolean,
+    aspect: Float?,
+    onTexture: (TextureView?) -> Unit,
+) {
     when (controller) {
         is ExoController -> AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                val view = if (ambient) {
+                    LayoutInflater.from(ctx).inflate(R.layout.exo_texture_player, null) as PlayerView
+                } else PlayerView(ctx).apply {
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+                view.apply {
                     player = controller.player
                     subtitleView?.let { applySubtitleStyle(it, subtitleStyle) }
+                    onTexture(videoSurfaceView as? TextureView)
                 }
             },
             update = { it.player = controller.player },
+            onRelease = { onTexture(null) },
             modifier = Modifier.fillMaxSize(),
         )
         is MpvController -> AndroidView(
             factory = { ctx ->
-                SurfaceView(ctx).apply {
+                if (ambient) {
+                    TextureView(ctx).apply {
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            private var surface: Surface? = null
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                surface = Surface(st).also { controller.attachSurface(it) }
+                                controller.surfaceSizeChanged(width, height)
+                            }
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) =
+                                controller.surfaceSizeChanged(width, height)
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                controller.detachSurface()
+                                surface?.release()
+                                surface = null
+                                return true
+                            }
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                        }
+                        onTexture(this)
+                    }
+                } else SurfaceView(ctx).apply {
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) = controller.attachSurface(holder.surface)
                         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
@@ -542,9 +608,39 @@ private fun VideoSurface(controller: VideoController, subtitleStyle: SubtitleSty
                     })
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            onRelease = { onTexture(null) },
+            // In ambient mode mpv's view takes the video's shape, so the bars stay clear for the glow.
+            modifier = if (ambient && aspect != null) {
+                Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(aspect)
+            } else Modifier.fillMaxSize(),
         )
     }
+}
+
+/** Soft, heavily blurred copy of the current frame behind the video, crossfading as the picture changes. */
+@Composable
+private fun AmbientGlow(frame: ImageBitmap?) {
+    Crossfade(targetState = frame, animationSpec = tween(600), label = "ambient") { bmp ->
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(72.dp, BlurredEdgeTreatment.Unbounded)
+                    .graphicsLayer { alpha = 0.6f },
+            )
+        }
+    }
+}
+
+/** A tiny snapshot of the picture (the view is sized to the video, so it's all picture). */
+internal fun sampleFrame(view: TextureView): Bitmap? {
+    if (!view.isAvailable || view.width <= 0 || view.height <= 0) return null
+    val w = 48
+    val h = (w * view.height / view.width.toFloat()).roundToInt().coerceAtLeast(1)
+    return view.getBitmap(w, h)
 }
 
 @Composable
