@@ -1,5 +1,10 @@
 package app.materialbox.player
 
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import app.materialbox.ui.components.episodeMarks
+import app.materialbox.ui.components.EpisodeActionsSheet
+import app.materialbox.data.setEpisodesWatched
 import android.os.Build
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
@@ -208,6 +213,9 @@ fun PlayerScreen(
     /** The app's content, blurred behind the mini-player card (Android 16+). */
     appHaze: HazeState? = null,
 ) {
+    // The space under the mini-player changes when the nav bar comes and goes: glide, don't jump.
+    val pipHint = remember { arrayOfNulls<android.graphics.Rect>(1).let { a -> object { var value: android.graphics.Rect? get() = a[0]; set(v) { a[0] = v } } } }
+    val miniBottomAnimated by animateDpAsState(miniBottom, spring(stiffness = Spring.StiffnessMediumLow), label = "miniBottom")
     val initial = PlaybackHandoff.current
     if (initial == null) {
         // Process was recreated and the in-memory request is gone; go back rather than show a blank player.
@@ -665,6 +673,21 @@ fun PlayerScreen(
         }
     }
 
+    // Long-press on an episode: mark it, up to it, or the season watched.
+    var episodeActions by remember { mutableStateOf<EpisodeItem?>(null) }
+    episodeActions?.let { ep ->
+        val d = watchDetails ?: request.details
+        if (d == null) episodeActions = null else {
+            val season = d.seasons.firstOrNull { it.number == ep.season }?.episodes.orEmpty().sortedBy { it.number }
+            EpisodeActionsSheet(
+                title = PlaybackPlanner.episodeLabel(d, ep) + " · " + ep.title,
+                marks = episodeMarks(ep, season, episodeProgress.watched),
+                onMark = { mark -> container.appScope.launch { container.setEpisodesWatched(d.item, mark.episodes, mark.watched) } },
+                onDismiss = { episodeActions = null },
+            )
+        }
+    }
+
     // Back: closes the episode overlay, then leaves fullscreen; from the watch view it shrinks to the
     // mini-player, which leaves back to the app underneath.
     BackHandler(enabled = !inPip && mode != PlayerMode.MINI) {
@@ -721,7 +744,7 @@ fun PlayerScreen(
         // with the drag, so the player follows the finger.
         val watchH = basePlayerH + (screenH - statusTop - basePlayerH) * expand.value
         val miniH = 64.dp
-        val miniY = screenH - miniBottom - miniH
+        val miniY = screenH - miniBottomAnimated - miniH
         fun lerpDp(a: Dp, b: Dp): Dp = a + (b - a) * m
         val boxX = if (layoutFull) 0.dp else lerpDp(0.dp, 12.dp)
         val boxY = if (layoutFull) 0.dp else lerpDp(statusTop, miniY)
@@ -776,7 +799,29 @@ fun PlayerScreen(
             ) {
                 // The picture (and glow) are the blur source for the glass controls. In the
                 // mini-player it narrows to the card's left edge; it's never moved or rebuilt.
-                Box(Modifier.width(videoW).fillMaxHeight().background(Color.Black).hazeSource(haze)) {
+                Box(
+                    Modifier.width(videoW).fillMaxHeight().background(Color.Black).hazeSource(haze)
+                        .onGloballyPositioned { coords ->
+                            // Picture-in-picture grows out of wherever the video is (fullscreen, the
+                            // watch view or the mini-player). Updated once the player has settled.
+                            if (m != 0f && m != 1f) return@onGloballyPositioned
+                            val b = coords.boundsInWindow()
+                            val rect = android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+                            if (rect != pipHint.value && rect.width() > 0 && rect.height() > 0) {
+                                pipHint.value = rect
+                                runCatching {
+                                    activity.setPictureInPictureParams(
+                                        PictureInPictureParams.Builder()
+                                            .setAspectRatio(Rational(16, 9))
+                                            .setAutoEnterEnabled(true)
+                                            .setSeamlessResizeEnabled(true)
+                                            .setSourceRectHint(rect)
+                                            .build()
+                                    )
+                                }
+                            }
+                        }
+                ) {
                     if (ambient) AmbientGlow(glow)
                     // While the player is moving between the watch view and the mini-player (or growing),
                     // the video keeps the watch view's size and is scaled to fit instead of resized: a
@@ -1134,6 +1179,7 @@ fun PlayerScreen(
                     loadingVideoId = loadingEpisode,
                     progress = episodeProgress,
                     onPlayEpisode = ::playEpisode,
+                    onEpisodeActions = { episodeActions = it },
                     // Leaving for another title keeps this one playing in the mini-player.
                     onOpen = { item -> toMini(); onOpen(item) },
                     modifier = Modifier
@@ -1166,6 +1212,7 @@ fun PlayerScreen(
                     loadingVideoId = loadingEpisode,
                     progress = episodeProgress,
                     onPlayEpisode = ::playEpisode,
+                    onEpisodeActions = { episodeActions = it },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()

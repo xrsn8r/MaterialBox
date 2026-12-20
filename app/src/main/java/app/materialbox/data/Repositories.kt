@@ -377,6 +377,24 @@ class SettingsRepository(private val context: Context) {
     /** Catalog keys left out of the Home hero; everything is shown by default. */
     val heroHidden: Flow<Set<String>> = context.dataStore.data.map { it[heroHiddenKey].orEmpty() }
 
+    private val rowOrderKey = stringPreferencesKey("home_row_order")
+    private val rowsHiddenKey = stringSetPreferencesKey("home_rows_hidden")
+
+    /** Catalog keys in the order the user arranged Home's rows; empty means the addons' order. */
+    val rowOrder: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        prefs[rowOrderKey]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+    }
+    suspend fun setRowOrder(keys: List<String>) { context.dataStore.edit { it[rowOrderKey] = keys.joinToString("\n") } }
+
+    /** Catalog keys whose rows are hidden from Home (they can still feed the hero). */
+    val rowsHidden: Flow<Set<String>> = context.dataStore.data.map { it[rowsHiddenKey].orEmpty() }
+    suspend fun setRowShown(catalogKey: String, shown: Boolean) {
+        context.dataStore.edit {
+            val now = it[rowsHiddenKey].orEmpty()
+            it[rowsHiddenKey] = if (shown) now - catalogKey else now + catalogKey
+        }
+    }
+
     suspend fun setInHero(catalogKey: String, shown: Boolean) {
         context.dataStore.edit {
             val now = it[heroHiddenKey].orEmpty()
@@ -457,6 +475,16 @@ class LibraryRepository(private val context: Context, private val client: Stremi
     /** Watched videos as "itemId|videoId". */
     val watched: Flow<Set<String>> = context.dataStore.data.map { it[watchedSetKey].orEmpty() }
 
+    /** Marks several videos of one title watched or unwatched in a single write. */
+    suspend fun setWatched(itemId: String, videoIds: Collection<String>, watched: Boolean) {
+        if (videoIds.isEmpty()) return
+        context.dataStore.edit {
+            val now = it[watchedSetKey].orEmpty()
+            val marks = videoIds.map { v -> watchedKey(itemId, v) }.toSet()
+            it[watchedSetKey] = if (watched) now + marks else now - marks
+        }
+    }
+
     suspend fun setWatched(itemId: String, videoId: String, watched: Boolean) {
         context.dataStore.edit {
             val now = it[watchedSetKey].orEmpty()
@@ -531,4 +559,11 @@ object CrashThemePrefs {
         val prefs = context.dataStore.data.first()
         return (prefs[stringPreferencesKey("theme_mode")] ?: "SYSTEM") to (prefs[booleanPreferencesKey("pure_black")] ?: false)
     }
+}
+
+/** Sorts [items] by their position in [order] (by [key]); ones not in it keep their order, after the rest. */
+fun <T> arrangeByOrder(items: List<T>, order: List<String>, key: (T) -> String): List<T> {
+    if (order.isEmpty()) return items
+    val index = order.withIndex().associate { it.value to it.index }
+    return items.withIndex().sortedWith(compareBy({ index[key(it.value)] ?: Int.MAX_VALUE }, { it.index })).map { it.value }
 }

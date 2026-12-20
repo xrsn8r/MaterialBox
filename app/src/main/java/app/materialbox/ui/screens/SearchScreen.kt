@@ -1,5 +1,13 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.Mic
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.widget.Toast
+import android.speech.RecognizerIntent
+import android.content.Intent
+import android.content.ActivityNotFoundException
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import androidx.compose.material.icons.rounded.History
@@ -113,6 +121,24 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val kind by vm.kindFilter.collectAsStateWithLifecycle()
     val genre by vm.genreFilter.collectAsStateWithLifecycle()
     val open: (MediaItem) -> Unit = { vm.commit(); onOpen(it) }
+    val context = LocalContext.current
+    // Voice search through Android's speech recogniser (Google on a Pixel); no microphone permission
+    // needed, the recogniser asks for its own.
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) {
+            vm.query.value = spoken
+            vm.commit()
+        }
+    }
+    val startVoice = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search anime, movies and series")
+        try { voice.launch(intent) } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "Voice search isn't available on this phone", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TextField(
@@ -123,6 +149,8 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Rounded.Close, "Clear") }
+                } else {
+                    IconButton(onClick = startVoice) { Icon(Icons.Rounded.Mic, "Voice search") }
                 }
             },
             singleLine = true,

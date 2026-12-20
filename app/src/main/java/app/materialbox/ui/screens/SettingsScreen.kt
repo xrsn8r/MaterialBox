@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.foundation.lazy.itemsIndexed
+import app.materialbox.data.arrangeByOrder
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.material3.TextButton
@@ -94,6 +98,8 @@ fun SettingsScreen(
     val engines by container.settings.engines.collectAsStateWithLifecycle(initialValue = emptyMap())
     val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val heroHidden by container.settings.heroHidden.collectAsStateWithLifecycle(initialValue = emptySet())
+    val rowOrder by container.settings.rowOrder.collectAsStateWithLifecycle(initialValue = emptyList())
+    val rowsHidden by container.settings.rowsHidden.collectAsStateWithLifecycle(initialValue = emptySet())
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
     val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
     val scope = rememberCoroutineScope()
@@ -158,6 +164,35 @@ fun SettingsScreen(
                     Switch(checked = trailers, onCheckedChange = { on -> scope.launch { container.settings.setHeroTrailers(on) } })
                 }
             }
+            item { SectionTitle("Rows") }
+            item {
+                Text(
+                    "Reorder Home's catalog rows or hide the ones you don't want.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            val rowCatalogs = arrangeByOrder(container.content.homeCatalogs(addons), rowOrder) { it.first }
+            itemsIndexed(rowCatalogs, key = { _, c -> "row:" + c.first }) { index, (key, title) ->
+                val shown = key !in rowsHidden
+                fun move(by: Int) {
+                    val keys = rowCatalogs.map { it.first }.toMutableList()
+                    val to = (index + by).coerceIn(0, keys.lastIndex)
+                    keys.add(to, keys.removeAt(index))
+                    scope.launch { container.settings.setRowOrder(keys) }
+                }
+                Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { move(-1) }, enabled = index > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Move $title up") }
+                    IconButton(onClick = { move(1) }, enabled = index < rowCatalogs.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, "Move $title down") }
+                    Switch(checked = shown, onCheckedChange = { on -> scope.launch { container.settings.setRowShown(key, on) } })
+                }
+            }
+            item { SectionTitle("Banner") }
             item {
                 Text(
                     "Choose which catalogs the big rotating banner on Home picks titles from. Their rows still appear below it.",

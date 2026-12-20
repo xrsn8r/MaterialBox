@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.episodeMarks
+import app.materialbox.ui.components.EpisodeMark
+import app.materialbox.ui.components.EpisodeActionsSheet
+import app.materialbox.data.setEpisodesWatched
 import app.materialbox.ui.sharedArtwork
 import app.materialbox.ui.SharedOrigin
 import app.materialbox.ui.components.PosterCard
@@ -159,12 +163,8 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         container.appScope.launch { container.setWatchlisted(item, add) }
     }
 
-    fun toggleWatched(details: Details, episode: EpisodeItem) {
-        container.appScope.launch {
-            val now = episode.videoId !in watched.value
-            container.library.setWatched(details.item.id, episode.videoId, now)
-            if (now) container.simkl.markWatched(details.item, episode.season, episode.number, isMovie = details.movie != null)
-        }
+    fun markEpisodes(details: Details, mark: EpisodeMark) {
+        container.appScope.launch { container.setEpisodesWatched(details.item, mark.episodes, mark.watched) }
     }
 
     /** TMDB extras (credits, studios, trailers…); null until loaded or without a TMDB key. */
@@ -272,6 +272,7 @@ fun DetailsScreen(
     val tmdb by vm.tmdb.collectAsStateWithLifecycle()
     val ratings by vm.ratings.collectAsStateWithLifecycle()
     val watched by vm.watched.collectAsStateWithLifecycle()
+    var episodeActions by remember { mutableStateOf<EpisodeItem?>(null) }
     val onWatchlist by vm.onWatchlist.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -308,7 +309,7 @@ fun DetailsScreen(
                         downloaded = downloads.map { it.videoId }.toSet(),
                         onWatchlist = onWatchlist,
                         onToggleWatchlist = { vm.toggleWatchlist(s.data.item) },
-                        onToggleWatched = { vm.toggleWatched(s.data, it) },
+                        onToggleWatched = { episodeActions = it },
                         onEpisode = { vm.openStreams(s.data, it) },
                         ratings = ratings,
                         onRelated = { title ->
@@ -324,6 +325,17 @@ fun DetailsScreen(
                     onClick = onBack,
                     modifier = Modifier.statusBarsPadding().padding(8.dp),
                 ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+            }
+
+            val actionsFor = episodeActions
+            if (actionsFor != null && ready != null) {
+                val season = ready.seasons.firstOrNull { it.number == actionsFor.season }?.episodes.orEmpty().sortedBy { it.number }
+                EpisodeActionsSheet(
+                    title = DetailsViewModel.episodeLabel(ready, actionsFor) + " · " + actionsFor.title,
+                    marks = episodeMarks(actionsFor, season, watched),
+                    onMark = { vm.markEpisodes(ready, it) },
+                    onDismiss = { episodeActions = null },
+                )
             }
 
             val current = sheet

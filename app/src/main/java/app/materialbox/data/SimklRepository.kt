@@ -140,6 +140,26 @@ class SimklRepository(
         }
     }
 
+    /**
+     * Marks several episodes of a show watched (or unwatched) on Simkl in one request. Anime episodes
+     * are grouped under their MAL entries. Silently does nothing when signed out or on failure.
+     */
+    suspend fun setEpisodesWatched(item: MediaItem, episodes: List<Pair<Int, Int>>, watched: Boolean) {
+        if (episodes.isEmpty()) return
+        val acc = account.first().takeIf { it.signedIn } ?: return
+        runCatching {
+            val entries = episodes.mapNotNull { (season, episode) ->
+                val mal = malFor(item, season, episode)
+                val ids = SimklBodies.ids(item, mal) ?: return@mapNotNull null
+                val (s, e) = if (mal != null) 1 to mal.episode else season to episode
+                Triple(ids, s, e)
+            }
+            if (entries.isEmpty()) return
+            val body = SimklBodies.episodes(entries)
+            authed(acc) { post(if (watched) "$API/sync/history" else "$API/sync/history/remove", body, it) }
+        }
+    }
+
     /** Adds to Simkl's Plan to Watch. Returns false when signed out, unsupported or failed. */
     suspend fun addToPlanToWatch(item: MediaItem): Boolean {
         val acc = account.first().takeIf { it.signedIn } ?: return false
@@ -326,6 +346,28 @@ object SimklBodies {
                 })
             }
         }
+    }
+
+    /**
+     * Body naming specific episodes, as (ids, season, episode), grouped per show. Used for both
+     * /sync/history and /sync/history/remove: with episodes listed, removal only touches those.
+     */
+    fun episodes(entries: List<Triple<JsonObject, Int, Int>>): JsonObject = buildJsonObject {
+        put("shows", buildJsonArray {
+            entries.groupBy { it.first }.forEach { (ids, eps) ->
+                add(buildJsonObject {
+                    put("ids", ids)
+                    put("seasons", buildJsonArray {
+                        eps.groupBy { it.second }.toSortedMap().forEach { (season, list) ->
+                            add(buildJsonObject {
+                                put("number", season)
+                                put("episodes", buildJsonArray { list.map { it.third }.distinct().sorted().forEach { n -> add(buildJsonObject { put("number", n) }) } })
+                            })
+                        }
+                    })
+                })
+            }
+        })
     }
 
     fun planToWatch(item: MediaItem, mal: MalEpisode?): JsonObject? {

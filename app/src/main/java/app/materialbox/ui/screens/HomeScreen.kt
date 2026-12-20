@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.arrangeByOrder
 import kotlinx.coroutines.flow.first
 import app.materialbox.ui.SharedOrigin
 import app.materialbox.ui.sharedArtwork
@@ -81,6 +82,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     val refreshing = MutableStateFlow(false)
     val history: StateFlow<List<WatchEntry>> =
         container.library.history.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val rowOrder: StateFlow<List<String>> =
+        container.settings.rowOrder.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val rowsHidden: StateFlow<Set<String>> =
+        container.settings.rowsHidden.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val heroHidden: StateFlow<Set<String>> =
         container.settings.heroHidden.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
@@ -145,6 +150,8 @@ fun HomeScreen(
     val context = LocalContext.current
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
     val heroHidden by vm.heroHidden.collectAsStateWithLifecycle()
+    val rowOrder by vm.rowOrder.collectAsStateWithLifecycle()
+    val rowsHidden by vm.rowsHidden.collectAsStateWithLifecycle()
 
     // The app's colours follow the artwork of the hero currently on screen.
     var heroBackdrop by remember { mutableStateOf<String?>(null) }
@@ -183,7 +190,8 @@ fun HomeScreen(
                         )
                     }
                 }
-                items(s.data, key = { it.key }) { row -> MediaRow(row, onOpen) }
+                val rows = arrangeByOrder(s.data.filter { it.key !in rowsHidden }, rowOrder) { it.key }
+                items(rows, key = { it.key }) { row -> MediaRow(row, onOpen) }
             }
         }
     }

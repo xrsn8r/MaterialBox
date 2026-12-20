@@ -1,5 +1,9 @@
 package app.materialbox.player
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -107,13 +111,19 @@ fun WatchContent(
     loadingVideoId: String?,
     progress: EpisodeProgress,
     onPlayEpisode: (EpisodeItem) -> Unit,
+    onEpisodeActions: (EpisodeItem) -> Unit = {},
     onOpen: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val details = data.details
+    val episode = details?.seasons?.asSequence()?.flatMap { it.episodes.asSequence() }?.firstOrNull { it.videoId == currentVideoId }
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerDp = with(LocalDensity.current) { headerPx.toDp() }
+    val surface = MaterialTheme.colorScheme.surface
+    Box(modifier.fillMaxSize()) {
     LazyColumn(
-        modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = headerDp + 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (upNext != null) {
@@ -121,7 +131,7 @@ fun WatchContent(
         }
         if (details != null && details.movie == null && details.orderedSeasons().isNotEmpty()) {
             item(key = "episodes") {
-                EpisodesFolder(details, currentVideoId, loadingVideoId, progress, onPlayEpisode, Modifier.padding(horizontal = 8.dp))
+                EpisodesFolder(details, currentVideoId, loadingVideoId, progress, onPlayEpisode, onEpisodeActions, Modifier.padding(horizontal = 8.dp))
             }
         }
         item(key = "details") { ShowDetails(item, details, Modifier.padding(horizontal = 12.dp)) }
@@ -129,6 +139,27 @@ fun WatchContent(
             item(key = "suggestions") { Suggestions(data.suggestions, onOpen) }
         }
         item(key = "nav") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
+    }
+    // What's playing, pinned under the player; the list scrolls under it and fades out softly.
+    Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
+        Column(Modifier.fillMaxWidth().background(surface).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+            Text(
+                episode?.title?.takeIf { it.isNotBlank() } ?: item.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = listOfNotNull(
+                if (episode != null) item.title else null,
+                episode?.let { if (it.season > 0) "S${it.season} · E${it.number}" else "Special ${it.number}" },
+            ).joinToString(" · ")
+            if (sub.isNotEmpty()) {
+                Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(20.dp).background(Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0f)))))
+    }
     }
 }
 
@@ -139,6 +170,7 @@ private fun EpisodesFolder(
     loadingVideoId: String?,
     progress: EpisodeProgress,
     onPlayEpisode: (EpisodeItem) -> Unit,
+    onEpisodeActions: (EpisodeItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val seasons = details.orderedSeasons()
@@ -187,6 +219,7 @@ private fun EpisodesFolder(
                                 watched = ep.videoId in progress.watched,
                                 progress = progress.progress[ep.videoId],
                                 onClick = { onPlayEpisode(ep) },
+                                onLongClick = { onEpisodeActions(ep) },
                             )
                         }
                     }
@@ -218,6 +251,7 @@ private fun EpisodeRow(
     watched: Boolean,
     progress: Float?,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val highlight = if (playing) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
     Row(
@@ -226,7 +260,7 @@ private fun EpisodeRow(
             .padding(horizontal = 4.dp)
             .clip(MaterialTheme.shapes.large)
             .background(highlight)
-            .clickable(enabled = !playing, onClick = onClick)
+            .combinedClickable(onClick = { if (!playing) onClick() }, onLongClick = onLongClick)
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -375,6 +409,7 @@ fun EpisodeOverlayPanel(
     loadingVideoId: String?,
     progress: EpisodeProgress,
     onPlayEpisode: (EpisodeItem) -> Unit,
+    onEpisodeActions: (EpisodeItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val seasons = details.orderedSeasons()
@@ -402,7 +437,7 @@ fun EpisodeOverlayPanel(
                         .width(220.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (playing) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                        .clickable(enabled = !playing) { onPlayEpisode(ep) }
+                        .combinedClickable(onClick = { if (!playing) onPlayEpisode(ep) }, onLongClick = { onEpisodeActions(ep) })
                         .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
