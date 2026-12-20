@@ -180,7 +180,7 @@ fun AnimeSkipSettings() {
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it.trim() },
-                label = { Text("anime-skip.com client ID (optional)") },
+                label = { Text("anime-skip client ID (optional)") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )

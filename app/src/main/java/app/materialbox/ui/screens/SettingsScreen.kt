@@ -1,5 +1,24 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -57,7 +76,12 @@ import app.materialbox.update.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(contentPadding: PaddingValues) {
+fun SettingsScreen(
+    contentPadding: PaddingValues,
+    category: SettingsCategory? = null,
+    onOpenCategory: (SettingsCategory) -> Unit = {},
+    onBack: () -> Unit = {},
+) {
     val container = LocalAppContainer.current
     val addons by container.addons.addons.collectAsStateWithLifecycle(initialValue = emptyList())
     val engines by container.settings.engines.collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -76,223 +100,324 @@ fun SettingsScreen(contentPadding: PaddingValues) {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { Text("Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(vertical = 16.dp)) }
-
-        item { SectionTitle("Appearance") }
-        item {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                ThemeMode.entries.forEachIndexed { i, mode ->
-                    SegmentedButton(
-                        selected = themeMode == mode,
-                        onClick = { scope.launch { container.settings.setThemeMode(mode) } },
-                        shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
-                    ) { Text(mode.label) }
-                }
-            }
-        }
-
-        item { SectionTitle("Players") }
-        items(MediaKind.entries) { kind ->
-            val selected = engines[kind] ?: container.settings.defaultEngine(kind)
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    when (kind) {
-                        MediaKind.ANIME -> "Anime"
-                        MediaKind.MOVIE -> "Movies"
-                        MediaKind.SERIES -> "TV series"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
+        item { SettingsHeader(category, onBack) }
+        when (category) {
+            null -> item { CategoryList(onOpenCategory) }
+            SettingsCategory.APPEARANCE -> {
+            item {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    PlayerEngine.entries.forEachIndexed { i, engine ->
+                    ThemeMode.entries.forEachIndexed { i, mode ->
                         SegmentedButton(
-                            selected = selected == engine,
-                            onClick = { scope.launch { container.settings.setEngine(kind, engine) } },
-                            shape = SegmentedButtonDefaults.itemShape(i, PlayerEngine.entries.size),
-                        ) { Text(engine.label) }
-                    }
-                }
-            }
-        }
-        item {
-            Text(
-                "mpv handles styled anime subtitles and more codecs; ExoPlayer is lighter and integrates best with Android.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        item { SectionTitle("Playback") }
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Autoplay next episode", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Up Next appears at the credits; with autoplay it starts after a 10-second countdown.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = autoplay, onCheckedChange = { on -> scope.launch { container.settings.setAutoplayNext(on) } })
-            }
-        }
-        item {
-            Column(Modifier.fillMaxWidth()) {
-                Text("Skip anime openings and endings", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 6.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SkipMode.entries.forEachIndexed { i, mode ->
-                        SegmentedButton(
-                            selected = skipMode == mode,
-                            onClick = { scope.launch { container.settings.setSkipMode(mode) } },
-                            shape = SegmentedButtonDefaults.itemShape(i, SkipMode.entries.size),
+                            selected = themeMode == mode,
+                            onClick = { scope.launch { container.settings.setThemeMode(mode) } },
+                            shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
                         ) { Text(mode.label) }
                     }
                 }
             }
-        }
-        item { AnimeSkipSettings() }
-        item {
-            val prefs by container.playerPrefs.collectAsStateWithLifecycle()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Ambient mode", style = MaterialTheme.typography.bodyLarge)
+                item {
+                    val pureBlack by container.settings.pureBlack.collectAsStateWithLifecycle(initialValue = false)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { scope.launch { container.settings.setPureBlack(!pureBlack) } },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Pure black", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "True black backgrounds whenever the app is dark, including System mode at night. Saves power on AMOLED screens.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = pureBlack, onCheckedChange = { on -> scope.launch { container.settings.setPureBlack(on) } })
+                    }
+                }
+            }
+            SettingsCategory.HOME -> {
+            item {
+                Text(
+                    "Choose which catalogs the big rotating banner on Home picks titles from. Their rows still appear below it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            val catalogs = container.content.homeCatalogs(addons)
+            if (catalogs.isEmpty()) {
+                item {
                     Text(
-                        "Softly glows the picture's colours into the black bars around it.",
+                        "Add an addon with catalogs to choose from.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = prefs.ambient, onCheckedChange = { on -> scope.launch { container.settings.setAmbient(on) } })
             }
-        }
-
-        item { SectionTitle("Subtitles") }
-        item { SubtitleStyleSettings() }
-
-        item { SectionTitle("mpv") }
-        item { MpvConfigSettings() }
-
-        item { SectionTitle("Addons") }
-        item {
-            Text(
-                "Catalogs, details and streams all come from the addons you add here, such as your AIOStreams instance. " +
-                    "Paste the manifest URL from its configuration page, or tap Install there.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it; message = null },
-                    label = { Text("Manifest URL") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    modifier = Modifier.weight(1f),
-                )
-                Button(
-                    enabled = input.isNotBlank() && !adding,
-                    onClick = {
-                        adding = true
-                        scope.launch {
-                            message = runCatching { container.addons.add(input) }
-                                .fold({ input = ""; "Added $it" }, { "Couldn't add: ${it.message}" })
-                            adding = false
+            items(catalogs, key = { "hero:" + it.first }) { (key, title) ->
+                val shown = key !in heroHidden
+                Row(
+                    Modifier.fillMaxWidth().clickable { scope.launch { container.settings.setInHero(key, !shown) } },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = shown, onCheckedChange = { on -> scope.launch { container.settings.setInHero(key, on) } })
+                }
+            }
+            }
+            SettingsCategory.PLAYBACK -> {
+            item { SectionTitle("Players") }
+            items(MediaKind.entries) { kind ->
+                val selected = engines[kind] ?: container.settings.defaultEngine(kind)
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        when (kind) {
+                            MediaKind.ANIME -> "Anime"
+                            MediaKind.MOVIE -> "Movies"
+                            MediaKind.SERIES -> "TV series"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        PlayerEngine.entries.forEachIndexed { i, engine ->
+                            SegmentedButton(
+                                selected = selected == engine,
+                                onClick = { scope.launch { container.settings.setEngine(kind, engine) } },
+                                shape = SegmentedButtonDefaults.itemShape(i, PlayerEngine.entries.size),
+                            ) { Text(engine.label) }
                         }
-                    },
-                ) { Text(if (adding) "Adding…" else "Add") }
-            }
-        }
-        message?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } }
-        if (addons.isEmpty()) {
-            item {
-                Text(
-                    "No addons yet. Add one to start browsing.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-        items(addons, key = { it.manifestUrl }) { addon ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(addon.manifest.name, style = MaterialTheme.typography.titleMedium)
-                        // Configured URLs often embed API keys, so only the host is shown.
-                        Text(
-                            android.net.Uri.parse(addon.manifestUrl).host ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = { scope.launch { container.addons.remove(addon.manifestUrl) } }) {
-                        Icon(Icons.Rounded.Delete, "Remove ${addon.manifest.name}")
                     }
                 }
             }
-        }
-
-        item { SectionTitle("Home hero") }
-        item {
-            Text(
-                "Choose which catalogs the big rotating banner on Home picks titles from. Their rows still appear below it.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        val catalogs = container.content.homeCatalogs(addons)
-        if (catalogs.isEmpty()) {
             item {
                 Text(
-                    "Add an addon with catalogs to choose from.",
+                    "mpv handles styled anime subtitles and more codecs; ExoPlayer is lighter and integrates best with Android.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        items(catalogs, key = { "hero:" + it.first }) { (key, title) ->
-            val shown = key !in heroHidden
-            Row(
-                Modifier.fillMaxWidth().clickable { scope.launch { container.settings.setInHero(key, !shown) } },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Switch(checked = shown, onCheckedChange = { on -> scope.launch { container.settings.setInHero(key, on) } })
+            item { SectionTitle("While watching") }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Autoplay next episode", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Up Next appears at the credits; with autoplay it starts after a 10-second countdown.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = autoplay, onCheckedChange = { on -> scope.launch { container.settings.setAutoplayNext(on) } })
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth()) {
+                    Text("Skip anime openings and endings", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 6.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SkipMode.entries.forEachIndexed { i, mode ->
+                            SegmentedButton(
+                                selected = skipMode == mode,
+                                onClick = { scope.launch { container.settings.setSkipMode(mode) } },
+                                shape = SegmentedButtonDefaults.itemShape(i, SkipMode.entries.size),
+                            ) { Text(mode.label) }
+                        }
+                    }
+                }
+            }
+            item { AnimeSkipSettings() }
+            item {
+                val prefs by container.playerPrefs.collectAsStateWithLifecycle()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Ambient mode", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Softly glows the picture's colours into the black bars around it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = prefs.ambient, onCheckedChange = { on -> scope.launch { container.settings.setAmbient(on) } })
+                }
+            }
+            }
+            SettingsCategory.SUBTITLES -> {
+            item { SubtitleStyleSettings() }
+            }
+            SettingsCategory.ADDONS -> {
+            item {
+                Text(
+                    "Catalogs, details and streams all come from the addons you add here, such as your AIOStreams instance. " +
+                        "Paste the manifest URL from its configuration page, or tap Install there.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it; message = null },
+                        label = { Text("Manifest URL") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        enabled = input.isNotBlank() && !adding,
+                        onClick = {
+                            adding = true
+                            scope.launch {
+                                message = runCatching { container.addons.add(input) }
+                                    .fold({ input = ""; "Added $it" }, { "Couldn't add: ${it.message}" })
+                                adding = false
+                            }
+                        },
+                    ) { Text(if (adding) "Adding…" else "Add") }
+                }
+            }
+            message?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } }
+            if (addons.isEmpty()) {
+                item {
+                    Text(
+                        "No addons yet. Add one to start browsing.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            items(addons, key = { it.manifestUrl }) { addon ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(addon.manifest.name, style = MaterialTheme.typography.titleMedium)
+                            // Configured URLs often embed API keys, so only the host is shown.
+                            Text(
+                                android.net.Uri.parse(addon.manifestUrl).host ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { scope.launch { container.addons.remove(addon.manifestUrl) } }) {
+                            Icon(Icons.Rounded.Delete, "Remove ${addon.manifest.name}")
+                        }
+                    }
+                }
+            }
+            }
+            SettingsCategory.ACCOUNTS -> {
+            item { SectionTitle("Simkl") }
+            item { SimklSettings() }
+            item { SectionTitle("TMDB enrichment") }
+            item { TmdbSettings() }
+            }
+            SettingsCategory.ADVANCED -> {
+            item { MpvConfigSettings() }
+            }
+            SettingsCategory.ABOUT -> {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        updateState.statusText(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    when (val s = updateState) {
+                        is UpdateState.Available -> Button(onClick = { container.updates.install(s.info) }) { Text("Update") }
+                        is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
+                        else -> OutlinedButton(
+                            enabled = !BuildConfig.DEBUG,
+                            onClick = { container.updates.check() },
+                        ) { Text("Check now") }
+                    }
+                }
+            }
+            item {
+                Text(
+                    if (BuildConfig.DEBUG) "Debug builds don't update. Install a release from GitHub to get updates."
+                    else "Updates come from signed releases on GitHub and are checked automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             }
         }
+    }
+}
 
-        item { SectionTitle("Simkl") }
-        item { SimklSettings() }
+enum class SettingsCategory(val title: String, val summary: String, val icon: ImageVector) {
+    APPEARANCE("Appearance", "Theme and pure black", Icons.Rounded.Palette),
+    HOME("Home screen", "Which catalogs feed the hero", Icons.Rounded.Home),
+    PLAYBACK("Playback", "Players, autoplay, skipping, ambient mode", Icons.Rounded.PlayCircle),
+    SUBTITLES("Subtitles", "Size, colour, edge and position", Icons.Rounded.ClosedCaption),
+    ADDONS("Addons", "Catalogs and streams", Icons.Rounded.Extension),
+    ACCOUNTS("Accounts", "Simkl and TMDB", Icons.Rounded.AccountCircle),
+    ADVANCED("Advanced", "mpv.conf", Icons.Rounded.Tune),
+    ABOUT("About & updates", "Version and app updates", Icons.Rounded.Info),
+}
 
-        item { SectionTitle("TMDB enrichment") }
-        item { TmdbSettings() }
+/** Groups on the main page, Android 16 style: rounded group cards with tight gaps. */
+private val categoryGroups = listOf(
+    listOf(SettingsCategory.APPEARANCE, SettingsCategory.HOME),
+    listOf(SettingsCategory.PLAYBACK, SettingsCategory.SUBTITLES),
+    listOf(SettingsCategory.ADDONS, SettingsCategory.ACCOUNTS),
+    listOf(SettingsCategory.ADVANCED, SettingsCategory.ABOUT),
+)
 
-        item { SectionTitle("Updates") }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    updateState.statusText(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                when (val s = updateState) {
-                    is UpdateState.Available -> Button(onClick = { container.updates.install(s.info) }) { Text("Update") }
-                    is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Installing -> Unit
-                    else -> OutlinedButton(
-                        enabled = !BuildConfig.DEBUG,
-                        onClick = { container.updates.check() },
-                    ) { Text("Check now") }
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SettingsHeader(category: SettingsCategory?, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (category != null) {
+            FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        }
+        Text(category?.title ?: "Settings", style = MaterialTheme.typography.headlineLarge)
+    }
+}
+
+@Composable
+private fun CategoryList(onOpen: (SettingsCategory) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        categoryGroups.forEach { group ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                group.forEachIndexed { i, cat ->
+                    val big = 24.dp
+                    val small = 6.dp
+                    val shape = RoundedCornerShape(
+                        topStart = if (i == 0) big else small, topEnd = if (i == 0) big else small,
+                        bottomStart = if (i == group.lastIndex) big else small, bottomEnd = if (i == group.lastIndex) big else small,
+                    )
+                    Surface(
+                        onClick = { onOpen(cat) },
+                        shape = shape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Box(
+                                Modifier.size(44.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(cat.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                            Column(Modifier.weight(1f)) {
+                                Text(cat.title, style = MaterialTheme.typography.titleMedium)
+                                Text(cat.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
-        item {
-            Text(
-                if (BuildConfig.DEBUG) "Debug builds don't update. Install a release from GitHub to get updates."
-                else "Updates come from signed releases on GitHub and are checked automatically.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            "MaterialBox ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 

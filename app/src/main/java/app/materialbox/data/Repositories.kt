@@ -263,6 +263,11 @@ class SettingsRepository(private val context: Context) {
     val animeSkipClientId: Flow<String> = context.dataStore.data.map { it[animeSkipIdKey].orEmpty() }
     suspend fun setAnimeSkipClientId(id: String) { context.dataStore.edit { it[animeSkipIdKey] = id.trim() } }
 
+    private val pureBlackKey = booleanPreferencesKey("pure_black")
+    /** AMOLED black backgrounds whenever the app is dark (Dark, or System while the phone is dark). */
+    val pureBlack: Flow<Boolean> = context.dataStore.data.map { it[pureBlackKey] ?: false }
+    suspend fun setPureBlack(on: Boolean) { context.dataStore.edit { it[pureBlackKey] = on } }
+
     private val autoplayKey = booleanPreferencesKey("autoplay_next")
     private val skipModeKey = stringPreferencesKey("skip_mode")
 

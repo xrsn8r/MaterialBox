@@ -1,5 +1,11 @@
 package app.materialbox.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import app.materialbox.ui.screens.SettingsCategory
 import androidx.compose.animation.AnimatedVisibility
 import android.os.Build
 import androidx.compose.foundation.background
@@ -75,6 +81,7 @@ import kotlin.reflect.KClass
 @Serializable object LibraryRoute
 @Serializable object SettingsRoute
 @Serializable object PlayerRoute
+@Serializable data class SettingsCategoryRoute(val id: String)
 
 /** Details carries the catalog item so the screen can render its header before the network answers. */
 @Serializable
@@ -128,6 +135,12 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
         restoreState = true
     }
 
+    // "Add an addon" prompts go straight to the Addons page.
+    val openAddonSettings: () -> Unit = {
+        openTab(SettingsRoute)
+        nav.navigate(SettingsCategoryRoute(SettingsCategory.ADDONS.name))
+    }
+
     // Home takes its colours from the hero artwork; other screens keep the wallpaper theme.
     var homeSeed by remember { mutableStateOf<Int?>(null) }
     val onHome = destination?.hasRoute(HomeRoute::class) == true
@@ -136,24 +149,40 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Box(Modifier.fillMaxSize()) {
-        NavHost(nav, startDestination = HomeRoute, modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
+        NavHost(
+            nav,
+            startDestination = HomeRoute,
+            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+            // Predictive back: the pop transitions follow the back swipe, so the page shrinks and
+            // fades with your finger and the previous page grows into place behind it.
+            enterTransition = { fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(280), initialScale = 0.96f) },
+            exitTransition = { fadeOut(tween(140)) },
+            popEnterTransition = { fadeIn(tween(220)) + scaleIn(tween(280), initialScale = 0.94f) },
+            popExitTransition = { fadeOut(tween(220)) + scaleOut(tween(280), targetScale = 0.88f) },
+        ) {
             composable<HomeRoute> {
                 HomeScreen(
                     contentPadding = padding,
                     onOpen = openDetails,
-                    onOpenSettings = { openTab(SettingsRoute) },
+                    onOpenSettings = openAddonSettings,
                     onThemeSeed = { homeSeed = it },
                 )
             }
             composable<SearchRoute> { SearchScreen(contentPadding = padding, onOpen = openDetails) }
             composable<LibraryRoute> { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } }) }
-            composable<SettingsRoute> { SettingsScreen(contentPadding = padding) }
+            composable<SettingsRoute> {
+                SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) })
+            }
+            composable<SettingsCategoryRoute> { entry ->
+                val category = runCatching { SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().id) }.getOrNull()
+                SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() })
+            }
             composable<DetailsRoute> { entry ->
                 DetailsScreen(
                     initial = entry.toRoute<DetailsRoute>().toItem(),
                     onBack = { nav.popBackStack() },
                     onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } },
-                    onOpenSettings = { openTab(SettingsRoute) },
+                    onOpenSettings = openAddonSettings,
                 )
             }
             composable<PlayerRoute> { PlayerScreen(onExit = { nav.popBackStack() }) }

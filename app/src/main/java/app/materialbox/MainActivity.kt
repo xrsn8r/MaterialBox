@@ -37,8 +37,10 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 // Wait for the saved Light/Dark/System choice (a few ms) so the app never flashes the wrong mode.
                 val mode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = null)
+                val pureBlack by container.settings.pureBlack.collectAsStateWithLifecycle(initialValue = null)
                 val current = mode ?: return@CompositionLocalProvider
-                MaterialBoxTheme(current) {
+                val black = pureBlack ?: return@CompositionLocalProvider
+                MaterialBoxTheme(current, pureBlack = black) {
                     // Status and navigation bar icons follow the app's mode, not the system's.
                     val dark = LocalDarkTheme.current
                     LaunchedEffect(dark) {

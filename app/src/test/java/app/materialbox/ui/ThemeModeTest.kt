@@ -49,4 +49,21 @@ class ThemeModeTest {
         // The test device is in light mode ("notnight").
         assertEquals(false, render(ThemeMode.SYSTEM).first)
     }
+
+    private fun background(mode: ThemeMode, pureBlack: Boolean): androidx.compose.ui.graphics.Color {
+        var bg = androidx.compose.ui.graphics.Color.Unspecified
+        compose.setContent { MaterialBoxTheme(mode, pureBlack = pureBlack) { bg = MaterialTheme.colorScheme.background } }
+        compose.waitForIdle()
+        return bg
+    }
+
+    @Test
+    fun pureBlackMakesDarkModeBlack() {
+        assertEquals(androidx.compose.ui.graphics.Color.Black, background(ThemeMode.DARK, pureBlack = true))
+    }
+
+    @Test
+    fun pureBlackLeavesLightModeAlone() {
+        assertTrue(background(ThemeMode.LIGHT, pureBlack = true).luminance() > 0.5f)
+    }
 }

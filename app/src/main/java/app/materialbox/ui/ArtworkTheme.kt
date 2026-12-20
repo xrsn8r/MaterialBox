@@ -141,7 +141,10 @@ fun rememberArtworkSeed(url: String?): Int? {
 fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val dark = LocalDarkTheme.current
-    val target = remember(seed, dark, base) { seed?.let { ArtworkColors.scheme(it, dark) } ?: base }
+    val black = LocalPureBlack.current
+    val target = remember(seed, dark, black, base) {
+        seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s } } ?: base
+    }
     MaterialExpressiveTheme(
         colorScheme = animateScheme(target),
         motionScheme = MotionScheme.expressive(),

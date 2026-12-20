@@ -1,5 +1,8 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -27,15 +30,16 @@ val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppConta
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun MaterialBoxTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
+fun MaterialBoxTheme(mode: ThemeMode = ThemeMode.SYSTEM, pureBlack: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colors = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    CompositionLocalProvider(LocalDarkTheme provides dark) {
+    val black = dark && pureBlack
+    val colors = if (dark) dynamicDarkColorScheme(context).let { if (black) it.pureBlack() else it } else dynamicLightColorScheme(context)
+    CompositionLocalProvider(LocalDarkTheme provides dark, LocalPureBlack provides black) {
         MaterialExpressiveTheme(
             colorScheme = colors,
             motionScheme = MotionScheme.expressive(),
@@ -47,6 +51,30 @@ fun MaterialBoxTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable ()
 
 /** Whether the app is currently dark, from the user's Light/Dark/System choice. Use this, not isSystemInDarkTheme(). */
 val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/** True when dark mode is on and the Pure black (AMOLED) setting is enabled. */
+val LocalPureBlack = staticCompositionLocalOf { false }
+
+/**
+ * AMOLED variant of a dark scheme: true black backgrounds; container colours pulled most of the way
+ * to black so cards keep a faint tint and stay distinguishable.
+ */
+fun ColorScheme.pureBlack(): ColorScheme {
+    fun dim(c: Color, amount: Float) = lerp(c, Color.Black, amount)
+    return copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = dim(surfaceContainerLow, 0.75f),
+        surfaceContainer = dim(surfaceContainer, 0.65f),
+        surfaceContainerHigh = dim(surfaceContainerHigh, 0.55f),
+        surfaceContainerHighest = dim(surfaceContainerHighest, 0.45f),
+        surfaceBright = dim(surfaceBright, 0.4f),
+        surfaceVariant = dim(surfaceVariant, 0.45f),
+        inverseOnSurface = Color.Black,
+    )
+}
 
 /** DM Sans, bold weights only: used for headers; body text keeps the system font. */
 val HeaderFont = FontFamily(
