@@ -198,15 +198,15 @@ class SimklRepository(
     private val _cachedLists = MutableStateFlow<Map<SimklStatus, List<MediaItem>>?>(null)
     /** Last fetched lists (shared by Home and Library); null before the first fetch or when signed out. */
     val cachedLists: StateFlow<Map<SimklStatus, List<MediaItem>>?> = _cachedLists
-    private var fetchedAt = 0L
     private val refreshLock = Mutex()
 
     /** Fetches the lists unless they were fetched in the last few minutes. Throws on failure. */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun refreshLists(force: Boolean = false) = refreshLock.withLock {
-        if (!account.first().signedIn) { _cachedLists.value = null; return@withLock }
-        if (!force && _cachedLists.value != null && System.currentTimeMillis() - fetchedAt < LISTS_TTL_MS) return@withLock
-        _cachedLists.value = lists()
-        fetchedAt = System.currentTimeMillis()
+        // Simkl is tracker only: the app sends watched episodes and watchlist adds to it, but never
+        // reads its lists back (your library lives on this phone and your MaterialBox server).
+        // With nothing fetched, Plan to Watch removals (which need to know the list) aren't sent.
+        _cachedLists.value = null
     }
 
     /** The user's lists from Simkl, grouped by status, as items the app can open. */

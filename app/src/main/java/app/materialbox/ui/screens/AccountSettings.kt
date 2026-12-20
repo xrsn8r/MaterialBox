@@ -1,0 +1,212 @@
+package app.materialbox.ui.screens
+
+import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.data.sync.SyncDevice
+import app.materialbox.data.sync.SyncProfile
+import app.materialbox.ui.LocalAppContainer
+import kotlinx.coroutines.launch
+
+private val PROFILE_COLORS = listOf(0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF7C6F00)
+
+/** Settings → Accounts → MaterialBox account: sign in to your sync server, profiles, devices. */
+@Composable
+fun AccountSettings() {
+    val container = LocalAppContainer.current
+    val sync = container.sync
+    val state by sync.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf<List<SyncProfile>?>(null) }
+
+    if (!state.signedIn) {
+        var server by remember { mutableStateOf(state.server?.removePrefix("https://").orEmpty()) }
+        var password by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf(state.error) }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "Sign in to your own MaterialBox server to keep your progress, watched episodes, watchlist and settings in step across devices.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedTextField(
+                value = server, onValueChange = { server = it; error = null },
+                label = { Text("Server address") }, placeholder = { Text("sync.yourdomain.com") },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = password, onValueChange = { password = it; error = null },
+                label = { Text("Password") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Button(
+                enabled = !busy && server.isNotBlank() && password.isNotEmpty(),
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching { sync.signIn(server, password) }
+                            .onSuccess { profiles -> password = ""; if (profiles.size > 1) choosing = profiles }
+                            .onFailure { error = it.message ?: "Couldn't sign in" }
+                        busy = false
+                    }
+                },
+            ) { Text(if (busy) "Signing in…" else "Sign in") }
+        }
+    } else {
+        var profiles by remember { mutableStateOf<List<SyncProfile>>(emptyList()) }
+        var devices by remember { mutableStateOf<List<SyncDevice>>(emptyList()) }
+        var adding by remember { mutableStateOf(false) }
+        var switching by remember { mutableStateOf<SyncProfile?>(null) }
+        suspend fun reload() {
+            runCatching { sync.profiles() }.onSuccess { profiles = it }
+            runCatching { sync.devices() }.onSuccess { devices = it }
+        }
+        LaunchedEffect(state.profileId) { reload() }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(state.server?.removePrefix("https://").orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                when {
+                    state.syncing -> "Syncing…"
+                    state.error != null -> state.error!!
+                    state.lastSyncAt > 0 -> "Synced " + DateUtils.getRelativeTimeSpanString(state.lastSyncAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+                    else -> "Not synced yet"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { scope.launch { runCatching { sync.syncNow() }; reload() } }, enabled = !state.syncing) { Text("Sync now") }
+                OutlinedButton(onClick = { scope.launch { sync.signOut() } }) { Text("Sign out") }
+            }
+
+            Text("Profiles", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            profiles.forEach { p ->
+                val active = p.id == state.profileId
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(enabled = !active) { switching = p }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ProfileDot(p)
+                    Text(p.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    if (active) Icon(Icons.Rounded.Check, "Active profile", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            TextButton(onClick = { adding = true }) { Text("Add profile") }
+
+            if (devices.isNotEmpty()) {
+                Text("Signed-in devices", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                devices.forEach { d ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(d.name + if (d.current) " (this phone)" else "", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Last seen " + DateUtils.getRelativeTimeSpanString(d.lastSeen, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!d.current) IconButton(onClick = { scope.launch { runCatching { sync.removeDevice(d.id) }; reload() } }) {
+                            Icon(Icons.Rounded.Delete, "Sign out ${d.name}")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (adding) {
+            var name by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { adding = false },
+                title = { Text("Add profile") },
+                text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
+                confirmButton = {
+                    TextButton(enabled = name.isNotBlank(), onClick = {
+                        adding = false
+                        scope.launch { runCatching { sync.createProfile(name.trim(), PROFILE_COLORS[profiles.size % PROFILE_COLORS.size]) }; reload() }
+                    }) { Text("Add") }
+                },
+                dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
+            )
+        }
+        switching?.let { p ->
+            AlertDialog(
+                onDismissRequest = { switching = null },
+                title = { Text("Switch to ${p.name}?") },
+                text = { Text("This phone's library is replaced by ${p.name}'s. Everything from the current profile is already saved on your server.") },
+                confirmButton = { TextButton(onClick = { switching = null; scope.launch { sync.syncNow(); sync.useProfile(p, keepLocal = false) } }) { Text("Switch") } },
+                dismissButton = { TextButton(onClick = { switching = null }) { Text("Cancel") } },
+            )
+        }
+    }
+
+    choosing?.let { list ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Who's watching?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    list.forEach { p ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                                .clickable { choosing = null; scope.launch { sync.useProfile(p, keepLocal = true) } }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) { ProfileDot(p); Text(p.name, style = MaterialTheme.typography.bodyLarge) }
+                    }
+                }
+            },
+            confirmButton = {},
+        )
+    }
+}
+
+@Composable
+private fun ProfileDot(p: SyncProfile) {
+    Box(Modifier.size(32.dp).clip(CircleShape).background(Color(p.color)), contentAlignment = Alignment.Center) {
+        Text(p.name.take(1).uppercase(), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}

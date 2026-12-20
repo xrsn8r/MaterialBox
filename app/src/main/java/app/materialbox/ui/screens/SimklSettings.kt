@@ -51,7 +51,7 @@ fun SimklSettings() {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Syncs what you watch, your watchlist (Plan to Watch) and your lists in the Library tab.",
+            "Tracker only: episodes and films you finish, and titles you add to your watchlist, are sent to Simkl. Nothing is read back from it.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

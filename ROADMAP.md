@@ -16,10 +16,11 @@ A small sync server on the owner's VPS, so the phone (and later a TV app) share 
   MaterialBox (the phone's existing local library can be uploaded on first sign-in).
 - **HTTPS with a real domain** pointed at the VPS, so certificates renew automatically.
 
-### Still to decide
+### Status
 
-- What the VPS runs (OS, whether Docker is installed).
-- Which domain to buy and where.
+- Server: built (`server/`), running on the VPS (Ubuntu 24.04, Docker) behind Caddy.
+- App 0.14.0: sign-in, profiles and sync in Settings → Accounts; Simkl is tracker only.
+- Next: a profile picker at launch, and a TV app.
 
 ### Sketch
 

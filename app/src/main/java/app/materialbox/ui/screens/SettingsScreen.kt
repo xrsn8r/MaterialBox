@@ -360,6 +360,8 @@ fun SettingsScreen(
             }
             }
             SettingsCategory.ACCOUNTS -> {
+            item { SectionTitle("MaterialBox account") }
+            item { AccountSettings() }
             item { SectionTitle("Simkl") }
             item { SimklSettings() }
             item { SectionTitle("TMDB enrichment") }
@@ -409,7 +411,7 @@ enum class SettingsCategory(val title: String, val summary: String, val icon: Im
     PLAYBACK("Playback", "Players, autoplay, skipping, ambient mode", Icons.Rounded.PlayCircle),
     SUBTITLES("Subtitles", "Size, colour, edge and position", Icons.Rounded.ClosedCaption),
     ADDONS("Addons", "Catalogs and streams", Icons.Rounded.Extension),
-    ACCOUNTS("Accounts", "Simkl, TMDB and MDBList", Icons.Rounded.AccountCircle),
+    ACCOUNTS("Accounts", "Sync, Simkl, TMDB and MDBList", Icons.Rounded.AccountCircle),
     ADVANCED("Advanced", "Backup and mpv.conf", Icons.Rounded.Tune),
     ABOUT("About & updates", "Version and app updates", Icons.Rounded.Info),
 }
