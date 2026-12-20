@@ -1,5 +1,11 @@
 package app.materialbox.tv
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -112,7 +118,20 @@ private fun TvTabs(
 ) {
     if (!visible) return
     Column(Modifier.fillMaxSize()) {
-        TvTopBar(tab, onTab)
+        val container = LocalAppContainer.current
+        val homeVm = androidx.lifecycle.viewmodel.compose.viewModel { app.materialbox.ui.screens.HomeViewModel(container) }
+        val refreshScope = rememberCoroutineScope()
+        var refreshing by remember { mutableStateOf(false) }
+        TvTopBar(tab, onTab, refreshing = refreshing, onRefresh = {
+            if (!refreshing) refreshScope.launch {
+                refreshing = true
+                // Pull progress from other devices first (an episode started on the phone), then reload Home.
+                runCatching { container.sync.syncNow() }
+                homeVm.load(pullToRefresh = true)
+                kotlinx.coroutines.delay(800)
+                refreshing = false
+            }
+        })
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 TvTab.HOME -> TvHome(onOpen = onOpen, onPlay = onPlay)
@@ -132,7 +151,7 @@ private fun TvTabs(
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit) {
+private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, onRefresh: () -> Unit) {
     val requesters = remember { TvTab.entries.associateWith { FocusRequester() } }
     // Only pressing left/right along the bar switches tabs. Focus that lands here any other way
     // (for instance when a focused button disappears) must not pull you off the page.
@@ -178,6 +197,28 @@ private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit) {
                 Icon(t.icon, null, tint = tint, modifier = Modifier.size(18.dp))
                 Text(t.label, color = tint, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
             }
+        }
+        Spacer(Modifier.weight(1f))
+        // Refresh: syncs with the account and reloads Home.
+        var refreshFocused by remember { mutableStateOf(false) }
+        val cs = MaterialTheme.colorScheme
+        Box(
+            Modifier
+                .size(34.dp)
+                .tvFocus(CircleShape, scale = 1f, onFocus = { refreshFocused = it }, onClick = onRefresh)
+                .background(if (refreshFocused) cs.onSurface else androidx.compose.ui.graphics.Color.Transparent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            val spin by androidx.compose.animation.core.rememberInfiniteTransition(label = "refresh").animateFloat(
+                0f, 360f,
+                androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)),
+                label = "spin",
+            )
+            Icon(
+                androidx.compose.material.icons.Icons.Rounded.Refresh, "Refresh",
+                tint = if (refreshFocused) cs.surface else cs.onSurfaceVariant,
+                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = if (refreshing) spin else 0f },
+            )
         }
     }
 }

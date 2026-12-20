@@ -33,4 +33,22 @@ class GlowBlenderTest {
         assertEquals(50, red(next))
         assertTrue(Color.blue(next.getPixel(0, 0)) == 200)
     }
+
+    @Test
+    fun startsFromTheFirstRealPictureNotTheBlackFrameBeforeIt() {
+        val blender = GlowBlender()
+        blender.add(solid(Color.BLACK), elapsedMs = 250)
+        assertEquals(180, red(blender.add(solid(Color.rgb(180, 0, 0)), elapsedMs = 250)!!))
+    }
+
+    @Test
+    fun blendSpeedFollowsTimeNotSampleCount() {
+        val slow = GlowBlender(weight = 0.1f).apply { add(solid(Color.rgb(0, 0, 200))) }
+        val fast = GlowBlender(weight = 0.1f).apply { add(solid(Color.rgb(0, 0, 200))) }
+        // One sample 400 ms later moves as far as four samples 100 ms apart.
+        val once = red(slow.add(solid(Color.rgb(200, 0, 0)), elapsedMs = 400)!!)
+        var four = 0
+        repeat(4) { four = red(fast.add(solid(Color.rgb(200, 0, 0)), elapsedMs = 100)!!) }
+        assertEquals(four.toFloat(), once.toFloat(), 1f)
+    }
 }

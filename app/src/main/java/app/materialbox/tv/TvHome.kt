@@ -148,6 +148,11 @@ fun TvBackdrop(item: MediaItem?, dim: Float = 0f) {
                         modifier = Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.8f).align(androidx.compose.ui.Alignment.TopEnd),
                         alpha = 1f - dim,
                     )
+                    // Soft top edge: the artwork fades in under the tab bar instead of a hard line.
+                    Box(
+                        Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.8f).align(androidx.compose.ui.Alignment.TopEnd)
+                            .background(Brush.verticalGradient(0f to bg, 0.22f to bg.copy(alpha = 0.55f), 0.42f to Color.Transparent)),
+                    )
                 }
             }
         }

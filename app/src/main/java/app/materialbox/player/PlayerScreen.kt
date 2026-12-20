@@ -319,10 +319,13 @@ fun PlayerScreen(
     LaunchedEffect(textureView, controller, glowShown) {
         val view = textureView ?: return@LaunchedEffect
         if (!glowShown) return@LaunchedEffect
+        var last = System.currentTimeMillis()
         while (true) {
+            val now = System.currentTimeMillis()
             sampleFrame(view)?.let { frame ->
-                blender.add(frame)?.let { glow = it.asImageBitmap() }
+                blender.add(frame, elapsedMs = now - last)?.let { glow = it.asImageBitmap() }
             }
+            last = now
             delay(if (controller.state.value.isPlaying) 250 else 2_000)
         }
     }
@@ -1432,8 +1435,8 @@ private fun AmbientGlow(frame: ImageBitmap?) {
 }
 
 /**
- * Smooths the glow over time: each snapshot (10 a second) moves the running image 2% of the way,
- * so a scene change drifts in over about 5 seconds, like YouTube's ambient mode. Colours
+ * Smooths the glow over time: the running image moves 2% of the way per 100 ms (however often it's
+ * sampled), so a scene change drifts in over about 5 seconds, like YouTube's ambient mode. Colours
  * drift instead of jumping, and a lone black snapshot (taken while a frame was being swapped) is
  * ignored. A real cut to black is accepted once it persists.
  */
@@ -1443,27 +1446,32 @@ internal class GlowBlender(private val weight: Float = 0.02f) {
     private var h = 0
     private var darkStreak = 0
 
-    fun add(frame: Bitmap): Bitmap? {
+    fun add(frame: Bitmap, elapsedMs: Long = 100): Bitmap? {
         val fw = frame.width
         val fh = frame.height
         val px = IntArray(fw * fh)
         frame.getPixels(px, 0, fw, 0, 0, fw, fh)
         val current = acc
-        if (current == null || fw != w || fh != h) {
+        // Start from the first real picture, not the black frame shown before playback begins.
+        if (current == null || fw != w || fh != h || (lumaOf(current) < BLACK && luma(px) >= BLACK)) {
+            darkStreak = 0
             w = fw; h = fh
             acc = FloatArray(px.size * 3).also { a -> px.forEachIndexed { i, c -> a.set(i, c) } }
             return render()
         }
         if (luma(px) < 0.02f * lumaOf(current)) {
-            // Suddenly almost black: wait to see if it's a real fade before following it.
-            if (++darkStreak < DARK_FRAMES_TO_ACCEPT) return null
+            // Suddenly almost black: wait about half a second to see if it's a real fade.
+            darkStreak += elapsedMs.toInt()
+            if (darkStreak < DARK_MS_TO_ACCEPT) return null
         } else darkStreak = 0
+        val step = if (elapsedMs == 100L) weight
+            else 1f - Math.pow((1f - weight).toDouble(), elapsedMs.coerceIn(1, 2_000) / 100.0).toFloat()
         for (i in px.indices) {
             val c = px[i]
             val j = i * 3
-            current[j] += (((c shr 16) and 0xFF) - current[j]) * weight
-            current[j + 1] += (((c shr 8) and 0xFF) - current[j + 1]) * weight
-            current[j + 2] += ((c and 0xFF) - current[j + 2]) * weight
+            current[j] += (((c shr 16) and 0xFF) - current[j]) * step
+            current[j + 1] += (((c shr 8) and 0xFF) - current[j + 1]) * step
+            current[j + 2] += ((c and 0xFF) - current[j + 2]) * step
         }
         return render()
     }
@@ -1489,8 +1497,9 @@ internal class GlowBlender(private val weight: Float = 0.02f) {
     private fun lumaOf(a: FloatArray): Float = a.sum() / (a.size / 3)
 
     private companion object {
-        // 100 ms apart: a cut to black is followed after about half a second.
-        const val DARK_FRAMES_TO_ACCEPT = 5
+        const val DARK_MS_TO_ACCEPT = 500
+        /** Average channel sum below which a frame counts as black (out of 765). */
+        const val BLACK = 6f
     }
 }
 
