@@ -74,7 +74,8 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
         ticker = scope.launch {
             while (isActive) {
                 refresh()
-                delay(500)
+                // Position only moves while playing; state changes arrive through the listener.
+                delay(if (player.isPlaying) 500 else 2_000)
             }
         }
     }

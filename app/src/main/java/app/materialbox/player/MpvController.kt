@@ -36,7 +36,13 @@ class MpvController(
     private val observer = object : MPVLib.EventObserver {
         override fun eventProperty(property: String, value: Double) {
             when (property) {
-                "time-pos" -> _state.update { it.copy(positionMs = (value * 1000).toLong()) }
+                // mpv reports this every frame; the UI only needs a few updates a second, and each
+                // update redraws the player. Seeks (big jumps) still come through at once.
+                "time-pos" -> {
+                    val ms = (value * 1000).toLong()
+                    val last = _state.value.positionMs
+                    if (kotlin.math.abs(ms - last) >= POSITION_STEP_MS) _state.update { it.copy(positionMs = ms) }
+                }
                 "duration" -> _state.update { it.copy(durationMs = (value * 1000).toLong()) }
             }
         }
@@ -245,3 +251,6 @@ class MpvController(
     override fun videoAspect(): Float? =
         if (released) null else mpv.getPropertyDouble("video-params/aspect")?.toFloat()?.takeIf { it > 0f }
 }
+
+/** How far playback moves before the reported position updates (mpv reports every frame). */
+private const val POSITION_STEP_MS = 250L

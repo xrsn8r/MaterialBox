@@ -330,7 +330,8 @@ private fun DownloadsTab(contentPadding: PaddingValues, onPlay: () -> Unit) {
     val statuses by produceState(emptyMap<Long, DownloadStatus>(), records) {
         while (true) {
             value = withContext(Dispatchers.IO) { container.downloads.statuses(records) }
-            delay(1_000)
+            // Fast while something is downloading, slow otherwise.
+            delay(if (value.values.any { it.state == DownloadStatus.State.RUNNING || it.state == DownloadStatus.State.QUEUED }) 1_000 else 5_000)
         }
     }
     if (records.isEmpty()) {

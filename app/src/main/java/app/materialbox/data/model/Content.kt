@@ -3,6 +3,7 @@ package app.materialbox.data.model
 import kotlinx.serialization.Serializable
 
 /** Decides the default player: anime goes to mpv, everything else to ExoPlayer. */
+@androidx.annotation.Keep
 @Serializable
 enum class MediaKind { ANIME, MOVIE, SERIES }
 

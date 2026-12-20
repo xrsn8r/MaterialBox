@@ -17,6 +17,9 @@ object PlayerSession {
     var generation by mutableIntStateOf(0)
         private set
 
+    /** True while the player fills the screen (fullscreen or the watch view), hiding the app. */
+    var covering by mutableStateOf(false)
+
     fun open() {
         generation++
         active = true

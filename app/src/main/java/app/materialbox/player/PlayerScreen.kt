@@ -1,5 +1,8 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package app.materialbox.player
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import app.materialbox.ui.components.episodeMarks
@@ -299,19 +302,26 @@ fun PlayerScreen(
 
     // Ambient mode: sample the picture a few times a second and glow it into the black bars.
     val ambient = remember { container.playerPrefs.value.ambient }
+    // Read once per player: changing it mid-playback would rebuild the video view.
+    val subtitleStyle = remember(controller) { container.playerPrefs.value.subtitleStyle }
     var textureView by remember { mutableStateOf<TextureView?>(null) }
     val haze = rememberHazeState()
     var glow by remember { mutableStateOf<ImageBitmap?>(null) }
     var videoAspect by remember(controller) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(textureView, controller) {
+    // The glow only shows in fullscreen, so sampling (a GPU read-back each time) runs only there,
+    // while the app is on screen. The blend takes seconds, so 4 samples a second is plenty.
+    val lifecycleState by activity.lifecycle.currentStateFlow.collectAsState()
+    val onScreen = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val glowShown = ambient && (mode == PlayerMode.FULL) && !inPip && onScreen
+    val blender = remember(controller) { GlowBlender() }
+    LaunchedEffect(textureView, controller, glowShown) {
         val view = textureView ?: return@LaunchedEffect
-        val blender = GlowBlender()
+        if (!glowShown) return@LaunchedEffect
         while (true) {
-            videoAspect = controller.videoAspect()
             sampleFrame(view)?.let { frame ->
                 blender.add(frame)?.let { glow = it.asImageBitmap() }
             }
-            delay(if (controller.state.value.isPlaying) 100 else 1_000)
+            delay(if (controller.state.value.isPlaying) 250 else 2_000)
         }
     }
 
@@ -699,11 +709,18 @@ fun PlayerScreen(
     }
 
     // Video shape, for sizing the fullscreen side zones to the real pillarbox bars.
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, onScreen) {
+        if (!onScreen) return@LaunchedEffect
         while (true) {
             controller.videoAspect()?.let { videoAspect = it }
-            delay(if (videoAspect == null) 300 else 2_000)
+            delay(if (videoAspect == null) 300 else 5_000)
         }
+    }
+
+    // Tell the app underneath whether it's covered (it pauses its own animations then).
+    DisposableEffect(isMini) {
+        PlayerSession.covering = !isMini
+        onDispose { PlayerSession.covering = false }
     }
 
     fun onTap() { controlsVisible = !controlsVisible; lastInteraction++ }
@@ -822,7 +839,7 @@ fun PlayerScreen(
                             }
                         }
                 ) {
-                    if (ambient) AmbientGlow(glow)
+                    if (ambient && layoutFull) AmbientGlow(glow)
                     // While the player is moving between the watch view and the mini-player (or growing),
                     // the video keeps the watch view's size and is scaled to fit instead of resized: a
                     // resize every frame makes mpv rebuild its output each time, which stutters badly
@@ -853,7 +870,7 @@ fun PlayerScreen(
                             }
                         }
                     ) {
-                        VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
+                        VideoSurface(controller, subtitleStyle, ambient, videoAspect) { textureView = it }
                     }
                 }
 

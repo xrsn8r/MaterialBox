@@ -122,8 +122,8 @@ fun HeroPager(
     val pager = rememberPagerState(initialPage = if (size > 1) size * (LOOPS / 2) else 0) { size * loops }
 
     // Advance every 7 s; touching the pager restarts the timer (settledPage changes).
-    LaunchedEffect(pager.settledPage, size, trailerPlaying) {
-        if (size < 2) return@LaunchedEffect
+    LaunchedEffect(pager.settledPage, size, trailerPlaying, app.materialbox.player.PlayerSession.covering) {
+        if (size < 2 || app.materialbox.player.PlayerSession.covering) return@LaunchedEffect
         delay(if (trailerPlaying) 45_000 else 7_000)
         pager.animateScrollToPage(pager.settledPage + 1)
     }

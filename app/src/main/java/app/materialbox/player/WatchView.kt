@@ -176,7 +176,7 @@ private fun EpisodesFolder(
     val seasons = details.orderedSeasons()
     val playingSeason = seasons.firstOrNull { s -> s.episodes.any { it.videoId == currentVideoId } }?.number
     var open by rememberSaveable { mutableStateOf(true) }
-    var seasonNumber by remember(playingSeason) { mutableStateOf(playingSeason ?: seasons.first().number) }
+    var seasonNumber by remember(playingSeason) { mutableIntStateOf(playingSeason ?: seasons.first().number) }
     val season = seasons.firstOrNull { it.number == seasonNumber } ?: seasons.first()
     val episodes = remember(season) { season.episodes.sortedBy { it.number } }
     val chevron by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
@@ -414,7 +414,7 @@ fun EpisodeOverlayPanel(
 ) {
     val seasons = details.orderedSeasons()
     val playingSeason = seasons.firstOrNull { s -> s.episodes.any { it.videoId == currentVideoId } }?.number
-    var seasonNumber by remember(playingSeason) { mutableStateOf(playingSeason ?: seasons.firstOrNull()?.number ?: 1) }
+    var seasonNumber by remember(playingSeason) { mutableIntStateOf(playingSeason ?: seasons.firstOrNull()?.number ?: 1) }
     val season = seasons.firstOrNull { it.number == seasonNumber } ?: seasons.firstOrNull() ?: return
     val episodes = remember(season) { season.episodes.sortedBy { it.number } }
     val listState = rememberLazyListState()
