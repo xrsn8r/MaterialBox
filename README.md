@@ -16,6 +16,18 @@ An anime, TV and movie app for Android, built for the Pixel 9 Pro with Material 
 
 MaterialBox hosts no content. It shows what your installed addons provide and plays the links they return.
 
+## Android TV / Google TV
+
+The same APK runs on TVs (tested for the onn 4K streaming box). On a TV it opens a remote-friendly
+interface instead of the phone one: a side rail (Home, Search, Library, Settings), poster rows that
+follow the D-pad, a details page with seasons and episodes, a stream list, and a full-screen player.
+
+- Sign in to your sync server on first launch; profiles, addons, watchlist and progress follow.
+- Player keys: OK plays/pauses (or presses Skip opening / Up next when shown), left/right seek
+  (hold to go faster), up/down show the controls, Back hides them and then leaves.
+- Kept light for low-power boxes: no blur, no ambient glow, SurfaceView video, simple transitions.
+- Includes 32-bit ARM code, since boxes like the onn 4K run a 32-bit system.
+
 ## Building
 
 Requires JDK 21 and the Android SDK with platform `android-37.2`.

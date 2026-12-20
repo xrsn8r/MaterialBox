@@ -59,14 +59,15 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Pixel 9 Pro (Tensor G4) is arm64 only; this keeps libmpv to one ABI.
-            ndk { abiFilters += listOf("arm64-v8a") }
+            // arm64 for phones (Pixel 9 Pro); armeabi-v7a for TV boxes such as the onn 4K, which run a
+            // 32-bit system on 64-bit chips to save memory. Android installs only the matching one.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             val release = signingConfigs.getByName("release")
             signingConfig = if (release.storeFile != null) release else signingConfigs.getByName("debug")
         }

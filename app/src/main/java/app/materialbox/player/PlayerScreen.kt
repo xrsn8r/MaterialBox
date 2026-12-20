@@ -1919,7 +1919,7 @@ private fun UpNextCard(
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun applySubtitleStyle(view: SubtitleView, style: SubtitleStyle) {
+internal fun applySubtitleStyle(view: SubtitleView, style: SubtitleStyle) {
     val black = android.graphics.Color.BLACK
     val (edgeType, background) = when (style.edge) {
         SubEdge.OUTLINE -> CaptionStyleCompat.EDGE_TYPE_OUTLINE to android.graphics.Color.TRANSPARENT

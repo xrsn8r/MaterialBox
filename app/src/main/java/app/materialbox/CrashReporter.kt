@@ -91,7 +91,9 @@ class CrashActivity : Activity() {
             setText("Open MaterialBox")
             setOnClickListener {
                 CrashReporter.clear(this@CrashActivity)
-                startActivity(Intent(this@CrashActivity, MainActivity::class.java))
+                // Back to the TV app on a TV, the phone app otherwise.
+                val tv = (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+                startActivity(Intent(this@CrashActivity, if (tv) app.materialbox.tv.TvActivity::class.java else MainActivity::class.java))
                 finish()
             }
         }

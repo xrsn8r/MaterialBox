@@ -1,5 +1,15 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.animation.core.animateFloatAsState
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -92,6 +102,13 @@ import kotlin.random.Random
  * Picking the current profile just closes it; another one saves this profile and switches.
  * Profiles with a PIN (set on the web page) ask for it first.
  */
+/** Lets other screens open the profile picker on demand. */
+object ProfilePickerTrigger {
+    var requests by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+    fun request() { requests++ }
+}
+
 @Composable
 fun ProfilePickerAtLaunch() {
     val sync = LocalAppContainer.current.sync
@@ -107,9 +124,15 @@ fun ProfilePickerAtLaunch() {
     // Refresh the list in the background (profiles may have been added on the web page).
     LaunchedEffect(state.signedIn) { if (state.signedIn) runCatching { sync.profiles() } }
 
+    // Asked for from Settings (TV's "Switch profile"): show it again, even with the launch prompt off.
+    var forced by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(ProfilePickerTrigger.requests) {
+        if (ProfilePickerTrigger.requests > 0) { forced = true; done = false }
+    }
     val current = profiles.firstOrNull { it.id == state.profileId }
     // A locked current profile can't be skipped with back.
-    val show = !done && ask && state.signedIn && (profiles.size > 1 || current?.locked == true)
+    val show = !done && state.signedIn && profiles.isNotEmpty() &&
+        (forced || (ask && (profiles.size > 1 || current?.locked == true)))
 
     fun open(p: SyncProfile) {
         if (p.id == state.profileId) { done = true; return }
@@ -128,7 +151,8 @@ fun ProfilePickerAtLaunch() {
                 current?.locked != true -> done = true
             }
         }
-        Box(Modifier.fillMaxSize().clickable(enabled = false) {}) {
+        // Keeps remote (D-pad) focus inside the picker on TVs, so it can't wander to the page behind.
+        Box(Modifier.fillMaxSize().clickable(enabled = false) {}.focusProperties { onExit = { cancelFocusChange() } }.focusGroup()) {
           CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             GradientGrainBackground(profiles.map { Color(it.color) })
             val pinProfile = profiles.firstOrNull { it.id == pinFor }
@@ -170,18 +194,31 @@ internal fun ProfileGrid(profiles: List<SyncProfile>, currentId: String?, switch
                 horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
+                val start = remember { FocusRequester() }
+                val startId = profiles.firstOrNull { it.id == currentId }?.id ?: profiles.firstOrNull()?.id
                 profiles.forEach { p ->
-                    ProfileChoice(p, current = p.id == currentId, busy = switching == p.id, enabled = switching == null) { onPick(p) }
+                    ProfileChoice(
+                        p, current = p.id == currentId, busy = switching == p.id, enabled = switching == null,
+                        modifier = if (p.id == startId) Modifier.focusRequester(start) else Modifier,
+                    ) { onPick(p) }
                 }
+                // With a remote, start on the current profile.
+                LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
             }
         }
     }
 }
 
 @Composable
-private fun ProfileChoice(p: SyncProfile, current: Boolean, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ProfileChoice(p: SyncProfile, current: Boolean, busy: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val grow by animateFloatAsState(if (focused) 1.12f else 1f, label = "focus")
     Column(
-        Modifier.width(120.dp).clip(MaterialTheme.shapes.extraLarge)
+        modifier.width(120.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer { scaleX = grow; scaleY = grow }
+            .clip(MaterialTheme.shapes.extraLarge)
+            .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.onBackground, MaterialTheme.shapes.extraLarge) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(8.dp)
             .semantics { contentDescription = p.name + if (p.locked) ", locked" else "" },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -291,6 +328,8 @@ internal fun PinEntry(
                 else message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
             val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫"))
+            val firstKey = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { firstKey.requestFocus() } }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -302,15 +341,22 @@ internal fun PinEntry(
                                         .clickable(role = Role.Button) { if (pin.isNotEmpty() && !checking) pin = pin.dropLast(1) },
                                     contentAlignment = Alignment.Center,
                                 ) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
-                                else -> Surface(
+                                else -> {
+                                  val source = remember { MutableInteractionSource() }
+                                  val keyFocused by source.collectIsFocusedAsState()
+                                  Surface(
                                     onClick = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); press(key) },
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(76.dp),
-                                ) {
+                                    // A clear outline for the remote's focus on TVs.
+                                    border = if (keyFocused) BorderStroke(3.dp, MaterialTheme.colorScheme.onBackground) else null,
+                                    interactionSource = source,
+                                    modifier = Modifier.size(76.dp).then(if (key == "1") Modifier.focusRequester(firstKey) else Modifier),
+                                  ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(key, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
                                     }
+                                }
                                 }
                             }
                         }

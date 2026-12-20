@@ -70,7 +70,10 @@ class UpdateController(
     fun install(info: UpdateInfo) {
         if (!updater.canInstall()) {
             _state.value = UpdateState.NeedsPermission(info)
-            context.startActivity(updater.installPermissionIntent())
+            // Some TVs have no per-app "install unknown apps" screen; say where to allow it instead.
+            runCatching { context.startActivity(updater.installPermissionIntent()) }.onFailure {
+                _state.value = UpdateState.Failed("Allow MaterialBox to install apps in the TV's Settings (Apps → Security & restrictions → Unknown sources), then try again.")
+            }
             return
         }
         scope.launch {
