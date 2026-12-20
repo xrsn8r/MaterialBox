@@ -1,5 +1,10 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -300,15 +305,25 @@ internal fun PinEntry(
         }
     }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // Short screens (TVs are 540 dp tall) get a compact pad so all the keys fit.
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 640
+    val keySize = if (compact) 52.dp else 76.dp
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
+            // Number buttons on a TV remote type straight into the PIN.
+            val digit = (ev.key.nativeKeyCode - android.view.KeyEvent.KEYCODE_0).takeIf { it in 0..9 }
+            if (digit != null && ev.type == KeyEventType.KeyDown) { press(digit.toString()); true } else false
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         Column(
-            Modifier.safeDrawingPadding().padding(24.dp),
+            Modifier.safeDrawingPadding().padding(if (compact) 12.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ProfileAvatar(profile, 80.dp)
-            Spacer(Modifier.height(16.dp))
-            Text("Enter ${possessive(profile.name)} PIN", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(24.dp))
+            ProfileAvatar(profile, if (compact) 52.dp else 80.dp)
+            Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
+            Text("Enter ${possessive(profile.name)} PIN", style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
             Row(
                 Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }
                     .semantics { contentDescription = "${pin.length} of 4 digits entered" },
@@ -323,21 +338,21 @@ internal fun PinEntry(
                     )
                 }
             }
-            Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.height(if (compact) 28.dp else 40.dp), contentAlignment = Alignment.Center) {
                 if (checking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             }
             val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫"))
             val firstKey = remember { FocusRequester() }
             LaunchedEffect(Unit) { runCatching { firstKey.requestFocus() } }
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
                 rows.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 22.dp)) {
                         row.forEach { key ->
                             when (key) {
-                                "" -> Spacer(Modifier.size(76.dp))
+                                "" -> Spacer(Modifier.size(keySize))
                                 "⌫" -> Box(
-                                    Modifier.size(76.dp).clip(CircleShape)
+                                    Modifier.size(keySize).clip(CircleShape)
                                         .clickable(role = Role.Button) { if (pin.isNotEmpty() && !checking) pin = pin.dropLast(1) },
                                     contentAlignment = Alignment.Center,
                                 ) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
@@ -351,10 +366,10 @@ internal fun PinEntry(
                                     // A clear outline for the remote's focus on TVs.
                                     border = if (keyFocused) BorderStroke(3.dp, MaterialTheme.colorScheme.onBackground) else null,
                                     interactionSource = source,
-                                    modifier = Modifier.size(76.dp).then(if (key == "1") Modifier.focusRequester(firstKey) else Modifier),
+                                    modifier = Modifier.size(keySize).then(if (key == "1") Modifier.focusRequester(firstKey) else Modifier),
                                   ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text(key, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
+                                        Text(key, style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
                                     }
                                 }
                                 }

@@ -6,11 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
@@ -34,7 +33,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -110,10 +108,9 @@ private fun TvTabs(
     visible: Boolean,
 ) {
     if (!visible) return
-    val contentFocus = remember { FocusRequester() }
-    Row(Modifier.fillMaxSize()) {
-        TvRail(tab, onTab)
-        Box(Modifier.weight(1f).fillMaxHeight().focusRequester(contentFocus)) {
+    Column(Modifier.fillMaxSize()) {
+        TvTopBar(tab, onTab)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 TvTab.HOME -> TvHome(onOpen = onOpen, onPlay = onPlay)
                 TvTab.SEARCH -> TvSearch(onOpen = onOpen)
@@ -126,27 +123,31 @@ private fun TvTabs(
     if (tab != TvTab.HOME) BackHandler { onTab(TvTab.HOME) }
 }
 
-/** Slim icon rail on the left; labels appear while it has focus. Moving focus onto an item switches to it. */
+/**
+ * Compact tab bar along the top (like Google TV's): small pills, the current one tinted.
+ * Moving focus onto a tab switches to it; pressing Up from a page returns to the current tab.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TvRail(tab: TvTab, onTab: (TvTab) -> Unit) {
-    var railFocused by remember { mutableStateOf(false) }
+private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit) {
     val requesters = remember { TvTab.entries.associateWith { FocusRequester() } }
-    Column(
+    Row(
         Modifier
-            // Entering the rail lands on the current tab, not whichever icon is nearest.
             .focusRestorer(requesters.getValue(tab))
-            .fillMaxHeight()
-            .width(if (railFocused) 168.dp else 72.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .onFocusChanged { railFocused = it.hasFocus }
-            .padding(vertical = TvTopMargin, horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            .fillMaxWidth()
+            .padding(start = TvSideMargin, end = TvSideMargin, top = 14.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         TvTab.entries.forEach { t ->
             var focused by remember { mutableStateOf(false) }
             val selected = t == tab
             val cs = MaterialTheme.colorScheme
+            val tint = when {
+                focused -> cs.surface
+                selected -> cs.onSecondaryContainer
+                else -> cs.onSurfaceVariant
+            }
             Row(
                 Modifier
                     .focusRequester(requesters.getValue(t))
@@ -155,20 +156,15 @@ private fun TvRail(tab: TvTab, onTab: (TvTab) -> Unit) {
                         when {
                             focused -> cs.onSurface
                             selected -> cs.secondaryContainer
-                            else -> cs.surfaceContainerLow
+                            else -> androidx.compose.ui.graphics.Color.Transparent
                         },
                         CircleShape,
                     )
-                    .padding(12.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val tint = when {
-                    focused -> cs.surface
-                    selected -> cs.onSecondaryContainer
-                    else -> cs.onSurfaceVariant
-                }
-                Icon(t.icon, t.label, tint = tint, modifier = Modifier.size(24.dp))
-                if (railFocused) Text(t.label, color = tint, modifier = Modifier.padding(start = 12.dp, end = 8.dp), style = MaterialTheme.typography.titleSmall)
+                Icon(t.icon, null, tint = tint, modifier = Modifier.size(18.dp))
+                Text(t.label, color = tint, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
             }
         }
     }

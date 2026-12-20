@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import androidx.compose.foundation.shape.CircleShape
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
@@ -28,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -109,7 +111,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
     val controller: VideoController = remember(request) {
         when (request.engine) {
             PlayerEngine.EXOPLAYER -> ExoController(context, container.http, request)
-            PlayerEngine.MPV -> runCatching { MpvController(context, request, container.playerPrefs.value) }.getOrElse {
+            PlayerEngine.MPV -> runCatching { MpvController(context, request, container.playerPrefs.value, lowPower = true) }.getOrElse {
                 toast = "mpv unavailable, using ExoPlayer"
                 ExoController(context, container.http, request)
             }
@@ -177,7 +179,11 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
         segments = if (skipMode == SkipMode.OFF || request.item.kind != MediaKind.ANIME || ep == null) emptyList()
         else runCatching { container.skips.segments(request.item.id, request.item.title, ep.season, ep.number) }.getOrDefault(emptyList())
     }
-    val activeSegment = segments.firstOrNull { state.positionMs >= it.startMs && state.positionMs < it.endMs - 1_000 }
+    // Segments the viewer dismissed with the X (or Back) stay hidden for this episode.
+    val dismissedSegments = remember(request.videoId) { mutableStateListOf<SkipSegment>() }
+    val activeSegment = segments.firstOrNull {
+        state.positionMs >= it.startMs && state.positionMs < it.endMs - 1_000 && it !in dismissedSegments
+    }
     val autoSkipped = remember(request.videoId) { mutableSetOf<SkipSegment>() }
     LaunchedEffect(activeSegment, skipMode) {
         val seg = activeSegment ?: return@LaunchedEffect
@@ -268,6 +274,9 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
 
     BackHandler {
         when {
+            activeSegment != null && skipMode == SkipMode.BUTTON && panel == null && !controlsVisible -> {
+                dismissedSegments.add(activeSegment); runCatching { rootFocus.requestFocus() }
+            }
             panel != null -> { panel = null; runCatching { playFocus.requestFocus() } }
             controlsVisible -> hide()
             else -> onExit()
@@ -298,6 +307,10 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
                 if ((activeSegment != null && skipMode == SkipMode.BUTTON) || showUpNext) {
                     if (ev.key == Key.DirectionCenter || ev.key == Key.Enter) return@onPreviewKeyEvent false
                 }
+                // Left/right move between Skip and its dismiss X while the skip button shows.
+                if (activeSegment != null && skipMode == SkipMode.BUTTON && !showUpNext &&
+                    (ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)
+                ) return@onPreviewKeyEvent false
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent ev.key in hiddenKeys
                 when (ev.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { controller.togglePlay(); show(); true }
@@ -365,8 +378,22 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
         }
         if (action != null && panel == null) {
             Box(Modifier.align(Alignment.BottomEnd).padding(end = TvSideMargin, bottom = if (controlsVisible) 150.dp else TvTopMargin + 20.dp)) {
-                TvButton(action.first, if (showUpNext) Icons.Rounded.SkipNext else Icons.AutoMirrored.Rounded.ArrowForward, primary = true,
-                    modifier = Modifier.focusRequester(actionFocus)) { action.second() }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!showUpNext && activeSegment != null) {
+                        // Dismiss: hides this skip button for the rest of the segment.
+                        Box(
+                            Modifier.size(48.dp)
+                                .tvFocus(shape = CircleShape, onClick = {
+                                    dismissedSegments.add(activeSegment)
+                                    runCatching { if (controlsVisible) playFocus.requestFocus() else rootFocus.requestFocus() }
+                                })
+                                .background(Color.Black.copy(alpha = 0.6f)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = Color.White) }
+                    }
+                    TvButton(action.first, if (showUpNext) Icons.Rounded.SkipNext else Icons.AutoMirrored.Rounded.ArrowForward, primary = true,
+                        modifier = Modifier.focusRequester(actionFocus)) { action.second() }
+                }
             }
         }
 

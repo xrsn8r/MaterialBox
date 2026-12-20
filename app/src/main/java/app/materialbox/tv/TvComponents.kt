@@ -4,7 +4,17 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -69,9 +79,18 @@ private fun focusModifier(shape: Shape, scale: Float, onFocus: (Boolean) -> Unit
         .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
         .then(if (focused) Modifier.border(3.dp, outline, shape) else Modifier)
         .clip(shape)
+        // OK / Enter on the remote. Handled here, above the focus node, so the press always arrives.
+        .onKeyEvent { ev ->
+            val select = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
+            if (select && ev.type == KeyEventType.KeyUp) onClick()
+            select
+        }
+        // One accessibility node per item, holding its text, focus and click.
+        .semantics(mergeDescendants = true) { role = Role.Button; onClick(label = null) { onClick(); true } }
         // Always focusable (not only in non-touch mode), so air mice and touch-capable boxes keep D-pad focus.
         .focusable(interactionSource = source)
-        .clickable(interactionSource = source, indication = null, onClick = onClick)
+        // Taps (touch screens, air mice). A single focus target, so the D-pad never stops twice per item.
+        .pointerInput(onClick) { detectTapGestures(onTap = { onClick() }) }
 }
 
 @Composable

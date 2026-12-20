@@ -65,6 +65,7 @@ import app.materialbox.ui.components.UiState
 import app.materialbox.ui.screens.DetailsViewModel
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import app.materialbox.data.resolveRelated
 
 @Composable
 fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit, onBack: () -> Unit) {
@@ -73,12 +74,23 @@ fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackReq
     val state by vm.details.collectAsStateWithLifecycle()
     val streams by vm.streams.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when (val s = state) {
             is UiState.Loading -> { TvBackdrop(item); TvMessage("Loading…") }
             is UiState.Error -> { TvBackdrop(item); TvMessage("Couldn't load this title", s.message) }
-            is UiState.Ready -> DetailsBody(s.data, vm, onPickEpisode = { vm.openStreams(s.data, it) })
+            is UiState.Ready -> DetailsBody(
+                s.data, vm,
+                onPickEpisode = { vm.openStreams(s.data, it) },
+                onRelated = { title ->
+                    scope.launch {
+                        val found = container.resolveRelated(title)
+                        if (found != null) onOpen(found)
+                        else android.widget.Toast.makeText(context, "Couldn't find ${title.title} in your addons", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                },
+            )
         }
         streams?.let { sheet ->
             val details = (state as? UiState.Ready)?.data ?: return@let
@@ -103,7 +115,15 @@ fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackReq
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun DetailsBody(details: Details, vm: DetailsViewModel, onPickEpisode: (EpisodeItem) -> Unit) {
+private fun DetailsBody(
+    details: Details,
+    vm: DetailsViewModel,
+    onPickEpisode: (EpisodeItem) -> Unit,
+    onRelated: (app.materialbox.data.model.RelatedTitle) -> Unit,
+) {
+    val tmdb by vm.tmdb.collectAsStateWithLifecycle()
+    val ratings by vm.ratings.collectAsStateWithLifecycle()
+    val extra = tmdb?.orElse(details.extra) ?: details.extra
     val resume by vm.resume.collectAsStateWithLifecycle()
     val watched by vm.watched.collectAsStateWithLifecycle()
     val onWatchlist by vm.onWatchlist.collectAsStateWithLifecycle()
@@ -135,17 +155,32 @@ private fun DetailsBody(details: Details, vm: DetailsViewModel, onPickEpisode: (
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = TvTopMargin + 8.dp, bottom = 40.dp),
     ) {
         Column(Modifier.padding(start = TvSideMargin).width(560.dp)) {
-            val logo = details.logo ?: details.item.logo
-            if (logo != null) {
-                AsyncImage(logo, details.item.title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
-                    modifier = Modifier.height(96.dp).fillMaxWidth(0.8f))
-            } else {
-                Text(details.item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 2)
-            }
+            val art = app.materialbox.ui.components.rememberTmdbArt(details.item)
+            app.materialbox.ui.components.TitleLogo(
+                details.item, details.logo ?: details.item.logo ?: art?.logo,
+                maxHeight = 96.dp,
+                textStyle = MaterialTheme.typography.displaySmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                alignment = Alignment.CenterStart,
+                modifier = Modifier.fillMaxWidth(0.8f),
+            )
             Spacer(Modifier.height(10.dp))
             val meta = listOfNotNull(details.year, details.runtime, details.rating?.let { "★ $it" }, details.genres.take(3).joinToString(" · ").ifBlank { null })
             Text(meta.joinToString("  •  "), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            details.description?.let {
+            val scores = buildList {
+                extra.certification?.let { add(it) }
+                extra.tmdbScore?.let { add("TMDB $it%") }
+                ratings.forEach { add("${it.source} ${it.value}") }
+            }
+            if (scores.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(scores.joinToString("   "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            extra.tagline?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.titleSmall, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            }
+            (details.description ?: extra.overview)?.let {
                 Spacer(Modifier.height(10.dp))
                 Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -198,6 +233,7 @@ private fun DetailsBody(details: Details, vm: DetailsViewModel, onPickEpisode: (
                 }
             }
         }
+        TvExtraSections(details, extra, onRelated)
     }
 }
 
@@ -315,6 +351,100 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, modifier: Modifi
             if (tags.isNotEmpty()) {
                 Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+@Composable
+private fun TvSectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.padding(start = TvSideMargin, top = 28.dp, bottom = 10.dp),
+    )
+}
+
+/** Cast, crew, related titles and facts: the same TMDB/addon data the phone shows, sized for a TV. */
+@Composable
+private fun TvExtraSections(details: Details, extra: app.materialbox.data.model.ExtraInfo, onRelated: (app.materialbox.data.model.RelatedTitle) -> Unit) {
+    val crew = buildList {
+        if (extra.directors.isNotEmpty()) add("Directed by" to extra.directors.joinToString(", "))
+        if (extra.creators.isNotEmpty()) add("Created by" to extra.creators.joinToString(", "))
+        if (extra.writers.isNotEmpty()) add("Written by" to extra.writers.take(4).joinToString(", "))
+    }
+    if (extra.cast.isNotEmpty()) {
+        TvSectionTitle("Cast")
+        LazyRow(
+            Modifier.focusRestorer(),
+            contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            items(extra.cast.take(20), key = { it.name + it.role }) { person -> CastCard(person) }
+        }
+    }
+    if (extra.collection.isNotEmpty()) {
+        TvSectionTitle(extra.collectionName ?: "Collection")
+        RelatedRow(extra.collection, onRelated)
+    }
+    if (extra.similar.isNotEmpty()) {
+        TvSectionTitle("More like this")
+        RelatedRow(extra.similar, onRelated)
+    }
+    val facts = crew + extra.facts + listOfNotNull(
+        extra.companies.takeIf { it.isNotEmpty() }?.let { "Production" to it.take(3).joinToString(", ") { c -> c.name } },
+    )
+    if (facts.isNotEmpty()) {
+        TvSectionTitle(if (details.movie != null) "Movie details" else "Show details")
+        // Focusable so the remote can scroll down to it.
+        Column(
+            Modifier.padding(horizontal = TvSideMargin).width(720.dp)
+                .tvFocus(onClick = {}, shape = RoundedCornerShape(16.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            facts.forEach { (label, value) ->
+                Row {
+                    Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(180.dp))
+                    Text(value, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelatedRow(titles: List<app.materialbox.data.model.RelatedTitle>, onRelated: (app.materialbox.data.model.RelatedTitle) -> Unit) {
+    LazyRow(
+        Modifier.focusRestorer(),
+        contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        items(titles, key = { it.tmdbId }) { t -> TvPosterCard(t.preview(), onFocus = {}, onClick = { onRelated(t) }) }
+    }
+}
+
+@Composable
+private fun CastCard(person: app.materialbox.data.model.Person) {
+    Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(88.dp).tvFocus(onClick = {}, shape = androidx.compose.foundation.shape.CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (person.photo != null) {
+                coil3.compose.AsyncImage(
+                    model = person.photo, contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(person.name.split(" ").mapNotNull { it.firstOrNull() }.take(2).joinToString(""), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(person.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        person.role?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }

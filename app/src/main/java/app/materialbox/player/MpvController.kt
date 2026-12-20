@@ -22,6 +22,8 @@ class MpvController(
     context: Context,
     private val request: PlaybackRequest,
     private val prefs: PlayerPrefs = PlayerPrefs(),
+    /** TV boxes: weak GPU and memory, so use mpv's cheapest rendering path. */
+    private val lowPower: Boolean = false,
 ) : VideoController {
 
     override val engineName = "mpv"
@@ -79,13 +81,26 @@ class MpvController(
             setOptionString("vo", "gpu")
             setOptionString("gpu-context", "android")
             setOptionString("opengl-es", "yes")
-            setOptionString("hwdec", "mediacodec-copy")
+            if (lowPower) {
+                // Zero-copy decoding straight into a GPU texture; falls back to copying when the
+                // device or mpv build can't. Copying 4K frames through the CPU is what stalls weak boxes.
+                setOptionString("hwdec", "mediacodec,mediacodec-copy")
+                // The cheapest scalers and no extra passes: the onn-class GPUs can't keep up otherwise.
+                for ((k, v) in listOf(
+                    "scale" to "bilinear", "dscale" to "bilinear", "cscale" to "bilinear",
+                    "dither-depth" to "no", "correct-downscaling" to "no", "linear-downscaling" to "no",
+                    "sigmoid-upscaling" to "no", "deband" to "no", "interpolation" to "no",
+                    "video-sync" to "audio", "hdr-compute-peak" to "no",
+                )) setOptionString(k, v)
+            } else {
+                setOptionString("hwdec", "mediacodec-copy")
+            }
             setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
             setOptionString("ao", "audiotrack,opensles")
             // Streaming: generous cache for flaky debrid/CDN links.
             setOptionString("cache", "yes")
-            setOptionString("demuxer-max-bytes", "${64 * 1024 * 1024}")
-            setOptionString("demuxer-max-back-bytes", "${32 * 1024 * 1024}")
+            setOptionString("demuxer-max-bytes", "${(if (lowPower) 32 else 64) * 1024 * 1024}")
+            setOptionString("demuxer-max-back-bytes", "${(if (lowPower) 8 else 32) * 1024 * 1024}")
             setOptionString("tls-verify", "yes")
             caBundle(context)?.let { setOptionString("tls-ca-file", it.absolutePath) }
             // Anime: keep styled (ASS) subtitles as authored and prefer Japanese audio when present.
@@ -106,7 +121,8 @@ class MpvController(
             }
             applySubtitleStyle(prefs.subtitleStyle)
             // The user's own mpv.conf (Settings → Players) loads at init and wins over the defaults above.
-            if (prefs.mpvConfig.isNotBlank()) {
+            // Skipped on TV: it's tuned for the phone, and options like deband or fancy scalers stall a TV box.
+            if (prefs.mpvConfig.isNotBlank() && !lowPower) {
                 val dir = File(context.filesDir, "mpv").apply { mkdirs() }
                 File(dir, "mpv.conf").writeText(prefs.mpvConfig)
                 setOptionString("config-dir", dir.absolutePath)

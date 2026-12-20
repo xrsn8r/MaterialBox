@@ -40,6 +40,8 @@ import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.UiState
 import app.materialbox.ui.screens.HomeViewModel
 import coil3.compose.AsyncImage
+import app.materialbox.ui.components.TitleLogo
+import app.materialbox.ui.components.rememberTmdbArt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -94,7 +96,7 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
             rows is UiState.Error && catalogRows.isEmpty() && continueWatching.isEmpty() ->
                 TvMessage("Couldn't load Home", (rows as UiState.Error).message)
             else -> Column(Modifier.fillMaxSize()) {
-                TvHeroText(shown, Modifier.height(230.dp))
+                TvHeroText(shown, Modifier.height(196.dp))
                 val listState = rememberLazyListState()
                 val scope = rememberCoroutineScope()
                 LazyColumn(
@@ -126,29 +128,37 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
     }
 }
 
-/** Full-screen backdrop of the focused title, faded into the background on the left and bottom. */
+/**
+ * Backdrop of the focused title across the top right, faded into the background on the left and
+ * bottom. Uses TMDB's wide backdrop when there is one (addon backgrounds are sometimes posters).
+ */
 @Composable
 fun TvBackdrop(item: MediaItem?, dim: Float = 0f) {
     val bg = MaterialTheme.colorScheme.background
+    val art = item?.let { rememberTmdbArt(it) }
+    val url = art?.backdrop ?: item?.background ?: item?.poster
     Box(Modifier.fillMaxSize()) {
-        Crossfade(item?.background ?: item?.poster, animationSpec = tween(400), label = "backdrop") { url ->
-            if (url != null) {
-                AsyncImage(
-                    url, null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth(0.72f).fillMaxHeight(0.75f).align(androidx.compose.ui.Alignment.TopEnd),
-                    alpha = 1f - dim,
-                )
+        Crossfade(url, animationSpec = tween(400), label = "backdrop", modifier = Modifier.fillMaxSize()) { u ->
+            Box(Modifier.fillMaxSize()) {
+                if (u != null) {
+                    AsyncImage(
+                        u, null,
+                        contentScale = ContentScale.Crop,
+                        alignment = androidx.compose.ui.Alignment.TopCenter,
+                        modifier = Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.8f).align(androidx.compose.ui.Alignment.TopEnd),
+                        alpha = 1f - dim,
+                    )
+                }
             }
         }
         Box(
             Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(0f to bg, 0.32f to bg, 0.62f to bg.copy(alpha = 0.55f), 1f to Color.Transparent),
+                Brush.horizontalGradient(0f to bg, 0.22f to bg, 0.55f to bg.copy(alpha = 0.6f), 0.85f to Color.Transparent),
             ),
         )
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Transparent, 0.75f to bg),
+                Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 0.8f to bg),
             ),
         )
     }
@@ -156,15 +166,17 @@ fun TvBackdrop(item: MediaItem?, dim: Float = 0f) {
 
 @Composable
 private fun TvHeroText(feature: TvFeature?, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(start = TvSideMargin, top = TvTopMargin + 12.dp)) {
+    Column(modifier.fillMaxWidth().padding(start = TvSideMargin, top = 12.dp)) {
         val item = feature?.item ?: return@Column
-        Text(
-            item.title,
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(520.dp),
+        // Stylized title: the addon's logo, else TMDB's, else text.
+        val art = rememberTmdbArt(item)
+        TitleLogo(
+            item, item.logo ?: art?.logo,
+            maxHeight = 92.dp,
+            textStyle = MaterialTheme.typography.displaySmall,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+            alignment = androidx.compose.ui.Alignment.CenterStart,
+            modifier = Modifier.width(400.dp),
         )
         val meta = listOfNotNull(feature.subtitle, item.year, item.genres.take(3).joinToString(" · ").ifBlank { null })
         if (meta.isNotEmpty()) {

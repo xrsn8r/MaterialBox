@@ -15,10 +15,14 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -33,7 +37,9 @@ import app.materialbox.data.model.MediaKind
 import app.materialbox.player.PlaybackRequest
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.MaterialBoxTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,6 +67,9 @@ class TvTest {
         val container = ApplicationProvider.getApplicationContext<MaterialBoxApp>().container
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
+                // A TV is in remote (keyboard) input mode, where buttons take D-pad focus.
+                val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
+                androidx.compose.runtime.LaunchedEffect(Unit) { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
                 MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) { content() }
             }
         }
@@ -86,6 +95,7 @@ class TvTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun rowsMoveFocusWithTheDpad() {
         val items = (1..8).map(::item)
+        var opened: String? = null
         tv {
             Box(Modifier.fillMaxSize()) {
                 TvBackdrop(null)
@@ -95,7 +105,7 @@ class TvTest {
                         TvContinueCard(WatchEntry(m, m.id, "S1 · E3", 600_000, 1_400_000, 0), onFocus = {}, onClick = {})
                     }
                     Spacer(Modifier.height(20.dp))
-                    TvRow("Popular shows", items, key = { it.id }) { m -> TvPosterCard(m, onFocus = {}, onClick = {}) }
+                    TvRow("Popular shows", items, key = { it.id }) { m -> TvPosterCard(m, onFocus = {}, onClick = { opened = m.id }) }
                 }
             }
         }
@@ -105,6 +115,10 @@ class TvTest {
         compose.onNodeWithText("Show 5").assertIsFocused()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
         compose.onNodeWithText("Show 4").assertIsFocused()
+        // OK on the remote opens the focused title.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals("tt4", opened)
         shot("tv-rows")
     }
 
@@ -120,5 +134,51 @@ class TvTest {
         compose.onNodeWithText("Subtitles").assertExists()
         compose.onNodeWithText("Next episode").assertExists()
         shot("tv-player")
+    }
+
+    @Test fun phoneActivityHandsOverToTheTvAppOnATv() {
+        val main = Robolectric.buildActivity(app.materialbox.MainActivity::class.java).setup().get()
+        assertTrue(main.isFinishing)
+        assertEquals(TvActivity::class.java.name, shadowOf(main).nextStartedActivity.component?.className)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun settingsCanBeReachedAndUsedWithTheRemote() {
+        tv { TvRoot() }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Not now").assertExists() }.isSuccess }
+        compose.onNodeWithText("Not now").performClick()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Settings").assertExists() }.isSuccess }
+        // Focus the Settings tab (as moving right along the bar would), then press Down into the page.
+        compose.onNodeWithText("Settings").requestFocus()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Server").assertExists() }.isSuccess }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction() and hasText("Server")).assertIsFocused()
+        shot("tv-settings")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun pinPadFitsOnATvScreenAndTakesRemoteDigits() {
+        val tried = mutableListOf<String>()
+        tv {
+            Box(Modifier.fillMaxSize()) {
+                app.materialbox.ui.PinEntry(
+                    app.materialbox.data.sync.SyncProfile("a", "Christian", 0xFF3B82F6, locked = true), isCurrent = false,
+                    check = { pin -> tried += pin; app.materialbox.data.sync.SyncManager.PinResult.WRONG },
+                    onUnlocked = {}, onCancel = {},
+                )
+            }
+        }
+        // Every key, including the bottom row, is on screen.
+        for (k in listOf("1", "5", "9", "0")) compose.onNodeWithText(k).assertIsDisplayed()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val zero = compose.onNodeWithText("0").fetchSemanticsNode().boundsInRoot
+        assertTrue("0 key cut off: $zero vs $root", zero.bottom <= root.bottom)
+        shot("tv-pin")
+        compose.onNodeWithText("5").requestFocus()
+        compose.onNodeWithText("5").assertIsFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.One); pressKey(Key.Two); pressKey(Key.Three); pressKey(Key.Four) }
+        compose.waitUntil(3_000) { tried.isNotEmpty() }
+        assertEquals("1234", tried.first())
     }
 }

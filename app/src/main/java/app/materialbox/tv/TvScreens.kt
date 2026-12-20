@@ -60,8 +60,7 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
     var results by remember { mutableStateOf<List<HomeRow>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val recent by container.settings.recentSearches.collectAsStateWithLifecycle(initialValue = emptyList())
-    val field = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+    // No automatic focus on the box: that would pop up the keyboard. Select it and press OK to type.
     // Searches a moment after typing stops: the TV keyboard is slow, so this avoids a search per letter.
     LaunchedEffect(query) {
         if (query.isBlank()) { results = null; return@LaunchedEffect }
@@ -71,14 +70,14 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
             .onSuccess { results = it; container.settings.addRecentSearch(query.trim()) }
             .onFailure { error = it.message ?: "Search failed" }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = TvTopMargin, bottom = 80.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 80.dp)) {
         item {
             OutlinedTextField(
                 query, { query = it },
                 placeholder = { Text("Search movies, shows and anime") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.padding(horizontal = TvSideMargin).width(560.dp).focusRequester(field),
+                modifier = Modifier.padding(horizontal = TvSideMargin).width(560.dp),
             )
             Spacer(Modifier.height(20.dp))
         }
@@ -113,7 +112,7 @@ fun TvLibrary(onOpen: (MediaItem) -> Unit) {
         TvMessage("Your library is empty", "Titles you watch and add to your watchlist show up here.")
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = TvTopMargin + 8.dp, bottom = 80.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp)) {
         if (continueWatching.isNotEmpty()) item {
             TvRow("Continue watching", continueWatching, key = { it.item.id }) { e -> TvContinueCard(e, onFocus = {}, onClick = { onOpen(e.item) }) }
             Spacer(Modifier.height(24.dp))
@@ -145,7 +144,7 @@ fun TvSettings() {
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = TvSideMargin, end = TvSideMargin, top = TvTopMargin + 8.dp, bottom = 60.dp),
+            .padding(start = TvSideMargin, end = TvSideMargin, top = 16.dp, bottom = 60.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)

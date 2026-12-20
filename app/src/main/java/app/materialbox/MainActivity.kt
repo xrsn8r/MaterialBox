@@ -32,6 +32,13 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
+        // On a TV, always use the TV interface, however the app was opened (e.g. Downloader's
+        // "Open" button or the Apps list start this activity, not the TV launcher entry).
+        if (isTelevision()) {
+            startActivity(Intent(this, app.materialbox.tv.TvActivity::class.java))
+            finish()
+            return
+        }
         handleIntent(intent)
         val container = (application as MaterialBoxApp).container
         setContent {
@@ -59,6 +66,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun isTelevision(): Boolean =
+        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
 
     override fun onResume() {
         super.onResume()

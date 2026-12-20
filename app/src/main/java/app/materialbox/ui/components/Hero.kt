@@ -76,6 +76,7 @@ fun TitleLogo(
     textStyle: TextStyle,
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.Center,
+    alignment: Alignment = Alignment.Center,
 ) {
     var failed by remember(logo) { mutableStateOf(false) }
     if (logo != null && !failed) {
@@ -83,6 +84,7 @@ fun TitleLogo(
             model = logo,
             contentDescription = item.title,
             contentScale = ContentScale.Fit,
+            alignment = alignment,
             onError = { failed = true },
             modifier = modifier.heightIn(max = maxHeight),
         )
