@@ -1,5 +1,9 @@
 package app.materialbox.ui.components
 
+import kotlin.math.absoluteValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -117,7 +121,11 @@ fun HeroPager(
 
     Box(modifier.fillMaxWidth().height(height)) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-            HeroPage(items[page % size], onOpen, current = page == pager.currentPage, onCurrentBackdrop)
+            HeroPage(
+                items[page % size], onOpen, current = page == pager.currentPage, onCurrentBackdrop,
+                // How far this page is from settled (0 = centred, 1 = a full page away); read while drawing.
+                distance = { ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f) },
+            )
         }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
@@ -141,11 +149,19 @@ fun HeroPager(
     }
 }
 
+private val HERO_MAX_BLUR = 28.dp
+
 /** Pages either side of the start; far more than anyone will swipe. */
 private const val LOOPS = 1000
 
 @Composable
-private fun HeroPage(item: MediaItem, onOpen: (MediaItem) -> Unit, current: Boolean, onCurrentBackdrop: (String?) -> Unit) {
+private fun HeroPage(
+    item: MediaItem,
+    onOpen: (MediaItem) -> Unit,
+    current: Boolean,
+    onCurrentBackdrop: (String?) -> Unit,
+    distance: () -> Float = { 0f },
+) {
     val art = rememberTmdbArt(item)
     val backdrop = item.background ?: art?.backdrop ?: item.poster
     LaunchedEffect(current, backdrop) { if (current) onCurrentBackdrop(backdrop) }
@@ -157,7 +173,18 @@ private fun HeroPage(item: MediaItem, onOpen: (MediaItem) -> Unit, current: Bool
             model = backdrop,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                // Focus pull: the artwork blurs and eases back as it leaves the centre, and sharpens
+                // as it settles. Done in the draw phase, so swiping doesn't recompose.
+                .graphicsLayer {
+                    val d = distance()
+                    val radius = HERO_MAX_BLUR.toPx() * d
+                    renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                    val scale = 1f + 0.06f * d
+                    scaleX = scale
+                    scaleY = scale
+                },
         )
         // Darken the top for the status bar, and fade into the page at the bottom.
         Box(

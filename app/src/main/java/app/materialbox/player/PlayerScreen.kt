@@ -635,11 +635,12 @@ private fun AmbientGlow(frame: ImageBitmap?) {
 }
 
 /**
- * Smooths the glow over time: each snapshot is blended a little into the running image, so colours
+ * Smooths the glow over time: each snapshot (10 a second) moves the running image 4% of the way,
+ * so a scene change drifts in over 2–3 seconds, like YouTube's ambient mode. Colours
  * drift instead of jumping, and a lone black snapshot (taken while a frame was being swapped) is
  * ignored. A real cut to black is accepted once it persists.
  */
-internal class GlowBlender(private val weight: Float = 0.2f) {
+internal class GlowBlender(private val weight: Float = 0.04f) {
     private var acc: FloatArray? = null
     private var w = 0
     private var h = 0
