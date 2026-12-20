@@ -1,11 +1,32 @@
 # Roadmap
 
-## Later: MaterialBox accounts (self-hosted)
+## Next: MaterialBox accounts (self-hosted)
 
-- A small sync server on the owner's VPS: accounts with profiles, syncing the watchlist,
-  watched episodes, Continue watching progress, addons and settings between devices.
-- The phone app signs in to it (alongside or instead of Simkl for these lists).
-- Much later: a TV app (Android TV / Google TV) that uses the same account.
+A small sync server on the owner's VPS, so the phone (and later a TV app) share one library.
 
-Groundwork already in the app: the library, watchlist, watched set and settings live in
-the data layer (`data/Repositories.kt`), so a sync backend can be added behind them.
+### Decisions so far
+
+- **One account, with profiles.** No public sign-up. Each profile has its own history,
+  progress, watched episodes and watchlist.
+- **The server is the source of truth** for all tracking: resume points and progress,
+  watched episodes, watch history, watchlist and Continue watching. Addons and settings sync too.
+- **Simkl is tracker only.** The app pushes to Simkl (episodes and movies watched, watchlist
+  adds) but never reads from it. The "Watching on Simkl" row and Simkl lists in Library go away.
+- **Start fresh.** Nothing is imported from Simkl. The account builds from what's watched in
+  MaterialBox (the phone's existing local library can be uploaded on first sign-in).
+- **HTTPS with a real domain** pointed at the VPS, so certificates renew automatically.
+
+### Still to decide
+
+- What the VPS runs (OS, whether Docker is installed).
+- Which domain to buy and where.
+
+### Sketch
+
+- Server: Docker Compose stack (API + database + reverse proxy with automatic HTTPS).
+- App: a sign-in screen and profile picker; the data layer (`data/Repositories.kt`) syncs
+  behind the existing library, so screens don't change. Works offline and syncs when back.
+
+## Much later
+
+- A TV app (Android TV / Google TV) on the same account.
