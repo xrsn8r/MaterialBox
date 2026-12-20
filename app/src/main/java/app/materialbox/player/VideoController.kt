@@ -28,6 +28,9 @@ interface VideoController {
     /** Selects a track by [TrackInfo.id]; null turns subtitles off. */
     fun selectTrack(type: TrackType, id: String?)
     fun pause()
+    fun play() { if (!state.value.isPlaying) togglePlay() }
+    /** Playback speed, 1.0 = normal. */
+    fun setSpeed(speed: Float) {}
     fun release()
     /** Display aspect ratio of the video, once known. */
     fun videoAspect(): Float? = null

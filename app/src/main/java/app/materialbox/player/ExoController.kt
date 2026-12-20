@@ -97,6 +97,10 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
 
     override fun pause() = player.pause()
 
+    override fun play() = player.play()
+
+    override fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
+
     override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
     private fun trackType(type: TrackType) = if (type == TrackType.AUDIO) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT

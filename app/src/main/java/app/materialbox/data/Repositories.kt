@@ -212,6 +212,8 @@ enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK
 
 enum class PlayerEngine(val label: String) { MPV("mpv"), EXOPLAYER("ExoPlayer") }
 
+private const val MAX_REMEMBERED_SHOWS = 500
+
 class SettingsRepository(private val context: Context) {
     private fun key(kind: MediaKind) = stringPreferencesKey("player_${kind.name.lowercase()}")
 
@@ -236,6 +238,28 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[themeModeKey] = mode.name }
+    }
+
+    private val showTracksKey = stringPreferencesKey("show_tracks")
+    private val showTracksSerializer = kotlinx.serialization.builtins.MapSerializer(
+        kotlinx.serialization.serializer<String>(), app.materialbox.player.ShowTracks.serializer(),
+    )
+
+    /** The audio and subtitle picks remembered for a show (or film), if any. */
+    suspend fun showTracks(id: String): app.materialbox.player.ShowTracks? {
+        val raw = context.dataStore.data.first()[showTracksKey] ?: return null
+        return runCatching { prefsJson.decodeFromString(showTracksSerializer, raw) }.getOrNull()?.get(id)
+    }
+
+    suspend fun rememberTrack(id: String, type: app.materialbox.player.TrackType, choice: app.materialbox.player.TrackChoice) {
+        context.dataStore.edit { prefs ->
+            val map = prefs[showTracksKey]?.let { runCatching { prefsJson.decodeFromString(showTracksSerializer, it) }.getOrNull() }.orEmpty()
+            val updated = LinkedHashMap(map)
+            val current = updated.remove(id) ?: app.materialbox.player.ShowTracks()
+            updated[id] = current.with(type, choice) // most recent last
+            while (updated.size > MAX_REMEMBERED_SHOWS) updated.remove(updated.keys.first())
+            prefs[showTracksKey] = prefsJson.encodeToString(showTracksSerializer, updated)
+        }
     }
 
     private val subStyleKey = stringPreferencesKey("subtitle_style")

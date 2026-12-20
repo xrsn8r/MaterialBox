@@ -175,6 +175,14 @@ class MpvController(
         if (!released) mpv.setPropertyBoolean("pause", true)
     }
 
+    override fun play() {
+        if (!released) mpv.setPropertyBoolean("pause", false)
+    }
+
+    override fun setSpeed(speed: Float) {
+        if (!released) mpv.setPropertyDouble("speed", speed.toDouble())
+    }
+
     override fun seekTo(positionMs: Long) {
         mpv.command(arrayOf("seek", "${positionMs / 1000.0}", "absolute"))
     }

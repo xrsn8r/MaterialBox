@@ -1,5 +1,7 @@
 package app.materialbox.player
 
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
@@ -155,7 +157,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class Sheet { SUBTITLES, AUDIO, ENGINE }
+private enum class Sheet { SUBTITLES, AUDIO, ENGINE, SPEED, SLEEP }
 
 /** What a drag is doing once it has picked a direction. */
 private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME }
@@ -250,6 +252,52 @@ fun PlayerScreen(onExit: () -> Unit) {
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
     val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
 
+    // Speed carries over engine switches and Up Next within this viewing session.
+    var speed by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(controller, speed) { controller.setSpeed(speed) }
+
+    // Remembered audio/subtitle picks for this show, applied once the tracks appear.
+    LaunchedEffect(controller) {
+        val saved = container.settings.showTracks(request.item.id) ?: return@LaunchedEffect
+        val pending = TrackType.entries.filter { saved.of(it) != null }.toMutableSet()
+        val deadline = System.currentTimeMillis() + 20_000
+        while (pending.isNotEmpty() && System.currentTimeMillis() < deadline) {
+            for (type in pending.toList()) {
+                val tracks = controller.tracks(type)
+                if (tracks.isEmpty()) continue
+                when (val pick = TrackMatcher.pick(tracks, saved.of(type)!!)) {
+                    is TrackMatcher.Pick.Track -> { if (tracks.none { it.id == pick.id && it.selected }) controller.selectTrack(type, pick.id); pending -= type }
+                    TrackMatcher.Pick.Off -> { if (type == TrackType.SUBTITLE) controller.selectTrack(type, null); pending -= type }
+                    // Addon subtitles can arrive a moment after the built-in ones, so keep looking.
+                    TrackMatcher.Pick.None -> Unit
+                }
+            }
+            delay(500)
+        }
+    }
+    fun rememberTrack(type: TrackType, track: TrackInfo?) {
+        val id = request.item.id
+        container.appScope.launch { container.settings.rememberTrack(id, type, TrackMatcher.choiceFor(track)) }
+    }
+
+    // Sleep timer: pause after a set time, or when this episode ends (which also holds autoplay).
+    var sleep by remember { mutableStateOf<SleepTimer?>(null) }
+    var sleepLeftMs by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(sleep) {
+        val timer = sleep as? SleepTimer.At ?: run { sleepLeftMs = null; return@LaunchedEffect }
+        while (true) {
+            val left = timer.endsAtMs - System.currentTimeMillis()
+            sleepLeftMs = left.coerceAtLeast(0)
+            if (left <= 0) {
+                controller.pause()
+                sleep = null
+                toast = "Sleep timer: paused"
+                break
+            }
+            delay(1_000)
+        }
+    }
+
     // Anime openings/endings from AniSkip for this episode.
     var segments by remember(request.videoId) { mutableStateOf(emptyList<SkipSegment>()) }
     LaunchedEffect(request.videoId, skipMode) {
@@ -293,8 +341,16 @@ fun PlayerScreen(onExit: () -> Unit) {
         controlsVisible = false
     }
     var countdown by remember(request.videoId) { mutableIntStateOf(UP_NEXT_COUNTDOWN_S) }
-    LaunchedEffect(upNextVisible, autoplay, nextRequest, state.isPlaying, state.ended) {
-        if (!upNextVisible || !autoplay || nextRequest == null) return@LaunchedEffect
+    LaunchedEffect(state.ended, sleep) {
+        if (state.ended && sleep == SleepTimer.EndOfEpisode) {
+            controller.pause()
+            sleep = null
+            upNextDismissed = true
+            toast = "Sleep timer: stopped after this episode"
+        }
+    }
+    LaunchedEffect(upNextVisible, autoplay, nextRequest, state.isPlaying, state.ended, sleep) {
+        if (!upNextVisible || !autoplay || nextRequest == null || sleep == SleepTimer.EndOfEpisode) return@LaunchedEffect
         // Count down while playing; once the episode has ended, finish the countdown regardless.
         while (countdown > 0) {
             delay(1_000)
@@ -339,6 +395,71 @@ fun PlayerScreen(onExit: () -> Unit) {
         onDispose {
             saveProgress(controller, req)
             controller.release()
+        }
+    }
+
+    // Notification, lock-screen and headphone controls through a media session.
+    val sessionPlayer = remember(controller) {
+        SessionPlayer(
+            controller,
+            androidx.media3.common.MediaMetadata.Builder()
+                .setTitle(request.title)
+                .setArtist(request.episodeLabel.ifBlank { null })
+                .setArtworkUri((request.item.background ?: request.item.poster)?.let { android.net.Uri.parse(it) })
+                .build(),
+        )
+    }
+    DisposableEffect(sessionPlayer) {
+        val launch = android.app.PendingIntent.getActivity(
+            context, 0,
+            android.content.Intent(context, activity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val session = runCatching {
+            androidx.media3.session.MediaSession.Builder(context, sessionPlayer)
+                .setId("materialbox-${System.nanoTime()}")
+                .setSessionActivity(launch)
+                .build()
+        }.getOrNull()
+        session?.let { PlaybackService.publish(context, it) }
+        onDispose {
+            session?.let { PlaybackService.withdraw(context, it) }
+            sessionPlayer.release()
+        }
+    }
+    LaunchedEffect(sessionPlayer) {
+        var last: PlaybackState? = null
+        var lastAt = 0L
+        controller.state.collect { s ->
+            val prev = last
+            val now = System.currentTimeMillis()
+            // Position is read live; only tell the session about changes it can't predict.
+            val jumped = prev != null && kotlin.math.abs(s.positionMs - (prev.positionMs + if (prev.isPlaying) ((now - lastAt) * speed).toLong() else 0L)) > 2_000
+            if (prev == null || jumped || prev.isPlaying != s.isPlaying || prev.isBuffering != s.isBuffering ||
+                prev.ended != s.ended || prev.durationMs != s.durationMs || prev.error != s.error
+            ) sessionPlayer.refresh()
+            last = s
+            lastAt = now
+        }
+    }
+
+    // Closing the picture-in-picture window pauses; the screen turning off does not.
+    DisposableEffect(controller) {
+        var wasInPip = false
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> if (activity.isInPictureInPictureMode) wasInPip = true
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> wasInPip = false
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> if (wasInPip || activity.isInPictureInPictureMode) controller.pause()
+                else -> Unit
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        val pipListener = Consumer<PictureInPictureModeChangedInfo> { if (it.isInPictureInPictureMode) wasInPip = true }
+        activity.addOnPictureInPictureModeChangedListener(pipListener)
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+            activity.removeOnPictureInPictureModeChangedListener(pipListener)
         }
     }
 
@@ -455,7 +576,7 @@ fun PlayerScreen(onExit: () -> Unit) {
                 label = nextEpisode?.let { e -> request.details?.let { PlaybackPlanner.episodeLabel(it, e) } },
                 loading = nextLoading,
                 failed = nextFailed,
-                countdown = if (autoplay && nextRequest != null) countdown else null,
+                countdown = if (autoplay && nextRequest != null && sleep != SleepTimer.EndOfEpisode) countdown else null,
                 onPlay = ::playNext,
                 onDismiss = { upNextDismissed = true },
             )
@@ -472,6 +593,8 @@ fun PlayerScreen(onExit: () -> Unit) {
                 subtitle = request.episodeLabel,
                 engine = activeEngine,
                 state = state,
+                speed = speed,
+                sleepActive = sleep != null,
                 haze = haze,
                 onBack = onExit,
                 onTogglePlay = { controller.togglePlay(); lastInteraction++ },
@@ -483,8 +606,10 @@ fun PlayerScreen(onExit: () -> Unit) {
     }
 
     when (sheet) {
-        Sheet.SUBTITLES -> TrackSheet("Subtitles", controller, TrackType.SUBTITLE, allowOff = true) { sheet = null }
-        Sheet.AUDIO -> TrackSheet("Audio language", controller, TrackType.AUDIO, allowOff = false) { sheet = null }
+        Sheet.SUBTITLES -> TrackSheet("Subtitles", controller, TrackType.SUBTITLE, allowOff = true, onPicked = ::rememberTrack) { sheet = null }
+        Sheet.AUDIO -> TrackSheet("Audio language", controller, TrackType.AUDIO, allowOff = false, onPicked = ::rememberTrack) { sheet = null }
+        Sheet.SPEED -> SpeedSheet(speed, onPick = { speed = it; sheet = null }) { sheet = null }
+        Sheet.SLEEP -> SleepSheet(sleep, sleepLeftMs, isShow = request.episode != null, onPick = { sleep = it; sheet = null; toast = it?.let { t -> if (t == SleepTimer.EndOfEpisode) "Pausing after this episode" else "Sleep timer set" } ?: "Sleep timer off" }) { sheet = null }
         Sheet.ENGINE -> EngineSheet(activeEngine, onPick = { switchEngine(it); sheet = null }) { sheet = null }
         null -> Unit
     }
@@ -768,6 +893,8 @@ private fun Controls(
     subtitle: String,
     engine: PlayerEngine,
     state: PlaybackState,
+    speed: Float,
+    sleepActive: Boolean,
     haze: HazeState,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -823,6 +950,23 @@ private fun Controls(
                 Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.2f)))
                 IconButton(onClick = { onOpen(Sheet.AUDIO) }) { Icon(Icons.Rounded.RecordVoiceOver, "Audio language", tint = Color.White) }
                 IconButton(onClick = { onOpen(Sheet.SUBTITLES) }) { Icon(Icons.Rounded.ClosedCaption, "Subtitles", tint = Color.White) }
+                if (speed != 1f) {
+                    Text(
+                        speedLabel(speed),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clip(CircleShape).clickable { onOpen(Sheet.SPEED) }.padding(horizontal = 10.dp, vertical = 12.dp),
+                    )
+                } else {
+                    IconButton(onClick = { onOpen(Sheet.SPEED) }) { Icon(Icons.Rounded.Speed, "Playback speed", tint = Color.White) }
+                }
+                IconButton(onClick = { onOpen(Sheet.SLEEP) }) {
+                    Icon(
+                        Icons.Rounded.Bedtime,
+                        if (sleepActive) "Sleep timer on" else "Sleep timer",
+                        tint = if (sleepActive) MaterialTheme.colorScheme.primary else Color.White,
+                    )
+                }
             }
         }
 
@@ -916,6 +1060,7 @@ private fun TrackSheet(
     controller: VideoController,
     type: TrackType,
     allowOff: Boolean,
+    onPicked: (TrackType, TrackInfo?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     // Re-read after each pick so the selection mark moves.
@@ -933,13 +1078,13 @@ private fun TrackSheet(
             if (allowOff) {
                 item(key = "off") {
                     TrackRow("Off", null, selected = tracks.none { it.selected }) {
-                        controller.selectTrack(type, null); version++
+                        controller.selectTrack(type, null); onPicked(type, null); version++
                     }
                 }
             }
             items(tracks, key = { it.id }) { track ->
                 TrackRow(track.label, track.language, track.selected) {
-                    controller.selectTrack(type, track.id); version++
+                    controller.selectTrack(type, track.id); onPicked(type, track); version++
                 }
             }
         }
@@ -953,6 +1098,42 @@ private fun TrackRow(label: String, language: String?, selected: Boolean, onClic
         leadingContent = { RadioButton(selected = selected, onClick = null) },
         supportingContent = language?.takeIf { it != label }?.let { { Text(it) } },
     ) { Text(label) }
+}
+
+private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+private fun speedLabel(speed: Float): String =
+    (if (speed % 1f == 0f) "${speed.toInt()}" else "$speed".trimEnd('0')) + "×"
+
+@Composable
+private fun SpeedSheet(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
+    PlayerSheet("Playback speed", onDismiss) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(SPEEDS) { s ->
+                TrackRow(if (s == 1f) "Normal" else speedLabel(s), null, selected = s == current) { onPick(s) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepSheet(current: SleepTimer?, leftMs: Long?, isShow: Boolean, onPick: (SleepTimer?) -> Unit, onDismiss: () -> Unit) {
+    val title = if (leftMs != null) "Sleep timer · ${(leftMs / 60_000) + 1} min left" else "Sleep timer"
+    PlayerSheet(title, onDismiss) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { TrackRow("Off", null, selected = current == null) { onPick(null) } }
+            items(listOf(15, 30, 45, 60, 90)) { min ->
+                TrackRow("$min minutes", null, selected = false) {
+                    onPick(SleepTimer.At(System.currentTimeMillis() + min * 60_000L))
+                }
+            }
+            item {
+                TrackRow(if (isShow) "End of episode" else "End of film", null, selected = current == SleepTimer.EndOfEpisode) {
+                    onPick(SleepTimer.EndOfEpisode)
+                }
+            }
+        }
+    }
 }
 
 @Composable
