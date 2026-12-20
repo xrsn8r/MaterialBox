@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.BuildConfig
 import app.materialbox.data.PlayerEngine
+import app.materialbox.data.ThemeMode
 import app.materialbox.data.model.MediaKind
 import app.materialbox.ui.HeaderFont
 import app.materialbox.ui.LocalAppContainer
@@ -59,6 +60,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     val container = LocalAppContainer.current
     val addons by container.addons.addons.collectAsStateWithLifecycle(initialValue = emptyList())
     val engines by container.settings.engines.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val heroHidden by container.settings.heroHidden.collectAsStateWithLifecycle(initialValue = emptySet())
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
@@ -72,6 +74,19 @@ fun SettingsScreen(contentPadding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Text("Settings", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(vertical = 16.dp)) }
+
+        item { SectionTitle("Appearance") }
+        item {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                ThemeMode.entries.forEachIndexed { i, mode ->
+                    SegmentedButton(
+                        selected = themeMode == mode,
+                        onClick = { scope.launch { container.settings.setThemeMode(mode) } },
+                        shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
+                    ) { Text(mode.label) }
+                }
+            }
+        }
 
         item { SectionTitle("Players") }
         items(MediaKind.entries) { kind ->

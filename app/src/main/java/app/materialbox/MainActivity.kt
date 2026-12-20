@@ -2,6 +2,11 @@ package app.materialbox
 
 import android.content.Intent
 import android.os.Bundle
+import app.materialbox.ui.LocalDarkTheme
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -30,7 +35,17 @@ class MainActivity : ComponentActivity() {
         val container = (application as MaterialBoxApp).container
         setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
-                MaterialBoxTheme {
+                // Wait for the saved Light/Dark/System choice (a few ms) so the app never flashes the wrong mode.
+                val mode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = null)
+                val current = mode ?: return@CompositionLocalProvider
+                MaterialBoxTheme(current) {
+                    // Status and navigation bar icons follow the app's mode, not the system's.
+                    val dark = LocalDarkTheme.current
+                    LaunchedEffect(dark) {
+                        val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                        else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                    }
                     AppRoot(
                         pendingAddon = pendingAddon.value,
                         onPendingAddonHandled = { pendingAddon.value = null },

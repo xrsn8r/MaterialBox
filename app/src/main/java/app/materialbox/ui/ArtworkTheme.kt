@@ -3,7 +3,6 @@ package app.materialbox.ui
 import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -141,7 +140,7 @@ fun rememberArtworkSeed(url: String?): Int? {
 @Composable
 fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
+    val dark = LocalDarkTheme.current
     val target = remember(seed, dark, base) { seed?.let { ArtworkColors.scheme(it, dark) } ?: base }
     MaterialExpressiveTheme(
         colorScheme = animateScheme(target),

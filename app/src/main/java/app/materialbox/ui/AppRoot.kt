@@ -228,7 +228,9 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
  */
 @Composable
 private fun StatusBarBlur(hazeState: HazeState, modifier: Modifier = Modifier) {
-    val surface = MaterialTheme.colorScheme.surface
+    // Frost matches the mode: white in light mode (behind dark icons), black in dark mode.
+    val dark = LocalDarkTheme.current
+    val frost = if (dark) Color.Black else Color.White
     val barHeight = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
     val total = barHeight + FadeBelowStatusBar
     // Fraction of the strip that stays fully opaque (the status bar itself, minus a little
@@ -245,7 +247,7 @@ private fun StatusBarBlur(hazeState: HazeState, modifier: Modifier = Modifier) {
         Box(
             strip.hazeBlur(
                 HazeInput.Sources(hazeState),
-                HazeMaterials.ultraThin(surface).then {
+                HazeMaterials.ultraThin(frost).then {
                     blurRadius(14.dp)
                     mask(fade)
                 },
@@ -255,8 +257,8 @@ private fun StatusBarBlur(hazeState: HazeState, modifier: Modifier = Modifier) {
         Box(
             strip.background(
                 Brush.verticalGradient(
-                    0f to surface.copy(alpha = 0.6f),
-                    solid to surface.copy(alpha = 0.45f),
+                    0f to frost.copy(alpha = if (dark) 0.45f else 0.6f),
+                    solid to frost.copy(alpha = if (dark) 0.3f else 0.45f),
                     1f to Color.Transparent,
                 )
             )

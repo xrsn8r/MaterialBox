@@ -178,6 +178,9 @@ class StreamRepository(private val client: StremioClient) {
     }
 }
 
+/** App appearance: follow the system, or force light or dark. */
+enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+
 enum class PlayerEngine(val label: String) { MPV("mpv"), EXOPLAYER("ExoPlayer") }
 
 class SettingsRepository(private val context: Context) {
@@ -194,6 +197,16 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setEngine(kind: MediaKind, engine: PlayerEngine) {
         context.dataStore.edit { it[key(kind)] = engine.name }
+    }
+
+    private val themeModeKey = stringPreferencesKey("theme_mode")
+
+    val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
+        prefs[themeModeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[themeModeKey] = mode.name }
     }
 
     private val heroHiddenKey = stringSetPreferencesKey("hero_hidden_catalogs")
