@@ -186,11 +186,11 @@ fun AppRoot(
             },
             popEnterTransition = {
                 if (opensFromPoster(initialState)) EnterTransition.None
-                else scaleIn(tween(300), initialScale = 0.94f)
+                else scaleIn(tween(200), initialScale = 0.95f)
             },
             popExitTransition = {
                 if (opensFromPoster(initialState)) fadeOut(tween(SHARED_MS))
-                else scaleOut(tween(300), targetScale = 0.9f) + fadeOut(tween(90, delayMillis = 210))
+                else scaleOut(tween(200), targetScale = 0.9f) + fadeOut(tween(110, delayMillis = 90))
             },
         ) {
             composable<HomeRoute> {

@@ -1,5 +1,10 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import app.materialbox.ui.components.rememberTmdbArt
 import app.materialbox.data.SimklStatus
 import androidx.compose.foundation.background
@@ -116,10 +121,13 @@ fun HomeScreen(
     // Shows you're watching on Simkl (from any app) that aren't already in the local list.
     val simklLists by container.simkl.cachedLists.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { runCatching { container.simkl.refreshLists() } }
-    val simklWatching = remember(simklLists, history) {
+    val hidden by container.library.continueHidden.collectAsStateWithLifecycle(initialValue = emptySet())
+    val simklWatching = remember(simklLists, history, hidden) {
         val local = history.map { it.item.id }.toSet()
-        simklLists?.get(SimklStatus.WATCHING).orEmpty().filter { it.id !in local }
+        simklLists?.get(SimklStatus.WATCHING).orEmpty().filter { it.id !in local && it.id !in hidden }
     }
+    var removing by remember { mutableStateOf<MediaItem?>(null) }
+    val context = LocalContext.current
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
     val heroHidden by vm.heroHidden.collectAsStateWithLifecycle()
 
@@ -150,7 +158,7 @@ fun HomeScreen(
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }
-                if (history.isNotEmpty() || simklWatching.isNotEmpty()) item { ContinueWatchingRow(history, simklWatching, onOpen) }
+                if (history.isNotEmpty() || simklWatching.isNotEmpty()) item { ContinueWatchingRow(history, simklWatching, onOpen, onRemove = { removing = it }) }
                 if (s.data.isEmpty()) {
                     item {
                         Text(
@@ -163,6 +171,24 @@ fun HomeScreen(
                 items(s.data, key = { it.key }) { row -> MediaRow(row, onOpen) }
             }
         }
+    }
+
+    removing?.let { item ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove from Continue watching?") },
+            text = { Text("${item.title} comes back if you watch it again. Your watch history and Simkl aren't changed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    removing = null
+                    container.appScope.launch {
+                        container.library.removeFromContinue(item.id)
+                        app.materialbox.widget.ContinueWatchingWidget.refresh(context.applicationContext)
+                    }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -192,7 +218,12 @@ private fun featuredItems(rows: List<HomeRow>): List<MediaItem> {
 }
 
 @Composable
-private fun ContinueWatchingRow(history: List<WatchEntry>, simkl: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
+private fun ContinueWatchingRow(
+    history: List<WatchEntry>,
+    simkl: List<MediaItem>,
+    onOpen: (MediaItem) -> Unit,
+    onRemove: (MediaItem) -> Unit,
+) {
     Column {
         Text(
             "Continue watching",
@@ -205,9 +236,9 @@ private fun ContinueWatchingRow(history: List<WatchEntry>, simkl: List<MediaItem
         ) {
             items(history, key = { it.item.id }) { entry ->
                 Card(
-                    onClick = { onOpen(entry.item) },
                     shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.width(240.dp),
+                    modifier = Modifier.width(240.dp).clip(MaterialTheme.shapes.large)
+                        .combinedClickable(onClick = { onOpen(entry.item) }, onLongClick = { onRemove(entry.item) }),
                 ) {
                     AsyncImage(
                         model = entry.item.background ?: entry.item.poster,
@@ -225,7 +256,11 @@ private fun ContinueWatchingRow(history: List<WatchEntry>, simkl: List<MediaItem
             items(simkl, key = { "simkl-" + it.id }) { item ->
                 // Simkl only has posters; TMDB (when set up) gives a proper landscape still.
                 val art = rememberTmdbArt(item)
-                Card(onClick = { onOpen(item) }, shape = MaterialTheme.shapes.large, modifier = Modifier.width(240.dp)) {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.width(240.dp).clip(MaterialTheme.shapes.large)
+                        .combinedClickable(onClick = { onOpen(item) }, onLongClick = { onRemove(item) }),
+                ) {
                     AsyncImage(
                         model = item.background ?: art?.backdrop ?: item.poster,
                         contentDescription = item.title,

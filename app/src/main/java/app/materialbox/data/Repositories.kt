@@ -383,6 +383,8 @@ class LibraryRepository(private val context: Context, private val client: Stremi
             // Finished titles (>95%) drop out of "continue watching".
             val updated = if (entry.progress > 0.95f) list else listOf(entry) + list
             prefs[key] = client.json.encodeToString(serializer, updated.take(MAX_ENTRIES))
+            // Watching it again brings a title back if it was removed from Continue watching.
+            prefs[continueHiddenKey]?.let { hidden -> if (entry.item.id in hidden) prefs[continueHiddenKey] = hidden - entry.item.id }
             if (entry.progress >= WATCHED_AT) {
                 val mark = watchedKey(entry.item.id, entry.videoId)
                 val now = prefs[watchedSetKey].orEmpty()
@@ -442,6 +444,22 @@ class LibraryRepository(private val context: Context, private val client: Stremi
     suspend fun remove(itemId: String) {
         context.dataStore.edit { prefs ->
             prefs[key] = client.json.encodeToString(serializer, decode(prefs[key]).filterNot { it.item.id == itemId })
+        }
+    }
+
+    private val continueHiddenKey = stringSetPreferencesKey("continue_hidden")
+
+    /** Titles removed from Continue watching (also hides ones Simkl says you're watching). */
+    val continueHidden: Flow<Set<String>> = context.dataStore.data.map { it[continueHiddenKey].orEmpty() }
+
+    /**
+     * Removes a title from Continue watching: drops its local progress entry and hides it from
+     * the Simkl "Watching" items there. Nothing is changed on Simkl. Watching it again undoes this.
+     */
+    suspend fun removeFromContinue(itemId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[key] = client.json.encodeToString(serializer, decode(prefs[key]).filterNot { it.item.id == itemId })
+            prefs[continueHiddenKey] = prefs[continueHiddenKey].orEmpty() + itemId
         }
     }
 
