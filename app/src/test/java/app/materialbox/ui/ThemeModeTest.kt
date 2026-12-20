@@ -66,4 +66,18 @@ class ThemeModeTest {
     fun pureBlackLeavesLightModeAlone() {
         assertTrue(background(ThemeMode.LIGHT, pureBlack = true).luminance() > 0.5f)
     }
+
+    @Test
+    fun normalDarkIsNotPureBlack() {
+        val bg = background(ThemeMode.DARK, pureBlack = false)
+        assertTrue("normal dark should be dark grey, not black: $bg", bg != androidx.compose.ui.graphics.Color.Black && bg.luminance() in 0.002f..0.05f)
+    }
+
+    @Test
+    fun standardDarkLiftsANearBlackSystemScheme() {
+        val nearBlack = androidx.compose.material3.darkColorScheme(background = androidx.compose.ui.graphics.Color.Black, surface = androidx.compose.ui.graphics.Color.Black)
+        val fixed = nearBlack.standardDark()
+        assertTrue(fixed.background.luminance() > 0.002f)
+        assertTrue(fixed.surfaceContainerHigh.luminance() > fixed.background.luminance())
+    }
 }

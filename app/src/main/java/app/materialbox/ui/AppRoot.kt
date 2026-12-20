@@ -1,5 +1,10 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
@@ -153,39 +158,44 @@ fun AppRoot(pendingAddon: String?, onPendingAddonHandled: () -> Unit) {
             nav,
             startDestination = HomeRoute,
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
-            // Predictive back: the pop transitions follow the back swipe, so the page shrinks and
-            // fades with your finger and the previous page grows into place behind it.
+            // Predictive back: the pop transitions follow the back swipe. The page being left stays
+            // opaque and shrinks into a rounded card with your finger (fading only at the very end),
+            // while the previous page settles into place underneath it.
             enterTransition = { fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(280), initialScale = 0.96f) },
-            exitTransition = { fadeOut(tween(140)) },
-            popEnterTransition = { fadeIn(tween(220)) + scaleIn(tween(280), initialScale = 0.94f) },
-            popExitTransition = { fadeOut(tween(220)) + scaleOut(tween(280), targetScale = 0.88f) },
+            exitTransition = { fadeOut(tween(140, delayMillis = 140)) },
+            popEnterTransition = { scaleIn(tween(300), initialScale = 0.94f) },
+            popExitTransition = { scaleOut(tween(300), targetScale = 0.9f) + fadeOut(tween(90, delayMillis = 210)) },
         ) {
             composable<HomeRoute> {
-                HomeScreen(
-                    contentPadding = padding,
-                    onOpen = openDetails,
-                    onOpenSettings = openAddonSettings,
-                    onThemeSeed = { homeSeed = it },
-                )
+                Page {
+                    HomeScreen(
+                        contentPadding = padding,
+                        onOpen = openDetails,
+                        onOpenSettings = openAddonSettings,
+                        onThemeSeed = { homeSeed = it },
+                    )
+                }
             }
-            composable<SearchRoute> { SearchScreen(contentPadding = padding, onOpen = openDetails) }
-            composable<LibraryRoute> { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } }) }
+            composable<SearchRoute> { Page { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
+            composable<LibraryRoute> { Page { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } }) } }
             composable<SettingsRoute> {
-                SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) })
+                Page { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
             }
             composable<SettingsCategoryRoute> { entry ->
                 val category = runCatching { SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().id) }.getOrNull()
-                SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() })
+                Page { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
             }
             composable<DetailsRoute> { entry ->
-                DetailsScreen(
-                    initial = entry.toRoute<DetailsRoute>().toItem(),
-                    onBack = { nav.popBackStack() },
-                    onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } },
-                    onOpenSettings = openAddonSettings,
-                )
+                Page {
+                    DetailsScreen(
+                        initial = entry.toRoute<DetailsRoute>().toItem(),
+                        onBack = { nav.popBackStack() },
+                        onPlay = { nav.navigate(PlayerRoute) { launchSingleTop = true } },
+                        onOpenSettings = openAddonSettings,
+                    )
+                }
             }
-            composable<PlayerRoute> { PlayerScreen(onExit = { nav.popBackStack() }) }
+            composable<PlayerRoute> { Page { PlayerScreen(onExit = { nav.popBackStack() }) } }
         }
 
         // Frosted status bar on the main tabs: content scrolling under it is lightly blurred and
@@ -297,3 +307,18 @@ private fun StatusBarBlur(hazeState: HazeState, modifier: Modifier = Modifier) {
 
 /** How far below the status bar the frosted strip fades out. */
 private val FadeBelowStatusBar = 36.dp
+
+/**
+ * One NavHost destination: an opaque page so the screen behind never shows through mid-transition,
+ * with corners that round off as it shrinks during a predictive back swipe.
+ */
+@Composable
+private fun AnimatedContentScope.Page(content: @Composable () -> Unit) {
+    val corner by transition.animateDp(label = "pageCorner") { if (it == EnterExitState.Visible) 0.dp else 32.dp }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(corner))
+            .background(MaterialTheme.colorScheme.background),
+    ) { content() }
+}

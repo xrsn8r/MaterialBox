@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import com.materialkolor.hct.Hct
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.ColorScheme
@@ -38,7 +40,7 @@ fun MaterialBoxTheme(mode: ThemeMode = ThemeMode.SYSTEM, pureBlack: Boolean = fa
         ThemeMode.DARK -> true
     }
     val black = dark && pureBlack
-    val colors = if (dark) dynamicDarkColorScheme(context).let { if (black) it.pureBlack() else it } else dynamicLightColorScheme(context)
+    val colors = if (dark) dynamicDarkColorScheme(context).let { if (black) it.pureBlack() else it.standardDark() } else dynamicLightColorScheme(context)
     CompositionLocalProvider(LocalDarkTheme provides dark, LocalPureBlack provides black) {
         MaterialExpressiveTheme(
             colorScheme = colors,
@@ -73,6 +75,27 @@ fun ColorScheme.pureBlack(): ColorScheme {
         surfaceBright = dim(surfaceBright, 0.4f),
         surfaceVariant = dim(surfaceVariant, 0.45f),
         inverseOnSurface = Color.Black,
+    )
+}
+
+/**
+ * The classic Material dark surfaces (background at tone 6, containers stepping up from there),
+ * keeping the wallpaper's tint. Recent Pixel builds hand out near-black dynamic dark backgrounds,
+ * which made normal dark look identical to Pure black.
+ */
+fun ColorScheme.standardDark(): ColorScheme {
+    val ref = Hct.fromInt(surfaceContainer.toArgb())
+    fun tone(t: Double) = Color(Hct.from(ref.hue, ref.chroma.coerceAtMost(8.0), t).toInt())
+    return copy(
+        background = tone(6.0),
+        surface = tone(6.0),
+        surfaceDim = tone(6.0),
+        surfaceContainerLowest = tone(4.0),
+        surfaceContainerLow = tone(10.0),
+        surfaceContainer = tone(12.0),
+        surfaceContainerHigh = tone(17.0),
+        surfaceContainerHighest = tone(22.0),
+        surfaceBright = tone(24.0),
     )
 }
 
