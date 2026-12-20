@@ -1,0 +1,85 @@
+package app.materialbox.ui
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import app.materialbox.data.ThemeMode
+import app.materialbox.data.sync.SyncManager.PinResult
+import app.materialbox.data.sync.SyncProfile
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h914dp-notnight-xxhdpi")
+class ProfilePickerTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val profiles = listOf(
+        SyncProfile("a", "Christian", 0xFF0B8A6B),
+        SyncProfile("b", "Kids", 0xFFC2410C, locked = true),
+    )
+
+    /** Saves a screenshot when MB_SHOTS names a folder (for checking the design by eye). */
+    private fun shot(name: String) {
+        val dir = System.getenv("MB_SHOTS") ?: return
+        val bmp = compose.onRoot().captureToImage().asAndroidBitmap()
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun lockedProfilesShowALock() {
+        var picked: SyncProfile? = null
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.DARK) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    GradientGrainBackground(profiles.map { Color(it.color) })
+                    ProfileGrid(profiles, currentId = "a", switching = null) { picked = it }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Kids, locked").performClick()
+        assertEquals("b", picked?.id)
+        shot("picker-dark")
+    }
+
+    @Test fun pinPadChecksFourDigitsAndShowsWrongPin() {
+        val tried = mutableListOf<String>()
+        var unlocked = false
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.LIGHT) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    GradientGrainBackground(profiles.map { Color(it.color) })
+                    PinEntry(profiles[1], isCurrent = false, check = { pin ->
+                        tried += pin
+                        if (pin == "1234") PinResult.OK else PinResult.WRONG
+                    }, onUnlocked = { unlocked = true }, onCancel = {})
+                }
+            }
+        }
+        for (d in "9999") compose.onNodeWithText(d.toString()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Wrong PIN").assertExists()
+        compose.onNodeWithText("Enter Kids' PIN").assertExists()
+        shot("pin-light")
+        for (d in "1234") compose.onNodeWithText(d.toString()).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("9999", "1234"), tried)
+        assertTrue(unlocked)
+    }
+}

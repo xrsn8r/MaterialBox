@@ -25,7 +25,7 @@ data class SyncRecord(
 )
 
 @Serializable
-data class Profile(val id: String, val name: String, val color: Long, val createdAt: Long)
+data class Profile(val id: String, val name: String, val color: Long, val createdAt: Long, val locked: Boolean = false)
 
 @Serializable
 data class Device(val id: String, val name: String, val createdAt: Long, val lastSeen: Long, val current: Boolean = false)
@@ -66,6 +66,9 @@ class Store(private val file: File) : AutoCloseable {
             )
             st.execute("CREATE INDEX IF NOT EXISTS records_seq ON records (profile_id, seq)")
             st.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            // Added in 1.3.0: an optional hashed PIN per profile.
+            val hasPin = st.executeQuery("PRAGMA table_info(profiles)").use { rs -> generateSequence { if (rs.next()) rs.getString("name") else null }.any { it == "pin_hash" } }
+            if (!hasPin) st.execute("ALTER TABLE profiles ADD COLUMN pin_hash TEXT")
         }
         synchronized(lock) {
             if (profiles().isEmpty()) createProfile("Me", DEFAULT_COLOR)
@@ -111,8 +114,8 @@ class Store(private val file: File) : AutoCloseable {
     // --- Profiles ---
 
     fun profiles(): List<Profile> = synchronized(lock) {
-        conn.prepareStatement("SELECT id, name, color, created_at FROM profiles ORDER BY created_at").use {
-            it.executeQuery().use { rs -> buildList { while (rs.next()) add(Profile(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4))) } }
+        conn.prepareStatement("SELECT id, name, color, created_at, pin_hash IS NOT NULL FROM profiles ORDER BY created_at").use {
+            it.executeQuery().use { rs -> buildList { while (rs.next()) add(Profile(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4), rs.getInt(5) == 1)) } }
         }
     }
 
@@ -120,7 +123,7 @@ class Store(private val file: File) : AutoCloseable {
 
     fun createProfile(name: String, color: Long, now: Long = System.currentTimeMillis()): Profile = synchronized(lock) {
         val p = Profile(UUID.randomUUID().toString(), name.trim().take(MAX_NAME).ifEmpty { "Profile" }, color, now)
-        conn.prepareStatement("INSERT INTO profiles VALUES (?,?,?,?)").use {
+        conn.prepareStatement("INSERT INTO profiles (id, name, color, created_at) VALUES (?,?,?,?)").use {
             it.setString(1, p.id); it.setString(2, p.name); it.setLong(3, p.color); it.setLong(4, p.createdAt); it.executeUpdate()
         }
         p
@@ -133,6 +136,16 @@ class Store(private val file: File) : AutoCloseable {
             it.setString(1, updated.name); it.setLong(2, updated.color); it.setString(3, id); it.executeUpdate()
         }
         updated
+    }
+
+    fun pinHash(id: String): String? = synchronized(lock) {
+        conn.prepareStatement("SELECT pin_hash FROM profiles WHERE id = ?").use {
+            it.setString(1, id); it.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
+    fun setPinHash(id: String, hash: String?): Unit = synchronized(lock) {
+        conn.prepareStatement("UPDATE profiles SET pin_hash = ? WHERE id = ?").use { it.setString(1, hash); it.setString(2, id); it.executeUpdate() }
     }
 
     /** Deletes a profile and everything synced in it. The last profile can't be deleted. */

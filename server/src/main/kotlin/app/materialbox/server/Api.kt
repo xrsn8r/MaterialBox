@@ -55,10 +55,12 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class ApiError(val error: String)
 @Serializable data class AddonList(val urls: List<String>)
 @Serializable data class RecordItem(val key: String, val value: JsonElement?, val updatedAt: Long)
+@Serializable data class PinChange(val password: String, val pin: String? = null)
+@Serializable data class PinCheck(val pin: String)
 @Serializable data class PasswordChange(val current: String, val new: String, val signOutOthers: Boolean = true)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.2.0"
+const val SERVER_VERSION = "1.3.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -89,6 +91,11 @@ fun Application.module(store: Store, password: String) {
         // Password guesses: 5 a minute per address.
         register(RateLimitName("login")) {
             rateLimiter(limit = 5, refillPeriod = 1.minutes)
+            requestKey { call -> call.request.origin.remoteAddress }
+        }
+        // Profile PIN guesses: 10 a minute per address.
+        register(RateLimitName("pin")) {
+            rateLimiter(limit = 10, refillPeriod = 1.minutes)
             requestKey { call -> call.request.origin.remoteAddress }
         }
     }
@@ -138,6 +145,31 @@ fun Application.module(store: Store, password: String) {
                         store.setMeta(PASSWORD_META, Passwords.hash(req.new))
                         if (req.signOutOthers) store.removeDevicesExcept(call.deviceId())
                         call.respond(HttpStatusCode.NoContent)
+                    }
+                    // Setting, changing or removing a profile's PIN needs the account password.
+                    post("/profiles/{id}/pin") {
+                        val id = call.parameters["id"]!!
+                        val req = call.receive<PinChange>()
+                        if (!passwordOk(req.password)) {
+                            call.respond(HttpStatusCode.Forbidden, ApiError("Account password is wrong"))
+                            return@post
+                        }
+                        if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@post }
+                        req.pin?.let { require(PIN.matches(it)) { "A PIN is 4 digits" } }
+                        store.setPinHash(id, req.pin?.let(Passwords::hash))
+                        call.respond(store.profile(id)!!)
+                    }
+                }
+            }
+
+            rateLimit(RateLimitName("pin")) {
+                authenticate("device") {
+                    post("/profiles/{id}/unlock") {
+                        val id = call.parameters["id"]!!
+                        val pin = call.receive<PinCheck>().pin
+                        val hash = store.pinHash(id)
+                        if (hash == null || Passwords.verify(pin, hash)) call.respond(HttpStatusCode.NoContent)
+                        else call.respond(HttpStatusCode.Forbidden, ApiError("Wrong PIN"))
                     }
                 }
             }
@@ -245,6 +277,7 @@ fun Application.module(store: Store, password: String) {
 private const val MAX_PROFILES = 8
 private const val MAX_ADDONS = 30
 private const val PASSWORD_META = "password_hash"
+private val PIN = Regex("^[0-9]{4}$")
 private val READABLE_KINDS = setOf("progress", "log", "watchlist", "setting")
 private val REMOVABLE_KINDS = setOf("progress", "log", "watchlist", "watched", "hidden")
 

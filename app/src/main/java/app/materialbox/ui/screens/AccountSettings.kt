@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.Lock
+import app.materialbox.data.sync.SyncManager
 import androidx.compose.material3.Switch
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
@@ -133,6 +135,7 @@ fun AccountSettings() {
                 ) {
                     ProfileDot(p)
                     Text(p.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    if (p.locked) Icon(Icons.Rounded.Lock, "Locked with a PIN", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (active) Icon(Icons.Rounded.Check, "Active profile", tint = MaterialTheme.colorScheme.primary)
                 }
             }
@@ -183,11 +186,40 @@ fun AccountSettings() {
             )
         }
         switching?.let { p ->
+            var pin by remember(p.id) { mutableStateOf("") }
+            var pinError by remember(p.id) { mutableStateOf<String?>(null) }
             AlertDialog(
                 onDismissRequest = { switching = null },
                 title = { Text("Switch to ${p.name}?") },
-                text = { Text("This phone's library is replaced by ${p.name}'s. Everything from the current profile is already saved on your server.") },
-                confirmButton = { TextButton(onClick = { switching = null; scope.launch { sync.switchTo(p) } }) { Text("Switch") } },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("This phone's library is replaced by ${p.name}'s. Everything from the current profile is already saved on your server.")
+                        if (p.locked) OutlinedTextField(
+                            pin, { pin = it.filter(Char::isDigit).take(4); pinError = null },
+                            label = { Text("${app.materialbox.ui.possessive(p.name)} PIN") }, singleLine = true, isError = pinError != null,
+                            supportingText = pinError?.let { e -> { Text(e) } },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !p.locked || pin.length == 4, onClick = {
+                        scope.launch {
+                            if (p.locked) {
+                                pinError = when (sync.checkPin(p.id, pin)) {
+                                    SyncManager.PinResult.OK -> null
+                                    SyncManager.PinResult.WRONG -> "Wrong PIN"
+                                    SyncManager.PinResult.TOO_MANY -> "Too many tries. Wait a minute."
+                                    SyncManager.PinResult.OFFLINE -> "Can't check the PIN without a connection"
+                                }
+                                if (pinError != null) { pin = ""; return@launch }
+                            }
+                            switching = null
+                            sync.switchTo(p)
+                        }
+                    }) { Text("Switch") }
+                },
                 dismissButton = { TextButton(onClick = { switching = null }) { Text("Cancel") } },
             )
         }

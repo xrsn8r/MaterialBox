@@ -27,6 +27,7 @@ function el(tag, attrs = {}, ...children) {
 
 const ICONS = {
   delete: "M7 21q-.8 0-1.4-.6T5 19V6H4V4h5V3h6v1h5v2h-1v13q0 .8-.6 1.4T17 21zm2-4h2V8H9zm4 0h2V8h-2z",
+  lock: "M6 22q-.8 0-1.4-.6T4 20V10q0-.8.6-1.4T6 8h1V6q0-2.1 1.5-3.5T12 1q2.1 0 3.5 1.5T17 6v2h1q.8 0 1.4.6T20 10v10q0 .8-.6 1.4T18 22zm6-5q.8 0 1.4-.6T14 15q0-.8-.6-1.4T12 13q-.8 0-1.4.6T10 15q0 .8.6 1.4T12 17M9 8h6V6q0-1.3-.9-2.1T12 3q-1.3 0-2.1.9T9 6z",
   logout: "M5 21q-.8 0-1.4-.6T3 19V5q0-.8.6-1.4T5 3h7v2H5v14h7v2zm11-4-1.4-1.4 2.6-2.6H9v-2h8.2l-2.6-2.6L16 7l5 5z",
 };
 function icon(name) {
@@ -196,7 +197,9 @@ function renderMain() {
 function profilesGrid() {
   const tiles = state.profiles.map((p) => el("button", {
     class: "profile-tile", "aria-pressed": String(p.id === state.selected), onclick: () => selectProfile(p.id),
-  }, el("span", { class: "avatar", style: `background:${hex(p.color)}`, text: (p.name || "?").slice(0, 1).toUpperCase() }), p.name));
+  }, el("span", { class: "avatar-wrap" },
+    el("span", { class: "avatar", style: `background:${hex(p.color)}`, text: (p.name || "?").slice(0, 1).toUpperCase() }),
+    p.locked ? el("span", { class: "lock-badge", title: "Locked with a PIN" }, icon("lock")) : null), p.name));
   if (state.profiles.length < 8) {
     tiles.push(el("button", { class: "profile-tile add", onclick: addProfile },
       el("span", { class: "avatar", "aria-hidden": "true", text: "+" }), "Add profile"));
@@ -244,7 +247,42 @@ function profileCard(p) {
       el("div", { class: "row" },
         el("button", { class: "filled", onclick: save, text: "Save" }),
         el("span", { class: "grow" }),
-        state.profiles.length > 1 ? el("button", { class: "text danger", onclick: () => deleteProfile(p), text: "Delete profile" }) : null)));
+        state.profiles.length > 1 ? el("button", { class: "text danger", onclick: () => deleteProfile(p), text: "Delete profile" }) : null)),
+    pinSection(p));
+}
+
+function pinSection(p) {
+  const pin = el("input", { type: "password", inputmode: "numeric", pattern: "[0-9]{4}", maxlength: "4", autocomplete: "off", id: "pin", placeholder: "4 digits" });
+  const pw = el("input", { type: "password", autocomplete: "current-password", id: "pin-pw" });
+  const err = el("p", { class: "error" });
+  pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
+  const send = async (value) => {
+    err.textContent = "";
+    if (value !== null && !/^[0-9]{4}$/.test(value)) { err.textContent = "A PIN is 4 digits."; return; }
+    if (!pw.value) { err.textContent = "Enter the account password."; return; }
+    try {
+      const updated = await api("POST", `/profiles/${encodeURIComponent(p.id)}/pin`, { password: pw.value, pin: value });
+      Object.assign(p, updated, { locked: !!updated.locked });
+      renderMain();
+      toast(value === null ? "PIN removed" : `${p.name} is locked with a PIN`);
+    } catch (e) {
+      if (e instanceof Unauthorized) return guarded(() => { throw e; });
+      err.textContent = e.message;
+    }
+  };
+  return el("div", { class: "stack", style: "margin-top:28px" },
+    el("div", {},
+      el("h3", { class: "row", style: "gap:8px" }, icon("lock"), p.locked ? "Locked with a PIN" : "PIN lock"),
+      el("p", { class: "small muted", style: "margin-top:4px", text: p.locked
+        ? "Devices ask for this PIN before opening the profile. Changing or removing it needs the account password."
+        : "Ask for a 4-digit PIN before this profile can be opened on a device. Setting it needs the account password." })),
+    el("div", { class: "pin-row" },
+      el("label", { class: "field", for: "pin" }, p.locked ? "New PIN" : "PIN", pin),
+      el("label", { class: "field", for: "pin-pw" }, "Account password", pw)),
+    err,
+    el("div", { class: "row" },
+      el("button", { class: "tonal", onclick: () => send(pin.value), text: p.locked ? "Change PIN" : "Set PIN" }),
+      p.locked ? el("button", { class: "text danger", onclick: () => send(null), text: "Remove PIN" }) : null));
 }
 
 function profileHeader(p) {

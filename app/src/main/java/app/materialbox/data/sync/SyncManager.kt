@@ -39,7 +39,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
 
-@Serializable data class SyncProfile(val id: String, val name: String, val color: Long, val createdAt: Long = 0)
+@Serializable data class SyncProfile(val id: String, val name: String, val color: Long, val createdAt: Long = 0, val locked: Boolean = false)
+@Serializable private data class PinBody(val pin: String)
 @Serializable data class SyncDevice(val id: String, val name: String, val createdAt: Long, val lastSeen: Long, val current: Boolean = false)
 @Serializable private data class LoginBody(val password: String, val deviceName: String)
 @Serializable private data class LoginReply(val token: String, val deviceId: String, val profiles: List<SyncProfile>)
@@ -168,6 +169,20 @@ class SyncManager(
     /** Whether to show "Who's watching?" when the app starts (with more than one profile). */
     val askAtLaunch: Flow<Boolean> = context.dataStore.data.map { it[askKey] ?: true }
     suspend fun setAskAtLaunch(on: Boolean) { context.dataStore.edit { it[askKey] = on } }
+
+    enum class PinResult { OK, WRONG, TOO_MANY, OFFLINE }
+
+    /** Checks a locked profile's PIN with the server. */
+    suspend fun checkPin(profileId: String, pin: String): PinResult = try {
+        authed("POST", "/api/profiles/$profileId/unlock", json.encodeToString(PinBody.serializer(), PinBody(pin)))
+        PinResult.OK
+    } catch (e: SyncException) {
+        when {
+            e.message == "Wrong PIN" -> PinResult.WRONG
+            e.message?.contains("429") == true -> PinResult.TOO_MANY
+            else -> PinResult.OFFLINE
+        }
+    } catch (_: IOException) { PinResult.OFFLINE }
 
     /** Saves the current profile's changes, then replaces this device's library with [profile]'s. */
     suspend fun switchTo(profile: SyncProfile) {

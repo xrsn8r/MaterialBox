@@ -216,3 +216,13 @@ dialog p { color: var(--muted); margin-bottom: 24px; }
 }
 .check { display: flex; gap: 10px; align-items: center; font-size: 15px; }
 .check input { width: 20px; height: 20px; accent-color: var(--primary); }
+
+/* PIN lock */
+.avatar-wrap { position: relative; display: inline-block; }
+.lock-badge {
+  position: absolute; right: -4px; bottom: -4px; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--surface-3); color: var(--on-bg); display: grid; place-items: center; box-shadow: 0 0 0 3px var(--surface);
+}
+.lock-badge svg, h3 svg { width: 16px; height: 16px; fill: currentColor; }
+.pin-row { display: grid; grid-template-columns: 160px 1fr; gap: 12px; }
+@media (max-width: 520px) { .pin-row { grid-template-columns: 1fr; } }

@@ -1,10 +1,23 @@
 package app.materialbox.ui
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,39 +25,72 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.data.sync.SyncManager.PinResult
 import app.materialbox.data.sync.SyncProfile
 import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * "Who's watching?" shown once when the app starts, if the account has more than one profile.
  * Picking the current profile just closes it; another one saves this profile and switches.
+ * Profiles with a PIN (set on the web page) ask for it first.
  */
 @Composable
 fun ProfilePickerAtLaunch() {
@@ -55,41 +101,77 @@ fun ProfilePickerAtLaunch() {
     // Survives rotation, not a fresh start of the app.
     var done by rememberSaveable { mutableStateOf(false) }
     var switching by rememberSaveable { mutableStateOf<String?>(null) }
+    var pinFor by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     // Refresh the list in the background (profiles may have been added on the web page).
     LaunchedEffect(state.signedIn) { if (state.signedIn) runCatching { sync.profiles() } }
 
-    val show = !done && ask && state.signedIn && profiles.size > 1
-    AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut() + scaleOut(targetScale = 1.08f)) {
-        BackHandler { done = true }
-        Box(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clickable(enabled = false) {},
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier.safeDrawingPadding().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(32.dp),
-            ) {
-                Text("Who's watching?", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    profiles.forEach { p ->
-                        ProfileChoice(p, current = p.id == state.profileId, busy = switching == p.id, enabled = switching == null) {
-                            if (p.id == state.profileId) done = true
-                            else {
-                                switching = p.id
-                                scope.launch {
-                                    runCatching { sync.switchTo(p) }
-                                    switching = null
-                                    done = true
-                                }
-                            }
-                        }
+    val current = profiles.firstOrNull { it.id == state.profileId }
+    // A locked current profile can't be skipped with back.
+    val show = !done && ask && state.signedIn && (profiles.size > 1 || current?.locked == true)
+
+    fun open(p: SyncProfile) {
+        if (p.id == state.profileId) { done = true; return }
+        switching = p.id
+        scope.launch {
+            runCatching { sync.switchTo(p) }
+            switching = null
+            done = true
+        }
+    }
+
+    AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut(tween(350)) + scaleOut(tween(350), targetScale = 1.06f)) {
+        BackHandler {
+            when {
+                pinFor != null -> pinFor = null
+                current?.locked != true -> done = true
+            }
+        }
+        Box(Modifier.fillMaxSize().clickable(enabled = false) {}) {
+          CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            GradientGrainBackground(profiles.map { Color(it.color) })
+            val pinProfile = profiles.firstOrNull { it.id == pinFor }
+            AnimatedContent(
+                pinProfile,
+                transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f)) togetherWith fadeOut(tween(150)) },
+                label = "picker",
+                modifier = Modifier.fillMaxSize(),
+            ) { target ->
+                if (target == null) {
+                    ProfileGrid(profiles, state.profileId, switching) { p ->
+                        if (p.locked) pinFor = p.id else open(p)
                     }
+                } else {
+                    PinEntry(
+                        profile = target,
+                        isCurrent = target.id == state.profileId,
+                        check = { pin -> sync.checkPin(target.id, pin) },
+                        onUnlocked = { pinFor = null; open(target) },
+                        onCancel = { pinFor = null },
+                    )
+                }
+            }
+          }
+        }
+    }
+}
+
+@Composable
+internal fun ProfileGrid(profiles: List<SyncProfile>, currentId: String?, switching: String?, onPick: (SyncProfile) -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.safeDrawingPadding().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(36.dp),
+        ) {
+            Text("Who's watching?", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                profiles.forEach { p ->
+                    ProfileChoice(p, current = p.id == currentId, busy = switching == p.id, enabled = switching == null) { onPick(p) }
                 }
             }
         }
@@ -99,19 +181,201 @@ fun ProfilePickerAtLaunch() {
 @Composable
 private fun ProfileChoice(p: SyncProfile, current: Boolean, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.width(112.dp).clip(MaterialTheme.shapes.large)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(8.dp),
+        Modifier.width(120.dp).clip(MaterialTheme.shapes.extraLarge)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(8.dp)
+            .semantics { contentDescription = p.name + if (p.locked) ", locked" else "" },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            Modifier.size(88.dp).clip(CircleShape).background(Color(p.color))
-                .then(if (current) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(36.dp))
-            else Text(p.name.take(1).uppercase(), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+        Box {
+            ProfileAvatar(p, 96.dp, ring = current, busy = busy)
+            if (p.locked) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp).size(32.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Lock, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
         }
-        Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(p.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
+
+@Composable
+private fun ProfileAvatar(p: SyncProfile, size: androidx.compose.ui.unit.Dp, ring: Boolean = false, busy: Boolean = false) {
+    val base = Color(p.color)
+    Box(
+        Modifier.size(size)
+            .shadow(16.dp, CircleShape, ambientColor = base, spotColor = base)
+            .clip(CircleShape)
+            // A soft top-left highlight gives the flat colour some depth.
+            .background(Brush.linearGradient(listOf(lerpColor(base, Color.White, 0.22f), base, lerpColor(base, Color.Black, 0.18f))))
+            .then(if (ring) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(size * 0.4f))
+        else Text(p.name.take(1).uppercase(), color = Color.White, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+internal fun PinEntry(
+    profile: SyncProfile,
+    isCurrent: Boolean,
+    check: suspend (String) -> PinResult,
+    onUnlocked: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    var pin by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val shake = remember { Animatable(0f) }
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    fun press(d: String) {
+        if (checking || pin.length >= 4) return
+        pin += d
+        message = null
+        if (pin.length == 4) {
+            checking = true
+            scope.launch {
+                when (check(pin)) {
+                    PinResult.OK -> { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onUnlocked() }
+                    PinResult.OFFLINE -> {
+                        // The phone was already using this profile, so it stays usable offline.
+                        if (isCurrent) onUnlocked() else message = "Can't check the PIN without a connection"
+                    }
+                    PinResult.TOO_MANY -> message = "Too many tries. Wait a minute."
+                    PinResult.WRONG -> {
+                        message = "Wrong PIN"
+                        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                        for (x in listOf(18f, -14f, 10f, -6f, 0f)) shake.animateTo(x, spring(stiffness = 2500f))
+                    }
+                }
+                pin = ""
+                checking = false
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.safeDrawingPadding().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ProfileAvatar(profile, 80.dp)
+            Spacer(Modifier.height(16.dp))
+            Text("Enter ${possessive(profile.name)} PIN", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(24.dp))
+            Row(
+                Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }
+                    .semantics { contentDescription = "${pin.length} of 4 digits entered" },
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                repeat(4) { i ->
+                    val filled = i < pin.length
+                    Box(
+                        Modifier.size(16.dp).clip(CircleShape)
+                            .background(if (filled) MaterialTheme.colorScheme.onSurface else Color.Transparent)
+                            .border(2.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (filled) 1f else 0.5f), CircleShape),
+                    )
+                }
+            }
+            Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
+                if (checking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            }
+            val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫"))
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                rows.forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                        row.forEach { key ->
+                            when (key) {
+                                "" -> Spacer(Modifier.size(76.dp))
+                                "⌫" -> Box(
+                                    Modifier.size(76.dp).clip(CircleShape)
+                                        .clickable(role = Role.Button) { if (pin.isNotEmpty() && !checking) pin = pin.dropLast(1) },
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
+                                else -> Surface(
+                                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); press(key) },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(76.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(key, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            TextButton(onClick = onCancel) { Text("Choose another profile") }
+        }
+    }
+}
+
+/**
+ * A slowly drifting mesh of soft colour blobs (from the profiles' colours) with film grain on top.
+ */
+@Composable
+internal fun GradientGrainBackground(colors: List<Color>) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val bg = MaterialTheme.colorScheme.background
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val palette = (colors.distinct() + primary + tertiary).take(4)
+    val t by rememberInfiniteTransition(label = "mesh").animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "t",
+    )
+    val grain = remember { grainBrush() }
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(bg)
+        val w = size.width; val h = size.height
+        // Blobs small enough that their colours stay distinct instead of mixing to grey.
+        val r = maxOf(w, h) * 0.42f
+        // Each blob circles its own anchor at a different speed and phase.
+        val anchors = listOf(Offset(0.05f, 0.12f), Offset(0.98f, 0.34f), Offset(0.1f, 0.78f), Offset(0.92f, 1.02f))
+        palette.forEachIndexed { i, c ->
+            val a = anchors[i % anchors.size]
+            val speed = 1f + i * 0.35f
+            val center = Offset(
+                w * (a.x + 0.12f * cos(t * speed + i * 1.7f)),
+                h * (a.y + 0.08f * sin(t * speed + i * 2.3f)),
+            )
+            val alpha = if (dark) 0.34f else 0.32f
+            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = alpha), c.copy(alpha = 0f)), center, r), r, center)
+        }
+        // A gentle vignette keeps the edges calm and the text readable.
+        drawRect(Brush.radialGradient(listOf(Color.Transparent, bg.copy(alpha = if (dark) 0.9f else 0.5f)), Offset(w / 2, h / 2), maxOf(w, h) * 0.7f))
+        // Overlay keeps blacks black: the grain only textures the colour, it doesn't grey it out.
+        drawRect(grain, alpha = if (dark) 0.12f else 0.08f, blendMode = BlendMode.Overlay)
+    }
+}
+
+/** A small tile of random noise, repeated across the screen. */
+private fun grainBrush(): ShaderBrush {
+    val n = 160
+    val rnd = Random(7)
+    val pixels = IntArray(n * n) {
+        val v = rnd.nextInt(256)
+        (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+    }
+    val bitmap = Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888).asImageBitmap()
+    return ShaderBrush(ImageShader(bitmap, TileMode.Repeated, TileMode.Repeated))
+}
+
+/** "Kids' PIN", "Christian's PIN". */
+internal fun possessive(name: String) = if (name.endsWith('s', ignoreCase = true)) "$name'" else "$name's"
+
+private fun lerpColor(a: Color, b: Color, f: Float) = androidx.compose.ui.graphics.lerp(a, b, f)
