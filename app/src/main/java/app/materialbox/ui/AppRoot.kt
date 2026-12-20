@@ -224,7 +224,15 @@ fun AppRoot(
                     )
                 }
             }
-            composable<PlayerRoute> { Page { PlayerScreen(onExit = { nav.popBackStack() }) } }
+            composable<PlayerRoute> {
+                Page {
+                    PlayerScreen(
+                        onExit = { nav.popBackStack() },
+                        // A suggestion from the watch view: leave the player for its details page.
+                        onOpen = { item -> nav.popBackStack(); openDetails(item) },
+                    )
+                }
+            }
         }
         }
         }

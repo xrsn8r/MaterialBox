@@ -1,5 +1,27 @@
 package app.materialbox.player
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
+import android.view.OrientationEventListener
+import app.materialbox.data.model.MediaItem
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.material.icons.rounded.Bedtime
@@ -164,7 +186,7 @@ private enum class Sheet { SUBTITLES, AUDIO, ENGINE, SPEED, SLEEP }
 /** What a drag is doing once it has picked a direction. */
 private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME }
 
-private data class GestureFeedback(val icon: ImageVector?, val text: String, val level: Float?)
+internal data class GestureFeedback(val icon: ImageVector?, val text: String, val level: Float?)
 
 /**
  * Full-screen player. The engine comes from the request (mpv for anime by default) and can be
@@ -172,7 +194,7 @@ private data class GestureFeedback(val icon: ImageVector?, val text: String, val
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PlayerScreen(onExit: () -> Unit) {
+fun PlayerScreen(onExit: () -> Unit, onOpen: (MediaItem) -> Unit = {}) {
     val initial = PlaybackHandoff.current
     if (initial == null) {
         // Process was recreated and the in-memory request is gone; go back rather than show a blank player.
@@ -204,6 +226,19 @@ fun PlayerScreen(onExit: () -> Unit) {
     var feedback by remember { mutableStateOf<GestureFeedback?>(null) }
     // The engine actually running (mpv may have fallen back to ExoPlayer).
     val activeEngine = if (controller is MpvController) PlayerEngine.MPV else PlayerEngine.EXOPLAYER
+
+    // Fullscreen (landscape) or the portrait watch view. One player either way: only its size and
+    // drag transform change, so neither engine is rebuilt and playback carries on.
+    var mode by rememberSaveable { mutableStateOf(PlayerMode.FULL) }
+    // Portrait stays locked after leaving fullscreen until the phone is actually held upright;
+    // from then on turning it sideways enters fullscreen again (like YouTube).
+    var rotationUnlocked by remember { mutableStateOf(false) }
+    var sawPortrait by remember { mutableStateOf(false) }
+    val collapse = remember { Animatable(0f) } // fullscreen -> watch drag, 0..1
+    val expand = remember { Animatable(0f) }   // watch -> fullscreen drag, 0..1
+    val reveal = remember { Animatable(0f) }   // fullscreen episode overlay, 0..1
+    val scope = rememberCoroutineScope()
+    val layoutFull = mode == PlayerMode.FULL || inPip
 
     fun switchEngine(engine: PlayerEngine) {
         if (engine == activeEngine) return
@@ -363,15 +398,13 @@ fun PlayerScreen(onExit: () -> Unit) {
         playNext()
     }
 
-    // Window: landscape, immersive, screen on, auto picture-in-picture (Android 12+).
+    // Window: screen on and auto picture-in-picture (Android 12+) for the whole session.
     DisposableEffect(Unit) {
         val window = activity.window
         val previousOrientation = activity.requestedOrientation
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val insets = WindowCompat.getInsetsController(window, window.decorView)
-        insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insets.hide(WindowInsetsCompat.Type.systemBars())
+        val lightStatusBefore = insets.isAppearanceLightStatusBars
         activity.setPictureInPictureParams(
             PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))
@@ -385,12 +418,52 @@ fun PlayerScreen(onExit: () -> Unit) {
             activity.removeOnPictureInPictureModeChangedListener(pipListener)
             activity.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
             insets.show(WindowInsetsCompat.Type.systemBars())
+            insets.isAppearanceLightStatusBars = lightStatusBefore
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // Brightness swipes only apply while watching.
             window.attributes = window.attributes.apply {
                 screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
             activity.requestedOrientation = previousOrientation
+        }
+    }
+
+    // Per mode: fullscreen is landscape and immersive; the watch view is portrait with the status
+    // bar shown (light icons over the black strip above the player).
+    DisposableEffect(mode) {
+        val window = activity.window
+        val insets = WindowCompat.getInsetsController(window, window.decorView)
+        if (mode == PlayerMode.FULL) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insets.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose { }
+        } else {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+            insets.show(WindowInsetsCompat.Type.systemBars())
+            insets.isAppearanceLightStatusBars = false
+            val unlock = {
+                // Back to following the sensor (and the user's rotation lock).
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                rotationUnlocked = true
+            }
+            val listener = object : OrientationEventListener(context) {
+                override fun onOrientationChanged(degrees: Int) {
+                    if (degrees == ORIENTATION_UNKNOWN) return
+                    if (degrees <= 25 || degrees >= 335) { unlock(); disable() }
+                }
+            }
+            if (listener.canDetectOrientation()) listener.enable() else unlock()
+            onDispose { listener.disable() }
+        }
+    }
+    val configuration = LocalConfiguration.current
+    LaunchedEffect(configuration.orientation, mode, rotationUnlocked, inPip) {
+        if (mode != PlayerMode.WATCH || inPip) return@LaunchedEffect
+        if (configuration.orientation == Configuration.ORIENTATION_PORTRAIT) sawPortrait = true
+        else if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && rotationUnlocked && sawPortrait) {
+            // Turned sideways in the watch view: fullscreen.
+            mode = PlayerMode.FULL
         }
     }
 
@@ -494,128 +567,400 @@ fun PlayerScreen(onExit: () -> Unit) {
         }
     }
 
-    Box(
+    // Watch view data, from the addons only (no TMDB/MDBList here).
+    val watchDetails by produceState(request.details, request.item.id) {
+        value = runCatching { container.content.details(request.item) }.getOrNull() ?: request.details
+    }
+    val suggestions by produceState(emptyList<MediaItem>(), watchDetails?.item?.id) {
+        value = watchDetails?.let { d -> runCatching { container.content.suggestions(d) }.getOrDefault(emptyList()) }.orEmpty()
+    }
+    val watchedAll by container.library.watched.collectAsStateWithLifecycle(initialValue = emptySet())
+    val historyAll by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
+    val episodeProgress = remember(watchedAll, historyAll, request.item.id) {
+        val prefix = request.item.id + "|"
+        EpisodeProgress(
+            watched = watchedAll.filter { it.startsWith(prefix) }.map { it.substringAfter('|') }.toSet(),
+            progress = historyAll.filter { it.item.id == request.item.id && it.durationMs > 0 }
+                .associate { it.videoId to it.positionMs.toFloat() / it.durationMs },
+        )
+    }
+    val hasEpisodes = watchDetails?.let { it.movie == null && it.orderedSeasons().isNotEmpty() } == true
+
+    // Plays another episode in place (resuming where it was left), keeping the engine and a similar stream.
+    var loadingEpisode by remember { mutableStateOf<String?>(null) }
+    fun playEpisode(ep: EpisodeItem) {
+        val details = watchDetails ?: return
+        if (ep.videoId == request.videoId || loadingEpisode != null) return
+        loadingEpisode = ep.videoId
+        scope.launch {
+            val next = PlaybackPlanner.forEpisode(container, request, details, ep)
+            loadingEpisode = null
+            if (next == null) {
+                toast = "No stream found for episode ${ep.number}"
+                return@launch
+            }
+            PlaybackHandoff.current = next
+            request = next
+            controlsVisible = false
+            reveal.animateTo(0f)
+        }
+    }
+
+    fun toWatch() {
+        mode = PlayerMode.WATCH
+        rotationUnlocked = false
+        sawPortrait = false
+        controlsVisible = true
+        lastInteraction++
+        scope.launch { collapse.snapTo(0f); reveal.snapTo(0f) }
+    }
+    fun toFull() {
+        mode = PlayerMode.FULL
+        scope.launch { expand.snapTo(0f) }
+    }
+    fun closeOverlay() { scope.launch { reveal.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) } }
+
+    // Back: closes the episode overlay, then leaves fullscreen; from the watch view it leaves the player.
+    BackHandler(enabled = mode == PlayerMode.FULL && !inPip) {
+        if (reveal.value > 0f) closeOverlay() else toWatch()
+    }
+
+    // Video shape, for sizing the fullscreen side zones to the real pillarbox bars.
+    LaunchedEffect(controller) {
+        while (true) {
+            controller.videoAspect()?.let { videoAspect = it }
+            delay(if (videoAspect == null) 300 else 2_000)
+        }
+    }
+
+    fun onTap() { controlsVisible = !controlsVisible; lastInteraction++ }
+    fun onDoubleTap(forward: Boolean) {
+        controller.seekBy(if (forward) 10_000 else -10_000)
+        toast = if (forward) "+10 s" else "−10 s"
+    }
+    val drag = remember { DragHolder() }
+    val audio = remember { activity.getSystemService(AudioManager::class.java) }
+    val density = LocalDensity.current
+    val flingPx = with(density) { FLING_VELOCITY.toPx() }
+
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .pointerInput(controller) {
-                detectTapGestures(
-                    onTap = { controlsVisible = !controlsVisible; lastInteraction++ },
-                    onDoubleTap = { offset ->
-                        val forward = offset.x > size.width / 2
-                        controller.seekBy(if (forward) 10_000 else -10_000)
-                        toast = if (forward) "+10 s" else "−10 s"
-                    },
+            .background(if (layoutFull) Color.Black else MaterialTheme.colorScheme.surface)
+    ) {
+        val screenH = maxHeight
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val basePlayerH = maxWidth * 9f / 16f
+        val expandRangePx = with(density) { (screenH - statusTop - basePlayerH).toPx() }.coerceAtLeast(1f)
+        val currentExpandRange by rememberUpdatedState(expandRangePx)
+        val episodesAvailable by rememberUpdatedState(hasEpisodes)
+
+        Column(Modifier.fillMaxSize()) {
+            // Black strip behind the status bar in the watch view (zero height in fullscreen).
+            Box(Modifier.fillMaxWidth().height(if (layoutFull) 0.dp else statusTop).background(Color.Black))
+            val sizeModifier = if (layoutFull) Modifier.fillMaxWidth().weight(1f)
+            else Modifier.fillMaxWidth().height(basePlayerH + (screenH - statusTop - basePlayerH) * expand.value)
+            Box(
+                sizeModifier
+                    .graphicsLayer {
+                        // Swiping down in fullscreen: the picture shrinks and follows the finger.
+                        val c = collapse.value
+                        if (c > 0f) {
+                            val scale = 1f - 0.4f * c
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            translationY = size.height * 0.3f * c
+                            shape = RoundedCornerShape((32 * c).dp)
+                            clip = true
+                        }
+                    }
+                    .background(Color.Black)
+                    .clipToBounds()
+            ) {
+                // The picture (and glow) are the blur source for the glass controls.
+                Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                    if (ambient) AmbientGlow(glow)
+                    VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
+                }
+
+                // Gesture layers, under the controls so buttons still get their taps.
+                if (!inPip) {
+                    if (layoutFull) {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val wPx = constraints.maxWidth.toFloat()
+                            val hPx = constraints.maxHeight.toFloat()
+                            val zone = with(density) { sideZoneWidthPx(wPx, hPx, videoAspect).toDp() }
+                            val inset = 12.dp
+                            val topEdgePx = with(density) { 48.dp.toPx() }
+                            // Restart the handlers when the size changes (rotation), so they never use stale bounds.
+                            val gestureKey = listOf(controller, wPx, hPx)
+                            val bottomEdgePx = with(density) { 32.dp.toPx() }
+                            // Centre: seek (horizontal), collapse (down), episodes (up).
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = zone)
+                                    .playerTaps(controller, ::onTap) { onDoubleTap(it) }
+                                    .axisLockedDrag(
+                                        key = gestureKey,
+                                        accept = { start, axis, total ->
+                                            when (axis) {
+                                                DragAxis.HORIZONTAL -> true.also { drag.seekBase = controller.state.value.positionMs }
+                                                DragAxis.VERTICAL -> if (total.y > 0) {
+                                                    // Leave the notification shade alone.
+                                                    (start.y >= topEdgePx).also { drag.down = true }
+                                                } else {
+                                                    (episodesAvailable && start.y <= hPx - bottomEdgePx).also { drag.down = false }
+                                                }
+                                            }
+                                        },
+                                        onDrag = { axis, _, total ->
+                                            when (axis) {
+                                                DragAxis.HORIZONTAL -> feedback = drag.seekFeedback(controller, total.x / wPx)
+                                                DragAxis.VERTICAL -> if (drag.down) {
+                                                    val c = (total.y / (hPx * 0.6f)).coerceIn(0f, 1f)
+                                                    scope.launch { collapse.snapTo(c) }
+                                                } else {
+                                                    val r = (-total.y / (hPx * 0.45f)).coerceIn(0f, 1f)
+                                                    scope.launch { reveal.snapTo(r) }
+                                                }
+                                            }
+                                        },
+                                        onEnd = { axis, _, velocity ->
+                                            when (axis) {
+                                                DragAxis.HORIZONTAL -> { controller.seekTo(drag.seekTarget); feedback = null }
+                                                DragAxis.VERTICAL -> if (drag.down) {
+                                                    val commit = velocity.y > flingPx || (collapse.value > COMMIT_FRACTION && velocity.y > -flingPx)
+                                                    scope.launch {
+                                                        if (commit) {
+                                                            collapse.animateTo(1f, tween(140))
+                                                            toWatch()
+                                                        } else collapse.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                                    }
+                                                } else {
+                                                    val commit = velocity.y < -flingPx || (reveal.value > COMMIT_FRACTION && velocity.y < flingPx)
+                                                    if (commit) controlsVisible = false
+                                                    scope.launch { reveal.animateTo(if (commit) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                                                }
+                                            }
+                                        },
+                                        onCancel = { axis ->
+                                            feedback = null
+                                            if (axis == DragAxis.VERTICAL) scope.launch { collapse.animateTo(0f); if (reveal.value < 1f) reveal.animateTo(0f) }
+                                        },
+                                    )
+                            )
+                            // Sides: brightness (left) and volume (right), kept off the back gesture.
+                            for (left in listOf(true, false)) {
+                                Box(
+                                    Modifier
+                                        .align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
+                                        .padding(start = if (left) inset else 0.dp, end = if (left) 0.dp else inset)
+                                        .width((zone - inset).coerceAtLeast(24.dp))
+                                        .fillMaxHeight()
+                                        .excludeFromBackGesture(with(density) { 200.dp.toPx() })
+                                        .playerTaps(controller, ::onTap, fixedForward = !left) { onDoubleTap(it) }
+                                        .levelDrag(activity, audio, brightness = left, holder = drag, topEdgePx = topEdgePx) { feedback = it }
+                                )
+                            }
+                        }
+                    } else {
+                        // Watch view: seek sideways, swipe up for fullscreen.
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val wPx = constraints.maxWidth.toFloat()
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .playerTaps(controller, ::onTap) { onDoubleTap(it) }
+                                    .axisLockedDrag(
+                                        key = listOf(controller, wPx),
+                                        accept = { _, axis, total ->
+                                            if (axis == DragAxis.HORIZONTAL) true.also { drag.seekBase = controller.state.value.positionMs }
+                                            else total.y < 0
+                                        },
+                                        onDrag = { axis, _, total ->
+                                            if (axis == DragAxis.HORIZONTAL) feedback = drag.seekFeedback(controller, total.x / wPx)
+                                            else {
+                                                val e = (-total.y / currentExpandRange).coerceIn(0f, 1f)
+                                                scope.launch { expand.snapTo(e) }
+                                            }
+                                        },
+                                        onEnd = { axis, _, velocity ->
+                                            if (axis == DragAxis.HORIZONTAL) { controller.seekTo(drag.seekTarget); feedback = null }
+                                            else {
+                                                val commit = velocity.y < -flingPx || (expand.value > COMMIT_FRACTION && velocity.y < flingPx)
+                                                scope.launch {
+                                                    if (commit) {
+                                                        expand.animateTo(1f, tween(140))
+                                                        toFull()
+                                                    } else expand.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
+                                                }
+                                            }
+                                        },
+                                        onCancel = { feedback = null; scope.launch { expand.animateTo(0f) } },
+                                    )
+                            )
+                        }
+                    }
+                }
+
+                if (state.isBuffering && state.error == null) {
+                    LoadingIndicator(Modifier.align(Alignment.Center).size(if (layoutFull) 64.dp else 48.dp))
+                }
+
+                state.error?.let { error ->
+                    ErrorPanel(
+                        message = error,
+                        otherEngine = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV,
+                        onSwitch = ::switchEngine,
+                        onExit = onExit,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+
+                feedback?.let { FeedbackBubble(it, Modifier.align(Alignment.Center)) }
+
+                toast?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = if (layoutFull) 48.dp else 12.dp)
+                            .background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.large)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+
+                val cornerPadding = Modifier
+                    .align(Alignment.BottomEnd)
+                    .then(if (layoutFull) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+                    .padding(end = if (layoutFull) 24.dp else 12.dp, bottom = if (layoutFull) 112.dp else 64.dp)
+
+                // Skip opening/ending, bottom right above the seek bar.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = cornerPadding,
+                ) {
+                    val seg = activeSegment
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Not wanted this time: hide the button for this segment.
+                        GlassIconButton(haze, onClick = { seg?.let { dismissedSegments += it } }, size = 40.dp) {
+                            Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        Row(
+                            Modifier
+                                .height(if (layoutFull) 48.dp else 40.dp)
+                                .glass(haze, CircleShape)
+                                .clickable { seg?.let { controller.seekTo(it.endMs) } }
+                                .padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White)
+                            Text(seg?.kind?.label ?: "Skip", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = upNextVisible && !inPip,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = if (layoutFull) cornerPadding else Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
+                ) {
+                    UpNextCard(
+                        episode = nextEpisode,
+                        label = nextEpisode?.let { e -> request.details?.let { PlaybackPlanner.episodeLabel(it, e) } },
+                        loading = nextLoading,
+                        failed = nextFailed,
+                        countdown = if (autoplay && nextRequest != null && sleep != SleepTimer.EndOfEpisode) countdown else null,
+                        onPlay = ::playNext,
+                        onDismiss = { upNextDismissed = true },
+                    )
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = controlsVisible && !inPip && state.error == null && feedback == null && collapse.value == 0f && reveal.value == 0f,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Controls(
+                        title = request.title,
+                        subtitle = request.episodeLabel,
+                        engine = activeEngine,
+                        state = state,
+                        speed = speed,
+                        sleepActive = sleep != null,
+                        haze = haze,
+                        compact = !layoutFull,
+                        // In fullscreen, back steps down to the watch view; from there it leaves.
+                        onBack = { if (mode == PlayerMode.FULL) toWatch() else onExit() },
+                        onToggleFullscreen = { if (mode == PlayerMode.FULL) toWatch() else toFull() },
+                        onTogglePlay = { controller.togglePlay(); lastInteraction++ },
+                        onSeek = { controller.seekTo(it); lastInteraction++ },
+                        onSeekBy = { controller.seekBy(it); lastInteraction++ },
+                        onOpen = { sheet = it; lastInteraction++ },
+                    )
+                }
+            }
+
+            if (!layoutFull) {
+                WatchContent(
+                    item = watchDetails?.item ?: request.item,
+                    data = WatchData(watchDetails, suggestions),
+                    currentVideoId = request.videoId,
+                    loadingVideoId = loadingEpisode,
+                    progress = episodeProgress,
+                    onPlayEpisode = ::playEpisode,
+                    onOpen = onOpen,
+                    modifier = Modifier.weight(1f).graphicsLayer { alpha = 1f - expand.value },
                 )
             }
-            .playerDragGestures(controller, activity) { feedback = it }
-    ) {
-        // The picture (and glow) are the blur source for the glass controls.
-        Box(Modifier.fillMaxSize().hazeSource(haze)) {
-            if (ambient) AmbientGlow(glow)
-            VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
         }
 
-        if (state.isBuffering && state.error == null) {
-            LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
-        }
-
-        state.error?.let { error ->
-            ErrorPanel(
-                message = error,
-                otherEngine = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV,
-                onSwitch = ::switchEngine,
-                onExit = onExit,
-                modifier = Modifier.align(Alignment.Center),
+        // Fullscreen episode overlay (swipe up on the video). Playback continues behind it.
+        if (layoutFull && !inPip && reveal.value > 0f) {
+            val r = reveal.value
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = r }
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) { detectTapGestures { closeOverlay() } }
             )
-        }
-
-        feedback?.let { FeedbackBubble(it, Modifier.align(Alignment.Center)) }
-
-        toast?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 48.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), MaterialTheme.shapes.large)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-
-        // Skip opening/ending, bottom right above the seek bar.
-        AnimatedVisibility(
-            visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(end = 24.dp, bottom = 112.dp),
-        ) {
-            val seg = activeSegment
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Not wanted this time: hide the button for this segment.
-                GlassIconButton(haze, onClick = { seg?.let { dismissedSegments += it } }, size = 40.dp) {
-                    Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                Row(
-                    Modifier
-                        .height(48.dp)
-                        .glass(haze, CircleShape)
-                        .clickable { seg?.let { controller.seekTo(it.endMs) } }
-                        .padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White)
-                    Text(seg?.kind?.label ?: "Skip", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                }
+            watchDetails?.let { d ->
+                var panelH by remember { mutableFloatStateOf(1f) }
+                EpisodeOverlayPanel(
+                    details = d,
+                    currentVideoId = request.videoId,
+                    loadingVideoId = loadingEpisode,
+                    progress = episodeProgress,
+                    onPlayEpisode = ::playEpisode,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .onSizeChanged { panelH = it.height.toFloat().coerceAtLeast(1f) }
+                        .graphicsLayer { translationY = (1f - r) * size.height; alpha = r }
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.2f to Color.Black.copy(alpha = 0.75f), 1f to Color.Black.copy(alpha = 0.92f)))
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragEnd = { scope.launch { reveal.animateTo(if (reveal.value > 0.7f) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow)) } },
+                                onDragCancel = { scope.launch { reveal.animateTo(1f) } },
+                            ) { change, dy ->
+                                change.consume()
+                                scope.launch { reveal.snapTo((reveal.value - dy / panelH).coerceIn(0f, 1f)) }
+                            }
+                        }
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                        .padding(top = 40.dp, bottom = 16.dp),
+                )
             }
-        }
-
-        AnimatedVisibility(
-            visible = upNextVisible && !inPip,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(end = 24.dp, bottom = 112.dp),
-        ) {
-            UpNextCard(
-                episode = nextEpisode,
-                label = nextEpisode?.let { e -> request.details?.let { PlaybackPlanner.episodeLabel(it, e) } },
-                loading = nextLoading,
-                failed = nextFailed,
-                countdown = if (autoplay && nextRequest != null && sleep != SleepTimer.EndOfEpisode) countdown else null,
-                onPlay = ::playNext,
-                onDismiss = { upNextDismissed = true },
-            )
-        }
-
-        AnimatedVisibility(
-            visible = controlsVisible && !inPip && state.error == null && feedback == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Controls(
-                title = request.title,
-                subtitle = request.episodeLabel,
-                engine = activeEngine,
-                state = state,
-                speed = speed,
-                sleepActive = sleep != null,
-                haze = haze,
-                onBack = onExit,
-                onTogglePlay = { controller.togglePlay(); lastInteraction++ },
-                onSeek = { controller.seekTo(it); lastInteraction++ },
-                onSeekBy = { controller.seekBy(it); lastInteraction++ },
-                onOpen = { sheet = it; lastInteraction++ },
-            )
         }
     }
 
@@ -629,84 +974,66 @@ fun PlayerScreen(onExit: () -> Unit) {
     }
 }
 
-/**
- * Swipes: vertical on the left half for brightness, on the right half for volume,
- * horizontal to scrub (applied on release). Taps are handled separately. Drags starting
- * at the very top or bottom edge are left to the system's own gestures.
- */
-private fun Modifier.playerDragGestures(
-    controller: VideoController,
-    activity: ComponentActivity,
-    onFeedback: (GestureFeedback?) -> Unit,
-): Modifier = pointerInput(controller) {
-    val audio = activity.getSystemService(AudioManager::class.java)
-    val maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-    val edge = 48.dp.toPx()
-    val slop = viewConfiguration.touchSlop
-    var mode = DragMode.NONE
-    var ignore = false
-    var start = Offset.Zero
-    var total = Offset.Zero
+/** Fullscreen or the portrait watch view. */
+enum class PlayerMode { FULL, WATCH }
+
+/** Per-gesture scratch values shared by the gesture zones. */
+internal class DragHolder {
+    var seekBase = 0L
+    var seekTarget = 0L
+    var down = false
+    var levelStarted = false
     var startBrightness = 0.5f
     var startVolume = 0
-    var seekTarget = 0L
 
-    fun finish() {
-        mode = DragMode.NONE
-        onFeedback(null)
+    /** Scrub preview: a full-width swipe moves 90 seconds. */
+    fun seekFeedback(controller: VideoController, fraction: Float): GestureFeedback {
+        val s = controller.state.value
+        val delta = (fraction * 90_000).toLong()
+        val end = if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE
+        seekTarget = (seekBase + delta).coerceIn(0, end)
+        val sign = if (delta >= 0) "+" else "−"
+        return GestureFeedback(null, "$sign${abs(delta) / 1000} s  ·  ${formatTime(seekTarget)}", null)
     }
+}
 
-    detectDragGestures(
-        onDragStart = { offset ->
-            start = offset
-            total = Offset.Zero
-            mode = DragMode.NONE
-            ignore = offset.y < edge || offset.y > size.height - edge
-            startBrightness = activity.window.attributes.screenBrightness.takeIf { it >= 0 } ?: 0.5f
-            startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        },
-        onDragEnd = {
-            if (mode == DragMode.SEEK) controller.seekTo(seekTarget)
-            finish()
-        },
-        onDragCancel = { finish() },
-    ) { change, drag ->
-        if (ignore) return@detectDragGestures
-        total += drag
-        if (mode == DragMode.NONE) {
-            if (abs(total.x) < slop && abs(total.y) < slop) return@detectDragGestures
-            mode = when {
-                abs(total.x) > abs(total.y) -> DragMode.SEEK
-                start.x < size.width / 2 -> DragMode.BRIGHTNESS
-                else -> DragMode.VOLUME
+/**
+ * Vertical swipes in a fullscreen side zone: brightness (left) or volume (right). Horizontal drags
+ * here do nothing, and drags starting at the top or bottom edge are left to the system.
+ */
+private fun Modifier.levelDrag(
+    activity: ComponentActivity,
+    audio: AudioManager,
+    brightness: Boolean,
+    holder: DragHolder,
+    topEdgePx: Float,
+    onFeedback: (GestureFeedback?) -> Unit,
+): Modifier {
+    val maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    return axisLockedDrag(
+        key = brightness,
+        accept = { start, axis, _ -> axis == DragAxis.VERTICAL && start.y >= topEdgePx },
+        onDrag = { _, _, total ->
+            if (!holder.levelStarted) {
+                holder.levelStarted = true
+                holder.startBrightness = activity.window.attributes.screenBrightness.takeIf { it >= 0 } ?: 0.5f
+                holder.startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             }
-        }
-        change.consume()
-        val travel = size.height * 0.7f
-        when (mode) {
-            DragMode.SEEK -> {
-                val s = controller.state.value
-                // A full-width swipe moves 90 seconds.
-                val delta = (total.x / size.width * 90_000).toLong()
-                val end = if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE
-                seekTarget = (s.positionMs + delta).coerceIn(0, end)
-                val sign = if (delta >= 0) "+" else "−"
-                onFeedback(GestureFeedback(null, "$sign${abs(delta) / 1000} s  ·  ${formatTime(seekTarget)}", null))
-            }
-            DragMode.BRIGHTNESS -> {
-                val value = (startBrightness - total.y / travel).coerceIn(0.01f, 1f)
+            val travel = activity.window.decorView.height * 0.7f
+            if (brightness) {
+                val value = (holder.startBrightness - total.y / travel).coerceIn(0.01f, 1f)
                 activity.window.attributes = activity.window.attributes.apply { screenBrightness = value }
                 onFeedback(GestureFeedback(Icons.Rounded.BrightnessMedium, "${(value * 100).roundToInt()}%", value))
-            }
-            DragMode.VOLUME -> {
-                val value = (startVolume - total.y / travel * maxVolume).roundToInt().coerceIn(0, maxVolume)
+            } else {
+                val value = (holder.startVolume - total.y / travel * maxVolume).roundToInt().coerceIn(0, maxVolume)
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0)
                 val level = value.toFloat() / maxVolume
                 onFeedback(GestureFeedback(Icons.AutoMirrored.Rounded.VolumeUp, "${(level * 100).roundToInt()}%", level))
             }
-            DragMode.NONE -> Unit
-        }
-    }
+        },
+        onEnd = { _, _, _ -> holder.levelStarted = false; onFeedback(null) },
+        onCancel = { holder.levelStarted = false; onFeedback(null) },
+    )
 }
 
 @Composable
@@ -910,7 +1237,10 @@ private fun Controls(
     speed: Float,
     sleepActive: Boolean,
     haze: HazeState,
+    /** The smaller 16:9 player of the watch view. */
+    compact: Boolean,
     onBack: () -> Unit,
+    onToggleFullscreen: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -935,16 +1265,16 @@ private fun Controls(
                     1f to Color.Black.copy(alpha = 0.6f),
                 )
             )
-            .windowInsetsPadding(safe.only(WindowInsetsSides.Vertical))
-            .padding(horizontal = side)
+            .then(if (compact) Modifier else Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Vertical)).padding(horizontal = side))
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).align(Alignment.TopStart),
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 6.dp else 12.dp).align(Alignment.TopStart),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             GlassIconButton(haze, onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Column(Modifier.weight(1f)) {
+            // The watch view shows the title below the player instead.
+            if (compact) Spacer(Modifier.weight(1f)) else Column(Modifier.weight(1f)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
@@ -986,33 +1316,47 @@ private fun Controls(
 
         Row(
             Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(36.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 28.dp else 36.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(haze, { onSeekBy(-10_000) }, size = 60.dp) {
-                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(30.dp))
+            GlassIconButton(haze, { onSeekBy(-10_000) }, size = if (compact) 44.dp else 60.dp) {
+                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(if (compact) 24.dp else 30.dp))
             }
-            GlassIconButton(haze, onTogglePlay, size = 84.dp) {
+            GlassIconButton(haze, onTogglePlay, size = if (compact) 60.dp else 84.dp) {
                 AnimatedContent(state.isPlaying, label = "playPause") { playing ->
                     Icon(
                         if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (playing) "Pause" else "Play",
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(if (compact) 32.dp else 44.dp),
                     )
                 }
             }
-            GlassIconButton(haze, { onSeekBy(10_000) }, size = 60.dp) {
-                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(30.dp))
+            GlassIconButton(haze, { onSeekBy(10_000) }, size = if (compact) 44.dp else 60.dp) {
+                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(if (compact) 24.dp else 30.dp))
             }
         }
 
-        GlassSeekBar(
-            positionMs = state.positionMs,
-            durationMs = state.durationMs,
-            haze = haze,
-            onSeek = onSeek,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-        )
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = if (compact) 12.dp else 24.dp, vertical = if (compact) 2.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlassSeekBar(
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                haze = haze,
+                onSeek = onSeek,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onToggleFullscreen) {
+                Icon(
+                    if (compact) Icons.Rounded.Fullscreen else Icons.Rounded.FullscreenExit,
+                    if (compact) "Fullscreen" else "Exit fullscreen",
+                    tint = Color.White,
+                )
+            }
+        }
     }
 }
 

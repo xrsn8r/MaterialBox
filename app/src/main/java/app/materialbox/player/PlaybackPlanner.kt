@@ -33,16 +33,23 @@ object PlaybackPlanner {
         val details = current.details ?: return null
         val episode = current.episode ?: return null
         val next = nextEpisode(details, episode) ?: return null
-        // A downloaded next episode plays from the phone.
-        container.downloads.completedFile(container.downloads.records.first(), details.item.id, next.videoId)?.let { (record, file) ->
+        return forEpisode(container, current, details, next)?.copy(startPositionMs = 0)
+    }
+
+    /**
+     * Request for any [episode] of [details], keeping [current]'s engine and preferring a stream like
+     * its source. A downloaded copy plays from the phone. Resumes where that episode was left.
+     */
+    suspend fun forEpisode(container: AppContainer, current: PlaybackRequest, details: Details, episode: EpisodeItem): PlaybackRequest? {
+        container.downloads.completedFile(container.downloads.records.first(), details.item.id, episode.videoId)?.let { (record, file) ->
             val local = StreamOption("Downloaded", "Play offline", record.fileName, android.net.Uri.fromFile(file).toString(), null, emptyMap(), record.subtitles, null)
-            return request(container, details, next, local).copy(engine = current.engine, startPositionMs = 0)
+            return request(container, details, episode, local).copy(engine = current.engine)
         }
         val addons = container.addons.addons.first()
         if (addons.isEmpty()) return null
-        val options = runCatching { container.streams.streams(addons, details, next).options }.getOrNull() ?: return null
+        val options = runCatching { container.streams.streams(addons, details, episode).options }.getOrNull() ?: return null
         val pick = StreamMatcher.best(current.source, options) ?: return null
-        return request(container, details, next, pick).copy(engine = current.engine, startPositionMs = 0)
+        return request(container, details, episode, pick).copy(engine = current.engine)
     }
 
     fun episodeLabel(details: Details, episode: EpisodeItem): String = when {
