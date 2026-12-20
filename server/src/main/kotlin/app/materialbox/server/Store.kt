@@ -221,6 +221,43 @@ class Store(private val file: File) : AutoCloseable {
         }
     }
 
+    /** A profile's live records of one kind, newest first. */
+    fun records(scope: String, kind: String, limit: Int = 500): List<SyncRecord> = synchronized(lock) {
+        conn.prepareStatement(
+            "SELECT key, value, updated_at FROM records WHERE profile_id = ? AND kind = ? AND deleted = 0 ORDER BY updated_at DESC LIMIT ?"
+        ).use {
+            it.setString(1, scope); it.setString(2, kind); it.setInt(3, limit)
+            it.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(SyncRecord(kind, rs.getString(1), rs.getString(2)?.let { v -> json.parseToJsonElement(v) }, rs.getLong(3))) }
+            }
+        }
+    }
+
+    fun meta(key: String): String? = synchronized(lock) {
+        conn.prepareStatement("SELECT value FROM meta WHERE key = ?").use {
+            it.setString(1, key); it.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
+    fun setMeta(key: String, value: String?): Unit = synchronized(lock) {
+        if (value == null) conn.prepareStatement("DELETE FROM meta WHERE key = ?").use { it.setString(1, key); it.executeUpdate() }
+        else conn.prepareStatement("INSERT OR REPLACE INTO meta VALUES (?, ?)").use { it.setString(1, key); it.setString(2, value); it.executeUpdate() }
+    }
+
+    /** Signs out every device except [keep]. */
+    fun removeDevicesExcept(keep: String): Unit = synchronized(lock) {
+        conn.prepareStatement("DELETE FROM devices WHERE id <> ?").use { it.setString(1, keep); it.executeUpdate() }
+    }
+
+    /** A consistent copy of the whole database, as bytes (for download). */
+    fun export(): ByteArray = synchronized(lock) {
+        val tmp = File.createTempFile("materialbox-export", ".db").also { it.delete() }
+        try {
+            conn.prepareStatement("VACUUM INTO ?").use { it.setString(1, tmp.absolutePath); it.execute() }
+            tmp.readBytes()
+        } finally { tmp.delete() }
+    }
+
     private fun currentSeq(): Long =
         conn.prepareStatement("SELECT value FROM meta WHERE key = 'seq'").use { it.executeQuery().use { rs -> if (rs.next()) rs.getString(1).toLong() else 0L } }
 

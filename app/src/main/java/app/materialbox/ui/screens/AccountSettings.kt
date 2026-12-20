@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.Switch
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -136,6 +137,16 @@ fun AccountSettings() {
                 }
             }
             TextButton(onClick = { adding = true }) { Text("Add profile") }
+            if (profiles.size > 1) {
+                val ask by sync.askAtLaunch.collectAsStateWithLifecycle(initialValue = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Ask who's watching", style = MaterialTheme.typography.bodyLarge)
+                        Text("Choose a profile each time the app starts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = ask, onCheckedChange = { on -> scope.launch { sync.setAskAtLaunch(on) } })
+                }
+            }
 
             if (devices.isNotEmpty()) {
                 Text("Signed-in devices", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
@@ -176,7 +187,7 @@ fun AccountSettings() {
                 onDismissRequest = { switching = null },
                 title = { Text("Switch to ${p.name}?") },
                 text = { Text("This phone's library is replaced by ${p.name}'s. Everything from the current profile is already saved on your server.") },
-                confirmButton = { TextButton(onClick = { switching = null; scope.launch { sync.syncNow(); sync.useProfile(p, keepLocal = false) } }) { Text("Switch") } },
+                confirmButton = { TextButton(onClick = { switching = null; scope.launch { sync.switchTo(p) } }) { Text("Switch") } },
                 dismissButton = { TextButton(onClick = { switching = null }) { Text("Cancel") } },
             )
         }
@@ -205,7 +216,7 @@ fun AccountSettings() {
 }
 
 @Composable
-private fun ProfileDot(p: SyncProfile) {
+internal fun ProfileDot(p: SyncProfile) {
     Box(Modifier.size(32.dp).clip(CircleShape).background(Color(p.color)), contentAlignment = Alignment.Center) {
         Text(p.name.take(1).uppercase(), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
     }

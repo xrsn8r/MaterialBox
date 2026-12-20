@@ -13,6 +13,7 @@ import kotlin.system.exitProcess
  * - MB_PASSWORD: the account password, at least 12 characters.
  * - MB_DATA: folder for the database and backups (default /data).
  * - MB_PORT: port to listen on inside the container (default 8080).
+ * - MB_PASSWORD_RESET=1: forget a password changed on the web page, so MB_PASSWORD works again.
  */
 fun main() {
     val password = System.getenv("MB_PASSWORD").orEmpty()
@@ -24,6 +25,10 @@ fun main() {
     val port = System.getenv("MB_PORT")?.toIntOrNull() ?: 8080
 
     val store = Store(File(dataDir, "materialbox.db"))
+    if (System.getenv("MB_PASSWORD_RESET") in setOf("1", "true", "yes")) {
+        store.setMeta("password_hash", null)
+        println("Password reset: the password in .env is the account password again.")
+    }
     startNightlyBackups(store, File(dataDir, "backups"))
 
     println("MaterialBox server $SERVER_VERSION listening on port $port")

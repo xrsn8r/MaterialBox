@@ -1,5 +1,6 @@
 package app.materialbox.data.sync
 
+import kotlinx.coroutines.flow.Flow
 import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.core.MutablePreferences
@@ -81,6 +82,8 @@ class SyncManager(
     private val sinceProfileKey = longPreferencesKey("sync_since_profile")
     private val sinceAccountKey = longPreferencesKey("sync_since_account")
     private val lastSyncKey = longPreferencesKey("sync_last")
+    private val profilesKey = stringPreferencesKey("sync_profiles")
+    private val askKey = booleanPreferencesKey("sync_ask_profile")
 
     private val _state = MutableStateFlow(SyncAccount())
     val state: StateFlow<SyncAccount> = _state
@@ -123,6 +126,7 @@ class SyncManager(
         context.dataStore.edit {
             it[serverKey] = server
             it[tokenKey] = reply.token
+            it[profilesKey] = json.encodeToString(ListSerializer(SyncProfile.serializer()), reply.profiles)
         }
         // One profile: use it straight away. Several: the caller asks which.
         if (reply.profiles.size == 1) useProfile(reply.profiles.single(), keepLocal = true)
@@ -149,7 +153,28 @@ class SyncManager(
         requestSync(0)
     }
 
-    suspend fun profiles(): List<SyncProfile> = authed("GET", "/api/profiles").let { json.decodeFromString(ListSerializer(SyncProfile.serializer()), it) }
+    suspend fun profiles(): List<SyncProfile> {
+        val raw = authed("GET", "/api/profiles")
+        val list = json.decodeFromString(ListSerializer(SyncProfile.serializer()), raw)
+        context.dataStore.edit { it[profilesKey] = raw }
+        return list
+    }
+
+    /** The account's profiles as last fetched (works offline); empty when signed out. */
+    val cachedProfiles: Flow<List<SyncProfile>> = context.dataStore.data.map { p ->
+        p[profilesKey]?.let { runCatching { json.decodeFromString(ListSerializer(SyncProfile.serializer()), it) }.getOrNull() }.orEmpty()
+    }
+
+    /** Whether to show "Who's watching?" when the app starts (with more than one profile). */
+    val askAtLaunch: Flow<Boolean> = context.dataStore.data.map { it[askKey] ?: true }
+    suspend fun setAskAtLaunch(on: Boolean) { context.dataStore.edit { it[askKey] = on } }
+
+    /** Saves the current profile's changes, then replaces this device's library with [profile]'s. */
+    suspend fun switchTo(profile: SyncProfile) {
+        if (profile.id == _state.value.profileId) return
+        runCatching { syncNow() }
+        useProfile(profile, keepLocal = false)
+    }
 
     suspend fun createProfile(name: String, color: Long): SyncProfile =
         authed("POST", "/api/profiles", json.encodeToString(ProfileBody.serializer(), ProfileBody(name, color)))
@@ -164,7 +189,7 @@ class SyncManager(
         runCatching { authed("POST", "/api/logout") }
         context.dataStore.edit { prefs ->
             prefs.remove(tokenKey); prefs.remove(profileKey); prefs.remove(profileNameKey)
-            prefs.remove(sinceProfileKey); prefs.remove(sinceAccountKey); prefs.remove(lastSyncKey)
+            prefs.remove(sinceProfileKey); prefs.remove(sinceAccountKey); prefs.remove(lastSyncKey); prefs.remove(profilesKey)
         }
         snapshotDir.deleteRecursively()
         _state.value = SyncAccount(server = _state.value.server)
@@ -319,6 +344,6 @@ class SyncManager(
         private fun deviceName(): String = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".trim()
 
         /** Preference names that must never leave the phone (sign-in state). */
-        val PRIVATE_PREFS = setOf("sync_server", "sync_token", "sync_profile", "sync_profile_name", "sync_since_profile", "sync_since_account", "sync_last")
+        val PRIVATE_PREFS = setOf("sync_server", "sync_token", "sync_profile", "sync_profile_name", "sync_since_profile", "sync_since_account", "sync_last", "sync_profiles", "sync_ask_profile")
     }
 }

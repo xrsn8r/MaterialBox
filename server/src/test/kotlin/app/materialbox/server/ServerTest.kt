@@ -1,5 +1,6 @@
 package app.materialbox.server
 
+import io.ktor.client.statement.readRawBytes
 import kotlinx.serialization.json.jsonArray
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.request.put
@@ -81,6 +82,59 @@ class ServerTest {
             bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(AddonList(listOf("javascript:alert(1)")))
         }
         assertEquals(HttpStatusCode.BadRequest, bad.status)
+    }
+
+    @Test fun passwordCanBeChangedAndOtherDevicesAreSignedOut() = withServer { client, _ ->
+        val web = client.login().body<LoginResponse>()
+        val phone = client.login().body<LoginResponse>()
+        fun change(current: String, new: String) = kotlinx.coroutines.runBlocking {
+            client.post("/api/password") { bearerAuth(web.token); contentType(ContentType.Application.Json); setBody(PasswordChange(current, new)) }
+        }
+        assertEquals(HttpStatusCode.Forbidden, change("not it at all", "a brand new password").status)
+        assertEquals(HttpStatusCode.NoContent, change(password, "a brand new password").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/profiles") { bearerAuth(phone.token) }.status)
+        assertEquals(HttpStatusCode.OK, client.get("/api/profiles") { bearerAuth(web.token) }.status)
+        // (Password attempts share the 5-a-minute limit, so the old password isn't retried here.)
+        assertEquals(HttpStatusCode.OK, client.login("a brand new password").status)
+    }
+
+    @Test fun historyAndWatchlistCanBeBrowsedAndRemoved() = withServer { client, _ ->
+        val t = client.login().body<LoginResponse>()
+        val me = t.profiles.single().id
+        val item = buildJsonObject { put("title", "Frieren") }
+        client.sync(t.token, SyncRequest(me, 0, listOf(
+            SyncRecord("watchlist", "tvdb:1", item, updatedAt = 1_000),
+            SyncRecord("log", "tvdb:1|tvdb:1:1:1", item, updatedAt = 2_000),
+        )))
+        val list = client.get("/api/profiles/$me/records?kind=watchlist") { bearerAuth(t.token) }.body<List<RecordItem>>()
+        assertEquals(listOf("tvdb:1"), list.map { it.key })
+        assertEquals(HttpStatusCode.NoContent, client.delete("/api/profiles/$me/records?kind=watchlist&key=tvdb:1") { bearerAuth(t.token) }.status)
+        assertTrue(client.get("/api/profiles/$me/records?kind=watchlist") { bearerAuth(t.token) }.body<List<RecordItem>>().isEmpty())
+        // The phone sees the removal as an ordinary deletion.
+        assertTrue(client.sync(t.token, SyncRequest(me, 0)).changes.single { it.kind == "watchlist" }.deleted)
+        assertEquals(HttpStatusCode.BadRequest, client.get("/api/profiles/$me/records?kind=secrets") { bearerAuth(t.token) }.status)
+    }
+
+    @Test fun onlyKnownSettingsWithValidValuesCanBeEdited() = withServer { client, _ ->
+        val t = client.login().body<LoginResponse>()
+        val me = t.profiles.single().id
+        suspend fun put(body: String) = client.put("/api/profiles/$me/settings") { bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(body) }.status
+        assertEquals(HttpStatusCode.NoContent, put("""{"theme_mode":"DARK","pure_black":true,"player_anime":"EXOPLAYER"}"""))
+        assertEquals(HttpStatusCode.BadRequest, put("""{"theme_mode":"PURPLE"}"""))
+        assertEquals(HttpStatusCode.BadRequest, put("""{"pure_black":"yes"}"""))
+        assertEquals(HttpStatusCode.BadRequest, put("""{"tmdb_key":"x"}"""))
+        assertEquals(HttpStatusCode.NoContent, put("""{"theme_mode":null}"""))
+        val settings = client.get("/api/profiles/$me/records?kind=setting") { bearerAuth(t.token) }.body<List<RecordItem>>().associate { it.key to it.value }
+        assertEquals(setOf("pure_black", "player_anime"), settings.keys)
+    }
+
+    @Test fun backupDownloadsTheDatabase() = withServer { client, _ ->
+        val t = client.login().body<LoginResponse>()
+        val res = client.get("/api/backup") { bearerAuth(t.token) }
+        assertEquals(HttpStatusCode.OK, res.status)
+        assertTrue(res.headers["Content-Disposition"]!!.contains("attachment"))
+        assertEquals("SQLite format 3", String(res.readRawBytes().copyOfRange(0, 15)))
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/backup").status)
     }
 
     @Test fun healthNeedsNoSignIn() = withServer { client, _ ->

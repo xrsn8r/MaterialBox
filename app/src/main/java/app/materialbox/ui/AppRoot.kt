@@ -268,6 +268,8 @@ fun AppRoot(
                 )
             }
         }
+
+        ProfilePickerAtLaunch()
     }
     }
     }

@@ -73,14 +73,21 @@ that address and your password.
 
 ## The web page
 
-Open `https://<your domain>` in any browser and sign in with the account password to:
+Open `https://<your domain>` in any browser and sign in with the account password. For each profile:
 
-- add, rename, recolour and delete profiles (each with its watch counts)
-- add and remove each profile's addons, or copy addons from another profile
-- see signed-in devices and sign them out
+- **Profile & addons:** rename, recolour or delete it; add and remove its addons, or copy addons
+  from another profile.
+- **Library:** see Continue watching, the watchlist and watch history, and remove anything.
+- **Settings:** theme, pure black, trailer previews, autoplay, skipping, ambient mode, and which
+  player (mpv or ExoPlayer) to use for anime, shows and movies.
 
-Devices pick up addon changes the next time the app opens. A phone using a deleted profile moves to
-another one by itself.
+Under **Account** you can change the password and download a backup, and under **Signed-in
+devices** sign any device out. Devices pick up changes the next time the app opens; a phone using a
+deleted profile moves to another one by itself.
+
+**Forgot a password you changed on the web page?** Add `MB_PASSWORD_RESET=1` to `.env`, run
+`docker compose up -d`, sign in with the `.env` password, then remove that line and run
+`docker compose up -d` again.
 
 ## Everyday tasks
 
@@ -92,8 +99,8 @@ cd ~/materialbox && git pull && cd server && docker compose up -d --build
 
 **See what it's doing:** `docker compose logs -f server` (Ctrl+C to stop watching).
 
-**Change the password:** edit `MB_PASSWORD` in `.env`, then `docker compose up -d`. Devices that
-are already signed in stay signed in; sign them out from the app's device list if needed.
+**Change the password:** use Account on the web page. (Editing `MB_PASSWORD` in `.env` only takes
+effect if the password was never changed on the web page; see the reset steps above.)
 
 **Backups:** the server saves a copy of its database every night at 04:00 (server time) and
 keeps the last 7. To copy them off the server:

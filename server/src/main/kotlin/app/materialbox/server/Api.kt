@@ -31,6 +31,14 @@ import io.ktor.server.routing.routing
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import io.ktor.http.ContentDisposition
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.server.response.respondBytes
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -46,9 +54,11 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class Health(val ok: Boolean, val version: String)
 @Serializable data class ApiError(val error: String)
 @Serializable data class AddonList(val urls: List<String>)
+@Serializable data class RecordItem(val key: String, val value: JsonElement?, val updatedAt: Long)
+@Serializable data class PasswordChange(val current: String, val new: String, val signOutOthers: Boolean = true)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.1.0"
+const val SERVER_VERSION = "1.2.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -63,8 +73,11 @@ object Limits {
  * where the token comes from signing in with the account password.
  */
 fun Application.module(store: Store, password: String) {
-    // Compare hashes so the check takes the same time whatever was typed.
-    val passwordHash = sha256(password)
+    // Compare hashes so the check takes the same time whatever was typed. A password changed on the
+    // web page (stored hashed in the database) replaces the one in .env.
+    val envHash = sha256(password)
+    fun passwordOk(input: String): Boolean =
+        store.meta(PASSWORD_META)?.let { Passwords.verify(input, it) } ?: MessageDigest.isEqual(sha256(input), envHash)
     val jsonFormat = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     install(ContentNegotiation) { json(jsonFormat) }
@@ -106,12 +119,26 @@ fun Application.module(store: Store, password: String) {
             rateLimit(RateLimitName("login")) {
                 post("/login") {
                     val req = call.receive<LoginRequest>()
-                    if (!MessageDigest.isEqual(sha256(req.password), passwordHash)) {
+                    if (!passwordOk(req.password)) {
                         call.respond(HttpStatusCode.Unauthorized, ApiError("Wrong password"))
                         return@post
                     }
                     val (device, token) = store.addDevice(req.deviceName.ifBlank { "Device" })
                     call.respond(LoginResponse(token, device.id, store.profiles()))
+                }
+                authenticate("device") {
+                    post("/password") {
+                        val req = call.receive<PasswordChange>()
+                        if (!passwordOk(req.current)) {
+                            call.respond(HttpStatusCode.Forbidden, ApiError("Current password is wrong"))
+                            return@post
+                        }
+                        require(req.new.length >= 12) { "The new password needs at least 12 characters" }
+                        require(req.new.length <= 200) { "That password is too long" }
+                        store.setMeta(PASSWORD_META, Passwords.hash(req.new))
+                        if (req.signOutOthers) store.removeDevicesExcept(call.deviceId())
+                        call.respond(HttpStatusCode.NoContent)
+                    }
                 }
             }
 
@@ -165,6 +192,41 @@ fun Application.module(store: Store, password: String) {
                     call.respond(AddonList(addonUrls(store, id)))
                 }
 
+                get("/profiles/{id}/records") {
+                    val id = call.parameters["id"]!!
+                    val kind = call.request.queryParameters["kind"].orEmpty()
+                    require(kind in READABLE_KINDS) { "Unknown kind" }
+                    if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@get }
+                    call.respond(store.records(id, kind).map { RecordItem(it.key, it.value, it.updatedAt) })
+                }
+                delete("/profiles/{id}/records") {
+                    val id = call.parameters["id"]!!
+                    val kind = call.request.queryParameters["kind"].orEmpty()
+                    val key = call.request.queryParameters["key"].orEmpty()
+                    require(kind in REMOVABLE_KINDS && key.isNotEmpty() && key.length <= Limits.MAX_KEY) { "Can't remove that" }
+                    if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@delete }
+                    store.put(id, kind, key, null)
+                    call.respond(HttpStatusCode.NoContent)
+                }
+                put("/profiles/{id}/settings") {
+                    val id = call.parameters["id"]!!
+                    if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@put }
+                    val changes = call.receive<JsonObject>()
+                    for ((name, value) in changes) {
+                        val allowed = EDITABLE_SETTINGS[name] ?: throw IllegalArgumentException("Unknown setting $name")
+                        // null resets to the app's default.
+                        if (value !is JsonNull) require(allowed(value)) { "Bad value for $name" }
+                    }
+                    for ((name, value) in changes) store.put(id, "setting", name, value.takeUnless { it is JsonNull })
+                    call.respond(HttpStatusCode.NoContent)
+                }
+
+                get("/backup") {
+                    val name = "materialbox-${java.time.LocalDate.now()}.db"
+                    call.response.header(HttpHeaders.ContentDisposition, ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, name).toString())
+                    call.respondBytes(store.export(), ContentType.Application.OctetStream)
+                }
+
                 post("/sync") {
                     val req = call.receive<SyncRequest>()
                     if (req.profile != ACCOUNT_SCOPE && store.profile(req.profile) == null) {
@@ -182,6 +244,25 @@ fun Application.module(store: Store, password: String) {
 
 private const val MAX_PROFILES = 8
 private const val MAX_ADDONS = 30
+private const val PASSWORD_META = "password_hash"
+private val READABLE_KINDS = setOf("progress", "log", "watchlist", "setting")
+private val REMOVABLE_KINDS = setOf("progress", "log", "watchlist", "watched", "hidden")
+
+private fun oneOf(vararg options: String): (JsonElement) -> Boolean = { v -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content in options }
+private val isBool: (JsonElement) -> Boolean = { v -> (v as? JsonPrimitive)?.booleanOrNull != null && !(v as JsonPrimitive).isString }
+
+/** Profile settings the web page may change, with the values the app understands. */
+private val EDITABLE_SETTINGS: Map<String, (JsonElement) -> Boolean> = mapOf(
+    "theme_mode" to oneOf("SYSTEM", "LIGHT", "DARK"),
+    "pure_black" to isBool,
+    "autoplay_next" to isBool,
+    "skip_mode" to oneOf("OFF", "BUTTON", "AUTO"),
+    "ambient_mode" to isBool,
+    "hero_trailers" to isBool,
+    "player_anime" to oneOf("MPV", "EXOPLAYER"),
+    "player_movie" to oneOf("MPV", "EXOPLAYER"),
+    "player_series" to oneOf("MPV", "EXOPLAYER"),
+)
 private const val ADDONS_KEY = "addon_urls"
 
 private fun addonUrls(store: Store, profile: String): List<String> =

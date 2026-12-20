@@ -7,7 +7,7 @@ const COLORS = [0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF
 const TOKEN_KEY = "mb_token";
 const app = document.getElementById("app");
 
-const state = { profiles: [], selected: null, overview: null, devices: [], manifests: new Map() };
+const state = { profiles: [], selected: null, overview: null, devices: [], manifests: new Map(), tab: "profile", lib: null };
 
 // ---------- helpers ----------
 
@@ -149,7 +149,7 @@ function renderSignIn(error = "") {
   app.replaceChildren(el("section", { class: "signin" },
     el("img", { class: "logo", src: "icon.svg", alt: "" }),
     el("h1", { text: "MaterialBox" }),
-    el("p", { class: "muted", text: "Manage your profiles, their addons and your signed-in devices." }),
+    el("p", { class: "muted", text: "Manage your profiles, their addons, library and settings." }),
     form));
   pw.focus();
 }
@@ -171,6 +171,7 @@ async function loadOverview() {
 
 async function selectProfile(id) {
   state.selected = id;
+  state.lib = null;
   await guarded(async () => { await loadOverview(); renderMain(); });
 }
 
@@ -183,8 +184,10 @@ function renderMain() {
       el("button", { class: "outlined", onclick: signOut, text: "Sign out" })),
     el("h2", { class: "section-title", text: "Profiles" }),
     profilesGrid(),
-    profile ? profileCard(profile) : null,
-    profile ? addonsCard(profile) : null,
+    profile ? profileHeader(profile) : null,
+    ...(profile ? tabContent(profile) : []),
+    el("h2", { class: "section-title", text: "Account" }),
+    accountCard(),
     el("h2", { class: "section-title", text: "Signed-in devices" }),
     devicesCard(),
   );
@@ -216,8 +219,6 @@ async function addProfile() {
 }
 
 function profileCard(p) {
-  const counts = state.overview?.counts || {};
-  const stat = (n, label) => el("span", { class: "chip" }, el("b", { text: String(n || 0) }), " " + label);
   const name = el("input", { id: "profile-name", value: p.name, maxlength: "40", "aria-label": "Profile name" });
   let color = Number(p.color);
   const swatches = el("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" },
@@ -235,19 +236,230 @@ function profileCard(p) {
     toast("Saved");
   });
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
-  return el("section", { class: "card", style: "margin-top:16px" },
-    el("div", { class: "row" },
-      el("span", { class: "avatar small", style: `background:${hex(p.color)}`, text: p.name.slice(0, 1).toUpperCase() }),
-      el("h2", { class: "grow", text: p.name })),
-    el("div", { class: "stats" },
-      stat(counts.progress, "in progress"), stat(counts.watched, "episodes watched"), stat(counts.watchlist, "on watchlist")),
-    el("div", { class: "stack", style: "margin-top:20px" },
+  return el("section", { class: "card" },
+    el("h2", { text: "Profile" }),
+    el("div", { class: "stack", style: "margin-top:16px" },
       el("label", { class: "field", for: "profile-name" }, "Name", name),
       el("div", { class: "field" }, el("span", { class: "small muted", text: "Colour" }), swatches),
       el("div", { class: "row" },
         el("button", { class: "filled", onclick: save, text: "Save" }),
         el("span", { class: "grow" }),
         state.profiles.length > 1 ? el("button", { class: "text danger", onclick: () => deleteProfile(p), text: "Delete profile" }) : null)));
+}
+
+function profileHeader(p) {
+  const counts = state.overview?.counts || {};
+  const stat = (n, label) => el("span", { class: "chip" }, el("b", { text: String(n || 0) }), " " + label);
+  const tabs = [["profile", "Profile & addons"], ["library", "Library"], ["settings", "Settings"]];
+  return el("section", { class: "card", style: "margin-top:16px" },
+    el("div", { class: "row" },
+      el("span", { class: "avatar small", style: `background:${hex(p.color)}`, text: p.name.slice(0, 1).toUpperCase() }),
+      el("h2", { class: "grow", text: p.name })),
+    el("div", { class: "stats" },
+      stat(counts.progress, "in progress"), stat(counts.watched, "episodes watched"), stat(counts.watchlist, "on watchlist")),
+    el("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) => el("button", {
+      role: "tab", "aria-selected": String(state.tab === id), class: "tab",
+      onclick: () => { state.tab = id; renderMain(); },
+    }, label))));
+}
+
+function tabContent(p) {
+  if (state.tab === "library" || state.tab === "settings") {
+    if (!state.lib) {
+      loadLibrary(p);
+      return [el("section", { class: "card" }, el("p", { class: "muted", text: "Loading…" }))];
+    }
+    return state.tab === "library" ? libraryCards(p) : [settingsCard(p)];
+  }
+  return [profileCard(p), addonsCard(p)];
+}
+
+async function loadLibrary(p) {
+  await guarded(async () => {
+    const get = (kind) => api("GET", `/profiles/${encodeURIComponent(p.id)}/records?kind=${kind}`);
+    const [progress, log, watchlist, setting] = await Promise.all(["progress", "log", "watchlist", "setting"].map(get));
+    if (state.selected !== p.id) return;
+    state.lib = { progress, log, watchlist, settings: Object.fromEntries(setting.map((r) => [r.key, r.value])) };
+    renderMain();
+  });
+}
+
+async function removeRecord(p, kind, key, message) {
+  await guarded(async () => {
+    await api("DELETE", `/profiles/${encodeURIComponent(p.id)}/records?kind=${kind}&key=${encodeURIComponent(key)}`);
+    state.lib[kind] = state.lib[kind].filter((r) => r.key !== key);
+    if (state.overview?.counts?.[kind]) state.overview.counts[kind]--;
+    renderMain();
+    toast(message);
+  });
+}
+
+function poster(item, cls = "poster") {
+  const box = el("div", { class: cls, "aria-hidden": "true", text: (item?.title || "?").slice(0, 1) });
+  const src = item?.poster || item?.background;
+  if (typeof src === "string" && /^https:\/\//.test(src)) {
+    const img = el("img", { alt: "", referrerpolicy: "no-referrer", loading: "lazy" });
+    img.addEventListener("load", () => { box.textContent = ""; box.append(img); }, { once: true });
+    img.src = src;
+  }
+  return box;
+}
+
+const removeBtn = (label, onclick) => el("button", { class: "icon-btn", title: label, "aria-label": label, onclick }, icon("delete"));
+
+function libraryCards(p) {
+  const { progress, log, watchlist } = state.lib;
+  const pct = (e) => (e.durationMs > 0 ? Math.min(100, Math.round((e.positionMs / e.durationMs) * 100)) : 0);
+
+  const cont = el("section", { class: "card" }, el("h2", { text: "Continue watching" }));
+  if (!progress.length) cont.append(el("p", { class: "empty", text: "Nothing in progress." }));
+  else cont.append(el("div", { class: "list" }, progress.map((r) => {
+    const e = r.value || {};
+    return el("div", { class: "item" }, poster(e.item, "thumb"),
+      el("div", { class: "grow" },
+        el("div", { class: "title", text: e.item?.title || r.key }),
+        el("div", { class: "sub", text: [e.episodeLabel, pct(e) + "%", ago(r.updatedAt)].filter(Boolean).join(" · ") }),
+        el("div", { class: "bar" }, el("span", { style: `width:${pct(e)}%` }))),
+      removeBtn("Remove from Continue watching", () => removeRecord(p, "progress", r.key, "Removed from Continue watching")));
+  })));
+
+  const wl = el("section", { class: "card" }, el("h2", { text: "Watchlist" }));
+  if (!watchlist.length) wl.append(el("p", { class: "empty", text: "The watchlist is empty." }));
+  else wl.append(el("div", { class: "posters" }, watchlist.map((r) => {
+    const item = r.value || {};
+    return el("div", { class: "poster-card" }, poster(item),
+      el("div", { class: "row", style: "gap:4px;flex-wrap:nowrap" },
+        el("div", { class: "grow" },
+          el("div", { class: "title", text: item.title || r.key }),
+          el("div", { class: "sub", text: item.year || "" })),
+        removeBtn("Remove " + (item.title || "") + " from watchlist", () => removeRecord(p, "watchlist", r.key, "Removed from watchlist"))));
+  })));
+
+  const hist = el("section", { class: "card" }, el("h2", { text: "History" }));
+  if (!log.length) hist.append(el("p", { class: "empty", text: "Nothing watched yet." }));
+  else {
+    const shown = state.histAll ? log : log.slice(0, 30);
+    const days = new Map();
+    for (const r of shown) {
+      const d = new Date(r.updatedAt).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+      if (!days.has(d)) days.set(d, []);
+      days.get(d).push(r);
+    }
+    for (const [day, rows] of days) {
+      hist.append(el("h3", { class: "day", text: day }), el("div", { class: "list", style: "margin-top:8px" }, rows.map((r) => {
+        const e = r.value || {};
+        return el("div", { class: "item" }, poster(e.item, "thumb"),
+          el("div", { class: "grow" },
+            el("div", { class: "title", text: e.item?.title || r.key }),
+            el("div", { class: "sub", text: [e.episodeLabel, new Date(r.updatedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })].filter(Boolean).join(" · ") })),
+          removeBtn("Remove from history", () => removeRecord(p, "log", r.key, "Removed from history")));
+      })));
+    }
+    if (log.length > shown.length) hist.append(el("div", { class: "row", style: "justify-content:center;margin-top:12px" },
+      el("button", { class: "tonal", onclick: () => { state.histAll = true; renderMain(); }, text: `Show all ${log.length}` })));
+  }
+  return [cont, wl, hist];
+}
+
+const SETTINGS = [
+  { title: "Appearance", items: [
+    { key: "theme_mode", label: "Theme", type: "choice", def: "SYSTEM", options: [["SYSTEM", "System"], ["LIGHT", "Light"], ["DARK", "Dark"]] },
+    { key: "pure_black", label: "Pure black in dark mode", type: "bool", def: false },
+    { key: "hero_trailers", label: "Trailer previews on Home", type: "bool", def: false },
+  ] },
+  { title: "Playback", items: [
+    { key: "autoplay_next", label: "Autoplay next episode", type: "bool", def: true },
+    { key: "skip_mode", label: "Skip openings and endings", type: "choice", def: "BUTTON", options: [["OFF", "Off"], ["BUTTON", "Button"], ["AUTO", "Automatic"]] },
+    { key: "ambient_mode", label: "Ambient mode", type: "bool", def: true },
+  ] },
+  { title: "Player", items: [
+    { key: "player_anime", label: "Anime", type: "choice", def: "MPV", options: [["MPV", "mpv"], ["EXOPLAYER", "ExoPlayer"]] },
+    { key: "player_series", label: "Shows", type: "choice", def: "EXOPLAYER", options: [["MPV", "mpv"], ["EXOPLAYER", "ExoPlayer"]] },
+    { key: "player_movie", label: "Movies", type: "choice", def: "EXOPLAYER", options: [["MPV", "mpv"], ["EXOPLAYER", "ExoPlayer"]] },
+  ] },
+];
+
+function settingsCard(p) {
+  const values = state.lib.settings;
+  const set = async (key, value) => guarded(async () => {
+    await api("PUT", `/profiles/${encodeURIComponent(p.id)}/settings`, { [key]: value });
+    values[key] = value;
+    renderMain();
+    toast("Saved");
+  });
+  const card = el("section", { class: "card" },
+    el("h2", { text: "Settings" }),
+    el("p", { class: "small muted", style: "margin-top:4px", text: `${p.name}'s settings on every device. Devices pick up changes the next time the app opens.` }));
+  for (const group of SETTINGS) {
+    card.append(el("h3", { class: "day", text: group.title }));
+    const list = el("div", { class: "list", style: "margin-top:8px" });
+    for (const s of group.items) {
+      const v = values[s.key] ?? s.def;
+      const control = s.type === "bool"
+        ? el("button", { class: "switch", role: "switch", "aria-checked": String(!!v), "aria-label": s.label, onclick: () => set(s.key, !v) }, el("span"))
+        : el("div", { class: "segmented", role: "radiogroup", "aria-label": s.label }, s.options.map(([val, text]) =>
+          el("button", { role: "radio", "aria-checked": String(v === val), onclick: () => v !== val && set(s.key, val) }, text)));
+      list.append(el("div", { class: "item setting" }, el("div", { class: "grow title", text: s.label }), control));
+    }
+    card.append(list);
+  }
+  return card;
+}
+
+function accountCard() {
+  const cur = el("input", { type: "password", autocomplete: "current-password", id: "pw-cur", required: true });
+  const nw = el("input", { type: "password", autocomplete: "new-password", id: "pw-new", minlength: "12", required: true });
+  const again = el("input", { type: "password", autocomplete: "new-password", id: "pw-again", required: true });
+  const others = el("input", { type: "checkbox", id: "pw-others", checked: true });
+  const err = el("p", { class: "error" });
+  const btn = el("button", { class: "filled", type: "submit", text: "Change password" });
+  const form = el("form", {
+    class: "stack",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      if (nw.value.length < 12) { err.textContent = "Use at least 12 characters."; return; }
+      if (nw.value !== again.value) { err.textContent = "The new passwords don't match."; return; }
+      btn.disabled = true;
+      try {
+        await api("POST", "/password", { current: cur.value, new: nw.value, signOutOthers: others.checked });
+        form.reset();
+        toast(others.checked ? "Password changed. Other devices were signed out." : "Password changed");
+        await loadAll();
+      } catch (e2) {
+        if (e2 instanceof Unauthorized) return guarded(() => { throw e2; });
+        err.textContent = e2.message;
+      }
+      btn.disabled = false;
+    },
+  },
+  el("label", { class: "field", for: "pw-cur" }, "Current password", cur),
+  el("label", { class: "field", for: "pw-new" }, "New password (12+ characters)", nw),
+  el("label", { class: "field", for: "pw-again" }, "New password again", again),
+  el("label", { class: "check", for: "pw-others" }, others, "Sign out every other device"),
+  err, el("div", { class: "row" }, btn));
+
+  const backupBtn = el("button", { class: "tonal", text: "Download backup" });
+  backupBtn.addEventListener("click", () => guarded(async () => {
+    backupBtn.disabled = true;
+    try {
+      const res = await fetch("/api/backup", { headers: { Authorization: "Bearer " + localStorage.getItem(TOKEN_KEY) } });
+      if (res.status === 401) throw new Unauthorized();
+      if (!res.ok) throw new Error("Couldn't make a backup");
+      const url = URL.createObjectURL(await res.blob());
+      const a = el("a", { href: url, download: `materialbox-${new Date().toISOString().slice(0, 10)}.db` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } finally { backupBtn.disabled = false; }
+  }));
+
+  return el("section", { class: "card" },
+    el("h3", { text: "Password" }),
+    el("p", { class: "small muted", style: "margin:4px 0 16px", text: "Once changed here, the password in the server's .env file no longer works (see the server guide to reset it)." }),
+    form,
+    el("h3", { style: "margin-top:28px", text: "Backup" }),
+    el("p", { class: "small muted", style: "margin:4px 0 16px", text: "A copy of everything on the server: profiles, libraries and addons. The server also keeps a week of nightly backups." }),
+    backupBtn);
 }
 
 async function deleteProfile(p) {
