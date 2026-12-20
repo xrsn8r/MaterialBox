@@ -1,0 +1,165 @@
+package app.materialbox.server
+
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.io.File
+import java.nio.file.Files
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ServerTest {
+    private val password = "correct horse battery"
+    private val dir: File = Files.createTempDirectory("mbserver").toFile()
+
+    private fun withServer(block: suspend ApplicationTestBuilder.(HttpClient, Store) -> Unit) {
+        val store = Store(File(dir, "test.db"))
+        testApplication {
+            application { module(store, password) }
+            val client = createClient { install(ContentNegotiation) { json() } }
+            block(client, store)
+        }
+        store.close()
+    }
+
+    private suspend fun HttpClient.login(pw: String = password) = post("/api/login") {
+        contentType(ContentType.Application.Json)
+        setBody(LoginRequest(pw, "Pixel 9 Pro"))
+    }
+
+    private suspend fun HttpClient.sync(token: String, req: SyncRequest) = post("/api/sync") {
+        bearerAuth(token)
+        contentType(ContentType.Application.Json)
+        setBody(req)
+    }.body<SyncResponse>()
+
+    @Test fun healthNeedsNoSignIn() = withServer { client, _ ->
+        assertEquals(HttpStatusCode.OK, client.get("/api/health").status)
+    }
+
+    @Test fun wrongPasswordIsRejectedAndEndpointsNeedAToken() = withServer { client, _ ->
+        assertEquals(HttpStatusCode.Unauthorized, client.login("nope").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/profiles").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/profiles") { bearerAuth("made-up") }.status)
+    }
+
+    @Test fun loginGivesATokenAndTheDefaultProfile() = withServer { client, _ ->
+        val res = client.login().body<LoginResponse>()
+        assertEquals(listOf("Me"), res.profiles.map { it.name })
+        assertEquals(HttpStatusCode.OK, client.get("/api/profiles") { bearerAuth(res.token) }.status)
+    }
+
+    @Test fun tooManyPasswordGuessesAreSlowedDown() = withServer { client, _ ->
+        repeat(5) { client.login("guess$it") }
+        assertEquals(HttpStatusCode.TooManyRequests, client.login().status)
+    }
+
+    @Test fun signingOutAnotherDeviceRevokesItsToken() = withServer { client, _ ->
+        val phone = client.login().body<LoginResponse>()
+        val tv = client.login().body<LoginResponse>()
+        val devices = client.get("/api/devices") { bearerAuth(phone.token) }.body<List<Device>>()
+        assertEquals(2, devices.size)
+        assertTrue(devices.single { it.id == phone.deviceId }.current)
+        client.delete("/api/devices/${tv.deviceId}") { bearerAuth(phone.token) }
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/profiles") { bearerAuth(tv.token) }.status)
+    }
+
+    @Test fun profilesCanBeAddedButNotAllDeleted() = withServer { client, _ ->
+        val t = client.login().body<LoginResponse>()
+        val me = t.profiles.single()
+        val kid = client.post("/api/profiles") {
+            bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(ProfileRequest("Kid", 0xFF00AA00))
+        }.body<Profile>()
+        assertEquals(HttpStatusCode.NoContent, client.delete("/api/profiles/${kid.id}") { bearerAuth(t.token) }.status)
+        assertEquals(HttpStatusCode.Conflict, client.delete("/api/profiles/${me.id}") { bearerAuth(t.token) }.status)
+    }
+
+    @Test fun changesSyncBetweenDevicesAndNewestWins() = withServer { client, _ ->
+        val phone = client.login().body<LoginResponse>()
+        val tv = client.login().body<LoginResponse>()
+        val profile = phone.profiles.single().id
+        val progress = buildJsonObject { put("positionMs", 60_000) }
+
+        // Phone records progress; the TV pulls it.
+        val first = client.sync(phone.token, SyncRequest(profile, 0, listOf(SyncRecord("progress", "tt1|tt1:1:1", progress, updatedAt = 1_000))))
+        val pulled = client.sync(tv.token, SyncRequest(profile, 0))
+        assertEquals(listOf("tt1|tt1:1:1"), pulled.changes.map { it.key })
+        assertEquals(first.seq, pulled.seq)
+
+        // An older change from the TV loses; a newer one wins and reaches the phone.
+        client.sync(tv.token, SyncRequest(profile, pulled.seq, listOf(SyncRecord("progress", "tt1|tt1:1:1", JsonPrimitive("old"), updatedAt = 500))))
+        assertTrue(client.sync(phone.token, SyncRequest(profile, first.seq)).changes.isEmpty())
+        client.sync(tv.token, SyncRequest(profile, pulled.seq, listOf(SyncRecord("progress", "tt1|tt1:1:1", deleted = true, updatedAt = 2_000))))
+        val latest = client.sync(phone.token, SyncRequest(profile, first.seq)).changes.single()
+        assertTrue(latest.deleted)
+        assertNull(latest.value)
+    }
+
+    @Test fun profilesDontSeeEachOthersRecords() = withServer { client, store ->
+        val t = client.login().body<LoginResponse>()
+        val me = t.profiles.single().id
+        val other = store.createProfile("Other", 0).id
+        client.sync(t.token, SyncRequest(me, 0, listOf(SyncRecord("watched", "a", JsonPrimitive(true), updatedAt = 1))))
+        client.sync(t.token, SyncRequest(ACCOUNT_SCOPE, 0, listOf(SyncRecord("addons", "list", JsonPrimitive("x"), updatedAt = 1))))
+        assertTrue(client.sync(t.token, SyncRequest(other, 0)).changes.isEmpty())
+        assertEquals(listOf("addons"), client.sync(t.token, SyncRequest(ACCOUNT_SCOPE, 0)).changes.map { it.kind })
+    }
+
+    @Test fun unknownProfileAndOversizedRequestsAreRefused() = withServer { client, _ ->
+        val t = client.login().body<LoginResponse>()
+        val bad = client.post("/api/sync") {
+            bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(SyncRequest("nope"))
+        }
+        assertEquals(HttpStatusCode.NotFound, bad.status)
+        val big = client.post("/api/sync") {
+            bearerAuth(t.token); contentType(ContentType.Application.Json)
+            setBody(SyncRequest(t.profiles.single().id, 0, listOf(SyncRecord("x", "k", JsonPrimitive("a".repeat(70_000)), updatedAt = 1))))
+        }
+        assertEquals(HttpStatusCode.BadRequest, big.status)
+    }
+
+    @Test fun largeSyncsComeBackInPages() {
+        val store = Store(File(dir, "pages.db"))
+        val profile = store.profiles().single().id
+        store.sync(profile, 0, (1..25).map { SyncRecord("watched", "k$it", JsonPrimitive(true), updatedAt = 1) })
+        val first = store.sync(profile, 0, emptyList(), limit = 10)
+        assertEquals(10, first.changes.size)
+        assertTrue(first.more)
+        val second = store.sync(profile, first.seq, emptyList(), limit = 10)
+        val third = store.sync(profile, second.seq, emptyList(), limit = 10)
+        assertEquals(5, third.changes.size)
+        assertFalse(third.more)
+        assertEquals(25, (first.changes + second.changes + third.changes).map { it.key }.toSet().size)
+        store.close()
+    }
+
+    @Test fun backupsKeepAWeek() {
+        val store = Store(File(dir, "backup.db"))
+        val backups = File(dir, "backups")
+        repeat(9) { store.backup(backups, today = LocalDate.of(2026, 12, 1).plusDays(it.toLong())) }
+        val names = backups.listFiles()!!.map { it.name }.sorted()
+        assertEquals(7, names.size)
+        assertEquals("materialbox-2026-12-09.db", names.last())
+        // A backup is a working database.
+        Store(File(backups, names.last())).use { assertEquals(listOf("Me"), it.profiles().map { p -> p.name }) }
+        store.close()
+    }
+}
