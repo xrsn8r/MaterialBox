@@ -117,14 +117,14 @@ fun WatchContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (upNext != null) {
-            item(key = "upnext") { UpNextRow(upNext, Modifier.padding(horizontal = 16.dp)) }
+            item(key = "upnext") { UpNextRow(upNext, Modifier.padding(horizontal = 8.dp)) }
         }
         if (details != null && details.movie == null && details.orderedSeasons().isNotEmpty()) {
             item(key = "episodes") {
-                EpisodesFolder(details, currentVideoId, loadingVideoId, progress, onPlayEpisode, Modifier.padding(horizontal = 16.dp))
+                EpisodesFolder(details, currentVideoId, loadingVideoId, progress, onPlayEpisode, Modifier.padding(horizontal = 8.dp))
             }
         }
-        item(key = "details") { ShowDetails(item, details, Modifier.padding(horizontal = 16.dp)) }
+        item(key = "details") { ShowDetails(item, details, Modifier.padding(horizontal = 12.dp)) }
         if (data.suggestions.isNotEmpty()) {
             item(key = "suggestions") { Suggestions(data.suggestions, onOpen) }
         }
@@ -152,7 +152,7 @@ private fun EpisodesFolder(
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column {
             Row(
-                Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+                Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -167,7 +167,7 @@ private fun EpisodesFolder(
             }
             AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column {
-                    if (seasons.size > 1) SeasonChips(seasons, season.number, { seasonNumber = it }, PaddingValues(horizontal = 16.dp))
+                    if (seasons.size > 1) SeasonChips(seasons, season.number, { seasonNumber = it }, PaddingValues(horizontal = 10.dp))
                     val listState = rememberLazyListState()
                     val currentIndex = episodes.indexOfFirst { it.videoId == currentVideoId }
                     LaunchedEffect(season.number, currentIndex) {
@@ -223,11 +223,11 @@ private fun EpisodeRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 4.dp)
             .clip(MaterialTheme.shapes.large)
             .background(highlight)
             .clickable(enabled = !playing, onClick = onClick)
-            .padding(8.dp),
+            .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -346,9 +346,9 @@ private fun Suggestions(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
             "Watch next",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
         )
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { s -> SuggestionCard(s, { onOpen(s) }) }
         }
     }

@@ -1,5 +1,7 @@
 package app.materialbox.player
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
@@ -763,7 +765,38 @@ fun PlayerScreen(
                 // mini-player it narrows to the card's left edge; it's never moved or rebuilt.
                 Box(Modifier.width(videoW).fillMaxHeight().background(Color.Black).hazeSource(haze)) {
                     if (ambient) AmbientGlow(glow)
-                    VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
+                    // While the player is moving between the watch view and the mini-player (or growing),
+                    // the video keeps the watch view's size and is scaled to fit instead of resized: a
+                    // resize every frame makes mpv rebuild its output each time, which stutters badly
+                    // while it's playing. The real size is applied once the player settles.
+                    val transitioning = !layoutFull && ((m > 0f && m < 1f) || (expand.value > 0f && expand.value < 1f))
+                    val frozenW = with(density) { screenW.roundToPx() }
+                    val frozenH = with(density) { basePlayerH.roundToPx() }
+                    Box(
+                        Modifier.fillMaxSize().layout { measurable, constraints ->
+                            val w = constraints.maxWidth
+                            val h = constraints.maxHeight
+                            if (!transitioning || frozenW <= 0 || frozenH <= 0) {
+                                val placeable = measurable.measure(Constraints.fixed(w, h))
+                                layout(w, h) { placeable.place(0, 0) }
+                            } else {
+                                val placeable = measurable.measure(Constraints.fixed(frozenW, frozenH))
+                                val scale = minOf(w.toFloat() / frozenW, h.toFloat() / frozenH)
+                                layout(w, h) {
+                                    placeable.placeWithLayer(
+                                        ((w - frozenW * scale) / 2f).toInt(),
+                                        ((h - frozenH * scale) / 2f).toInt(),
+                                    ) {
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        VideoSurface(controller, container.playerPrefs.value.subtitleStyle, ambient, videoAspect) { textureView = it }
+                    }
                 }
 
                 // Gesture layers, under the controls so buttons still get their taps.

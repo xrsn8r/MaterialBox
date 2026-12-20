@@ -16,6 +16,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.down
+import androidx.compose.ui.test.moveBy
+import androidx.compose.ui.test.up
 import androidx.compose.ui.unit.dp
 import app.materialbox.MaterialBoxApp
 import app.materialbox.data.PlayerEngine
@@ -123,5 +126,30 @@ class PlayerMiniTest {
         compose.onNodeWithContentDescription("Close player").performClick()
         settle()
         assertTrue(exited)
+    }
+
+    private fun videoViewSize(): Pair<Int, Int> {
+        fun find(v: android.view.View): android.view.View? =
+            if (v is androidx.media3.ui.PlayerView) v
+            else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val view = find(compose.activity.window.decorView)!!
+        return view.width to view.height
+    }
+
+    @Test fun videoIsNotResizedWhileDraggingToMini() {
+        swipeFraction(Offset(0.35f, 0.25f), Offset(0.35f, 0.95f))
+        val watchSize = videoViewSize()
+        val root = compose.onRoot().fetchSemanticsNode().size
+        val startY = root.width * 9f / 16f * 0.3f
+        compose.onRoot().performTouchInput { down(Offset(width * 0.5f, startY)); moveBy(Offset(0f, 60f)) }
+        val sizes = (1..4).map {
+            compose.onRoot().performTouchInput { moveBy(Offset(0f, height * 0.08f)) }
+            compose.waitForIdle()
+            videoViewSize()
+        }
+        compose.onRoot().performTouchInput { up() }
+        settle()
+        assertTrue(sizes.all { it == watchSize })
+        assertTrue(miniShown())
     }
 }
