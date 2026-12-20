@@ -27,12 +27,59 @@ object TrackMatcher {
         if (choice.off) return Pick.Off
         val lang = choice.language?.lowercase()
         val label = choice.label?.lowercase()
-        val match = tracks.firstOrNull { lang != null && it.language?.lowercase() == lang && it.label.lowercase() == label }
-            ?: tracks.firstOrNull { lang != null && it.language?.lowercase() == lang }
+        val sameLanguage = tracks.filter { lang != null && it.language?.lowercase() == lang }
+        val match = sameLanguage.firstOrNull { it.label.lowercase() == label }
+            // By language alone, prefer full subtitles over "Signs & Songs" / forced tracks.
+            ?: sameLanguage.firstOrNull { t -> PARTIAL.none { it in t.label.lowercase() } }
+            ?: sameLanguage.firstOrNull()
             ?: tracks.firstOrNull { label != null && it.label.lowercase() == label }
         return match?.let { Pick.Track(it.id) } ?: Pick.None
     }
+
+    private val PARTIAL = listOf("sign", "song", "forced")
 }
+
+/**
+ * Default audio and subtitle languages, one pair for anime and one for shows and movies.
+ * Values are language codes, [LanguageOptions.OFF] (subtitles only), or null for the player's own choice.
+ * A pick remembered for a particular show always wins over these.
+ */
+@Serializable
+data class DefaultLanguages(
+    val animeAudio: String? = "ja",
+    val animeSubs: String? = "en",
+    val otherAudio: String? = "en",
+    val otherSubs: String? = LanguageOptions.OFF,
+) {
+    fun audio(anime: Boolean) = if (anime) animeAudio else otherAudio
+    fun subs(anime: Boolean) = if (anime) animeSubs else otherSubs
+}
+
+object LanguageOptions {
+    const val OFF = "off"
+    private val common = listOf("ja", "en", "es", "fr", "de", "it", "pt", "ko", "zh", "hi", "ar", "ru")
+    val audio: List<String?> = listOf(null) + common
+    val subtitles: List<String?> = listOf(null, OFF) + common
+
+    fun name(code: String?): String = when (code) {
+        null -> "Player default"
+        OFF -> "Off"
+        else -> java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.ENGLISH).ifBlank { code }
+    }
+
+    /** The players name tracks with the device's display language, so match on that. */
+    fun choice(code: String?): TrackChoice? = when (code) {
+        null -> null
+        OFF -> TrackChoice(off = true)
+        else -> TrackChoice(language = java.util.Locale.forLanguageTag(code).displayLanguage)
+    }
+}
+
+/** This show's remembered picks, with the default languages filling any gap. */
+fun ShowTracks?.withDefaults(defaults: DefaultLanguages, anime: Boolean) = ShowTracks(
+    audio = this?.audio ?: LanguageOptions.choice(defaults.audio(anime)),
+    subtitle = this?.subtitle ?: LanguageOptions.choice(defaults.subs(anime)),
+)
 
 /** Sleep timer: a fixed number of minutes, or pause when the current episode ends. */
 sealed interface SleepTimer {

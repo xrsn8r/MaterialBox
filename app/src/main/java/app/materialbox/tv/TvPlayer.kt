@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import kotlinx.coroutines.flow.first
+import app.materialbox.player.withDefaults
 import androidx.compose.foundation.shape.CircleShape
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -154,7 +156,8 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
 
     // Remembered audio/subtitle picks for this show.
     LaunchedEffect(controller) {
-        val saved = container.settings.showTracks(request.item.id) ?: return@LaunchedEffect
+        val saved = container.settings.showTracks(request.item.id)
+            .withDefaults(container.settings.defaultLanguages.first(), anime = request.item.kind == MediaKind.ANIME)
         val pending = TrackType.entries.filter { saved.of(it) != null }.toMutableSet()
         val deadline = System.currentTimeMillis() + 20_000
         while (pending.isNotEmpty() && System.currentTimeMillis() < deadline) {

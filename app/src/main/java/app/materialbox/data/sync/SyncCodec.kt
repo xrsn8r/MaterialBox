@@ -70,6 +70,7 @@ object SyncCodec {
         "home_rows_hidden" to Type.STRING_SET,
         "hero_hidden_catalogs" to Type.STRING_SET,
         "show_tracks" to Type.STRING,
+        "default_languages" to Type.STRING,
         "recent_searches" to Type.STRING,
     )
 

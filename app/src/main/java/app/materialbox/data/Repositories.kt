@@ -321,6 +321,15 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun clearRecentSearches() = editRecent { emptyList() }
 
+    private val defaultLanguagesKey = stringPreferencesKey("default_languages")
+    val defaultLanguages: Flow<app.materialbox.player.DefaultLanguages> = context.dataStore.data.map { prefs ->
+        prefs[defaultLanguagesKey]?.let { runCatching { prefsJson.decodeFromString(app.materialbox.player.DefaultLanguages.serializer(), it) }.getOrNull() }
+            ?: app.materialbox.player.DefaultLanguages()
+    }
+    suspend fun setDefaultLanguages(value: app.materialbox.player.DefaultLanguages) {
+        context.dataStore.edit { it[defaultLanguagesKey] = prefsJson.encodeToString(app.materialbox.player.DefaultLanguages.serializer(), value) }
+    }
+
     private val showTracksKey = stringPreferencesKey("show_tracks")
     private val showTracksSerializer = kotlinx.serialization.builtins.MapSerializer(
         kotlinx.serialization.serializer<String>(), app.materialbox.player.ShowTracks.serializer(),

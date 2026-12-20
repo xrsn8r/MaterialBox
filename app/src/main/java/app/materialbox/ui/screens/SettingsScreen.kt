@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -281,6 +285,8 @@ fun SettingsScreen(
                 }
             }
             item { AnimeSkipSettings() }
+            item { SectionTitle("Default languages") }
+            item { DefaultLanguageSettings() }
             item {
                 val prefs by container.playerPrefs.collectAsStateWithLifecycle()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -653,6 +659,70 @@ private fun TmdbSettings() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clickable { uriHandler.openUri("https://www.themoviedb.org/settings/api") },
+        )
+    }
+}
+
+/** Audio and subtitle languages to use unless a show has its own remembered pick. */
+@Composable
+private fun DefaultLanguageSettings() {
+    val container = LocalAppContainer.current
+    val scope = rememberCoroutineScope()
+    val langs by container.settings.defaultLanguages.collectAsStateWithLifecycle(initialValue = app.materialbox.player.DefaultLanguages())
+    var editing by remember { mutableStateOf<Int?>(null) }
+    val rows = listOf(
+        "Anime audio" to langs.animeAudio,
+        "Anime subtitles" to langs.animeSubs,
+        "Shows & movies audio" to langs.otherAudio,
+        "Shows & movies subtitles" to langs.otherSubs,
+    )
+    Column(Modifier.fillMaxWidth()) {
+        rows.forEachIndexed { i, (label, value) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { editing = i }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(app.materialbox.player.LanguageOptions.name(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Text(
+            "Used by both players. Picking a different track while watching a show is remembered for that show and wins over these.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    editing?.let { i ->
+        val subs = i % 2 == 1
+        val options = if (subs) app.materialbox.player.LanguageOptions.subtitles else app.materialbox.player.LanguageOptions.audio
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(rows[i].first) },
+            text = {
+                LazyColumn {
+                    items(options.size) { j ->
+                        val code = options[j]
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                val updated = when (i) {
+                                    0 -> langs.copy(animeAudio = code)
+                                    1 -> langs.copy(animeSubs = code)
+                                    2 -> langs.copy(otherAudio = code)
+                                    else -> langs.copy(otherSubs = code)
+                                }
+                                scope.launch { container.settings.setDefaultLanguages(updated) }
+                                editing = null
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = code == rows[i].second, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(app.materialbox.player.LanguageOptions.name(code))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editing = null }) { Text("Close") } },
         )
     }
 }

@@ -179,6 +179,20 @@ fun TvSettings() {
             Choice("Skip openings (anime)", SkipMode.entries.map { it.label }, SkipMode.entries.indexOf(skipMode)) { i ->
                 scope.launch { container.settings.setSkipMode(SkipMode.entries[i]) }
             }
+            val langs by container.settings.defaultLanguages.collectAsStateWithLifecycle(initialValue = app.materialbox.player.DefaultLanguages())
+            val lo = app.materialbox.player.LanguageOptions
+            Choice("Anime audio", lo.audio.map(lo::name), lo.audio.indexOf(langs.animeAudio).coerceAtLeast(0)) { i ->
+                scope.launch { container.settings.setDefaultLanguages(langs.copy(animeAudio = lo.audio[i])) }
+            }
+            Choice("Anime subtitles", lo.subtitles.map(lo::name), lo.subtitles.indexOf(langs.animeSubs).coerceAtLeast(0)) { i ->
+                scope.launch { container.settings.setDefaultLanguages(langs.copy(animeSubs = lo.subtitles[i])) }
+            }
+            Choice("Shows & movies audio", lo.audio.map(lo::name), lo.audio.indexOf(langs.otherAudio).coerceAtLeast(0)) { i ->
+                scope.launch { container.settings.setDefaultLanguages(langs.copy(otherAudio = lo.audio[i])) }
+            }
+            Choice("Shows & movies subtitles", lo.subtitles.map(lo::name), lo.subtitles.indexOf(langs.otherSubs).coerceAtLeast(0)) { i ->
+                scope.launch { container.settings.setDefaultLanguages(langs.copy(otherSubs = lo.subtitles[i])) }
+            }
         }
 
         Section("Updates") {

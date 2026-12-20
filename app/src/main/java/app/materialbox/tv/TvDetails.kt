@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -151,14 +152,19 @@ private fun DetailsBody(
     }
 
     TvBackdrop(details.item.copy(background = details.background ?: details.item.background))
+    val scroll = rememberScrollState()
+    val scrollScope = rememberCoroutineScope()
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = TvTopMargin + 8.dp, bottom = 40.dp),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(top = TvTopMargin + 4.dp, bottom = 40.dp),
     ) {
+      // The title, buttons and episodes form the first screen: while focus is anywhere in it the
+      // page stays at the top, so the logo and artwork never scroll away.
+      Column(Modifier.onFocusChanged { if (it.hasFocus && scroll.value > 0) scrollScope.launch { scroll.animateScrollTo(0) } }) {
         Column(Modifier.padding(start = TvSideMargin).width(560.dp)) {
             val art = app.materialbox.ui.components.rememberTmdbArt(details.item)
             app.materialbox.ui.components.TitleLogo(
                 details.item, details.logo ?: details.item.logo ?: art?.logo,
-                maxHeight = 96.dp,
+                maxHeight = 80.dp,
                 textStyle = MaterialTheme.typography.displaySmall,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Start,
                 alignment = Alignment.CenterStart,
@@ -176,15 +182,11 @@ private fun DetailsBody(
                 Spacer(Modifier.height(6.dp))
                 Text(scores.joinToString("   "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
-            extra.tagline?.takeIf { it.isNotBlank() }?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, style = MaterialTheme.typography.titleSmall, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
-            }
             (details.description ?: extra.overview)?.let {
                 Spacer(Modifier.height(10.dp))
-                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (target != null) {
                     TvButton(target.second, Icons.Rounded.PlayArrow, primary = true, modifier = Modifier.focusRequester(playFocus)) {
@@ -200,7 +202,7 @@ private fun DetailsBody(
         }
 
         if (details.movie == null && seasons.isNotEmpty()) {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(16.dp))
             if (seasons.size > 1) {
                 LazyRow(
                     Modifier.focusRestorer(),
@@ -233,6 +235,7 @@ private fun DetailsBody(
                 }
             }
         }
+      }
         TvExtraSections(details, extra, onRelated)
     }
 }
@@ -254,9 +257,9 @@ private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun EpisodeCard(details: Details, ep: EpisodeItem, isWatched: Boolean, progress: Float?, onClick: () -> Unit) {
-    Column(Modifier.width(220.dp)) {
+    Column(Modifier.width(196.dp)) {
         Box(
-            Modifier.width(220.dp).height(124.dp)
+            Modifier.width(196.dp).height(110.dp)
                 .tvFocus(onClick = onClick)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
@@ -270,7 +273,7 @@ private fun EpisodeCard(details: Details, ep: EpisodeItem, isWatched: Boolean, p
                 ProgressLine(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp))
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(PlaybackPlanner.episodeLabel(details, ep), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

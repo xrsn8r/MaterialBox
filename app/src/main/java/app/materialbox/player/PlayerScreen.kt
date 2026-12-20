@@ -2,6 +2,8 @@
 
 package app.materialbox.player
 
+import kotlinx.coroutines.flow.first
+import app.materialbox.player.withDefaults
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -334,7 +336,8 @@ fun PlayerScreen(
 
     // Remembered audio/subtitle picks for this show, applied once the tracks appear.
     LaunchedEffect(controller) {
-        val saved = container.settings.showTracks(request.item.id) ?: return@LaunchedEffect
+        val saved = container.settings.showTracks(request.item.id)
+            .withDefaults(container.settings.defaultLanguages.first(), anime = request.item.kind == MediaKind.ANIME)
         val pending = TrackType.entries.filter { saved.of(it) != null }.toMutableSet()
         val deadline = System.currentTimeMillis() + 20_000
         while (pending.isNotEmpty() && System.currentTimeMillis() < deadline) {
@@ -1081,11 +1084,13 @@ fun PlayerScreen(
                 val cornerPadding = Modifier
                     .align(Alignment.BottomEnd)
                     .then(if (layoutFull) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
-                    .padding(end = if (layoutFull) 24.dp else 12.dp, bottom = if (layoutFull) 112.dp else 64.dp)
+                    .padding(end = if (layoutFull) 24.dp else 12.dp, bottom = if (layoutFull) 112.dp else 16.dp)
 
                 // Skip opening/ending, bottom right above the seek bar.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible && m == 0f,
+                    visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible && m == 0f &&
+                        // The small watch-view player has no room for both: the controls win while they show.
+                        (layoutFull || !controlsVisible),
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = cornerPadding,
@@ -1093,20 +1098,20 @@ fun PlayerScreen(
                     val seg = activeSegment
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Not wanted this time: hide the button for this segment.
-                        GlassIconButton(haze, onClick = { seg?.let { dismissedSegments += it } }, size = 40.dp) {
-                            Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(20.dp))
+                        GlassIconButton(haze, onClick = { seg?.let { dismissedSegments += it } }, size = if (layoutFull) 40.dp else 32.dp) {
+                            Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(if (layoutFull) 20.dp else 16.dp))
                         }
                         Row(
                             Modifier
-                                .height(if (layoutFull) 48.dp else 40.dp)
+                                .height(if (layoutFull) 48.dp else 32.dp)
                                 .glass(haze, CircleShape)
                                 .clickable { seg?.let { controller.seekTo(it.endMs) } }
-                                .padding(horizontal = 18.dp),
+                                .padding(horizontal = if (layoutFull) 18.dp else 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White)
-                            Text(seg?.kind?.label ?: "Skip", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (layoutFull) 24.dp else 18.dp))
+                            Text(seg?.kind?.label ?: "Skip", color = Color.White, style = if (layoutFull) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -1561,7 +1566,7 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GlassIconButton(haze, onBack) {
+            GlassIconButton(haze, onBack, size = if (compact) 36.dp else 48.dp) {
                 // Watch view: minimise to the mini-player. Fullscreen: back to the watch view.
                 if (compact) Icon(Icons.Rounded.ExpandMore, "Minimise") else Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
             }
@@ -1572,20 +1577,22 @@ private fun Controls(
             }
             // One glass pill for the player switch and track pickers.
             Row(
-                Modifier.height(48.dp).glass(haze, CircleShape).padding(horizontal = 4.dp),
+                Modifier.height(if (compact) 36.dp else 48.dp).glass(haze, CircleShape).padding(horizontal = if (compact) 2.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    Modifier.clip(CircleShape).clickable { onOpen(Sheet.ENGINE) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    Modifier.clip(CircleShape).clickable { onOpen(Sheet.ENGINE) }.padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 6.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(Icons.Rounded.SwapHoriz, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Text(engine.label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    Text(engine.label, color = Color.White, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.2f)))
-                IconButton(onClick = { onOpen(Sheet.AUDIO) }) { Icon(Icons.Rounded.RecordVoiceOver, "Audio language", tint = Color.White) }
-                IconButton(onClick = { onOpen(Sheet.SUBTITLES) }) { Icon(Icons.Rounded.ClosedCaption, "Subtitles", tint = Color.White) }
+                val pillButton = if (compact) Modifier.size(34.dp) else Modifier
+                val pillIcon = if (compact) Modifier.size(19.dp) else Modifier
+                IconButton(onClick = { onOpen(Sheet.AUDIO) }, modifier = pillButton) { Icon(Icons.Rounded.RecordVoiceOver, "Audio language", tint = Color.White, modifier = pillIcon) }
+                IconButton(onClick = { onOpen(Sheet.SUBTITLES) }, modifier = pillButton) { Icon(Icons.Rounded.ClosedCaption, "Subtitles", tint = Color.White, modifier = pillIcon) }
                 if (speed != 1f) {
                     Text(
                         speedLabel(speed),
@@ -1594,13 +1601,14 @@ private fun Controls(
                         modifier = Modifier.clip(CircleShape).clickable { onOpen(Sheet.SPEED) }.padding(horizontal = 10.dp, vertical = 12.dp),
                     )
                 } else {
-                    IconButton(onClick = { onOpen(Sheet.SPEED) }) { Icon(Icons.Rounded.Speed, "Playback speed", tint = Color.White) }
+                    IconButton(onClick = { onOpen(Sheet.SPEED) }, modifier = pillButton) { Icon(Icons.Rounded.Speed, "Playback speed", tint = Color.White, modifier = pillIcon) }
                 }
-                IconButton(onClick = { onOpen(Sheet.SLEEP) }) {
+                IconButton(onClick = { onOpen(Sheet.SLEEP) }, modifier = pillButton) {
                     Icon(
                         Icons.Rounded.Bedtime,
                         if (sleepActive) "Sleep timer on" else "Sleep timer",
                         tint = if (sleepActive) MaterialTheme.colorScheme.primary else Color.White,
+                        modifier = pillIcon,
                     )
                 }
             }
@@ -1608,23 +1616,23 @@ private fun Controls(
 
         Row(
             Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 28.dp else 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 24.dp else 36.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(haze, { onSeekBy(-10_000) }, size = if (compact) 44.dp else 60.dp) {
-                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(if (compact) 24.dp else 30.dp))
+            GlassIconButton(haze, { onSeekBy(-10_000) }, size = if (compact) 38.dp else 60.dp) {
+                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(if (compact) 20.dp else 30.dp))
             }
-            GlassIconButton(haze, onTogglePlay, size = if (compact) 60.dp else 84.dp) {
+            GlassIconButton(haze, onTogglePlay, size = if (compact) 50.dp else 84.dp) {
                 AnimatedContent(state.isPlaying, label = "playPause") { playing ->
                     Icon(
                         if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (playing) "Pause" else "Play",
-                        modifier = Modifier.size(if (compact) 32.dp else 44.dp),
+                        modifier = Modifier.size(if (compact) 28.dp else 44.dp),
                     )
                 }
             }
-            GlassIconButton(haze, { onSeekBy(10_000) }, size = if (compact) 44.dp else 60.dp) {
-                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(if (compact) 24.dp else 30.dp))
+            GlassIconButton(haze, { onSeekBy(10_000) }, size = if (compact) 38.dp else 60.dp) {
+                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(if (compact) 20.dp else 30.dp))
             }
         }
 
