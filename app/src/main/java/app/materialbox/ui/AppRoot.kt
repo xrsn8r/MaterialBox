@@ -248,7 +248,11 @@ fun AppRoot(
 
         SnackbarHost(
             snackbar,
-            Modifier.align(Alignment.BottomCenter).padding(bottom = if (showBar) padding.calculateBottomPadding() else navInset),
+            Modifier.align(Alignment.BottomCenter).padding(
+                bottom = (if (showBar) padding.calculateBottomPadding() else navInset) +
+                    // Clear of the mini-player when it's showing.
+                    if (PlayerSession.active && !PlayerSession.covering) 88.dp else 0.dp,
+            ),
         )
 
         // The player sits above everything, so it can shrink to a mini-player while you browse.
@@ -264,6 +268,9 @@ fun AppRoot(
             }
         }
 
+        // New version found: a banner slides down from the top (hidden while the player fills the screen).
+        UpdateBanner(container.updates, visible = !(PlayerSession.active && PlayerSession.covering), modifier = Modifier.align(Alignment.TopCenter))
+
         ProfilePickerAtLaunch()
     }
     }
@@ -271,6 +278,8 @@ fun AppRoot(
 
     val updateState by container.updates.state.collectAsStateWithLifecycle()
     UpdateDialog(updateState, container.updates)
+    WhatsNewSheet(container.updates)
+    LaunchedEffect(Unit) { container.updates.checkWhatsNew(app.materialbox.BuildConfig.VERSION_NAME) }
     LaunchedEffect(updateState) {
         (updateState as? UpdateState.Failed)?.let { snackbar.showSnackbar(it.message) }
     }

@@ -31,6 +31,32 @@ class UpdateController(
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state
     private val lastCheckKey = longPreferencesKey("update_last_check")
+    private val lastSeenKey = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
+
+    /** Notes for the version just installed, shown once after an update (not after a fresh install). */
+    val whatsNew = kotlinx.coroutines.flow.MutableStateFlow<WhatsNew?>(null)
+
+    data class WhatsNew(val version: String, val notes: String)
+
+    fun checkWhatsNew(current: String) {
+        scope.launch {
+            val seen = context.dataStore.data.first()[lastSeenKey]
+            if (seen == current) return@launch
+            if (seen != null) {
+                val notes = updater.notesFor(current) ?: return@launch // try again next launch
+                whatsNew.value = WhatsNew(current, notes)
+            }
+            context.dataStore.edit { it[lastSeenKey] = current }
+        }
+    }
+
+    /** Opens the notes for [current] on request (Settings). */
+    fun showWhatsNew(current: String, onUnavailable: () -> Unit) {
+        scope.launch {
+            val notes = updater.notesFor(current)
+            if (notes == null) onUnavailable() else whatsNew.value = WhatsNew(current, notes)
+        }
+    }
 
     init {
         scope.launch {

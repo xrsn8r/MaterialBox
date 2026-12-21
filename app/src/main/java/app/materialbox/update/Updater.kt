@@ -60,6 +60,20 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         @SerialName("browser_download_url") val url: String,
     )
 
+    /** The release notes published with [version], or null if there are none or GitHub can't be reached. */
+    suspend fun notesFor(version: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url("https://api.github.com/repos/$REPO/releases/tags/v$version")
+                .header("Accept", "application/vnd.github+json")
+                .build()
+            http.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                json.decodeFromString(GhRelease.serializer(), res.body.string()).body
+            }
+        }.getOrNull()?.let(::cleanNotes)?.takeIf { it.isNotBlank() }
+    }
+
     /** Returns the newest release if it is newer than the installed version, else null. */
     suspend fun check(includePrereleases: Boolean = false): UpdateInfo? = withContext(Dispatchers.IO) {
         val request = Request.Builder()
@@ -215,3 +229,8 @@ class InstallResultReceiver : BroadcastReceiver() {
 object UpdateEvents {
     val failures = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
 }
+
+/** Release notes without GitHub's changelog link. */
+fun cleanNotes(raw: String): String = raw.lines()
+    .filterNot { it.trim().startsWith("**Full Changelog**") }
+    .joinToString("\n").trim()

@@ -406,6 +406,16 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            item {
+                val snack = androidx.compose.ui.platform.LocalContext.current
+                OutlinedButton(onClick = {
+                    container.updates.showWhatsNew(BuildConfig.VERSION_NAME) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            android.widget.Toast.makeText(snack, "Release notes aren't available right now", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("What's new in ${BuildConfig.VERSION_NAME}") }
+            }
             }
         }
     }

@@ -1130,7 +1130,7 @@ fun PlayerScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Not wanted this time: hide the button for this segment.
                         GlassIconButton(haze, onClick = { seg?.let { dismissedSegments += it } }, size = if (layoutFull) 40.dp else 32.dp) {
-                            Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(if (layoutFull) 20.dp else 16.dp))
+                            Icon(Icons.Rounded.Close, "Hide skip button", tint = Color.White, modifier = Modifier.size(if (layoutFull) 20.dp else 16.dp))
                         }
                         Row(
                             Modifier
@@ -1554,7 +1554,7 @@ private fun GlassIconButton(
     content: @Composable () -> Unit,
 ) {
     Box(
-        Modifier.size(size).glass(haze, CircleShape).clickable(onClick = onClick),
+        Modifier.size(size).glass(haze, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { CompositionLocalProvider(LocalContentColor provides Color.White) { content() } }
 }

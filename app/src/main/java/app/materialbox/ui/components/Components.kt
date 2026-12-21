@@ -1,5 +1,10 @@
 package app.materialbox.ui.components
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.CloudOff
@@ -138,6 +143,73 @@ fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Mod
         ) {
             items(row.items, key = { it.id }) { item ->
                 PosterCard(item, onClick = { onOpen(item) }, rowKey = row.key)
+            }
+        }
+    }
+}
+
+/** A friendly empty screen: an icon in a soft circle, a title and a short explanation. */
+@Composable
+fun EmptyState(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
+    Column(
+        modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(88.dp)
+                .background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(40.dp))
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        action?.invoke()
+    }
+}
+
+/** A softly pulsing placeholder block for content that's still loading. */
+@Composable
+fun Placeholder(modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.medium) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "placeholder")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.9f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(900),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "alpha",
+    )
+    Box(modifier.graphicsLayer { this.alpha = alpha }.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape))
+}
+
+/** Rows of poster placeholders, for Home and search while they load. */
+@Composable
+fun PosterRowsPlaceholder(modifier: Modifier = Modifier, rows: Int = 3, posterWidth: androidx.compose.ui.unit.Dp = 120.dp) {
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        repeat(rows) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Placeholder(Modifier.padding(start = 16.dp).width(140.dp).height(20.dp), MaterialTheme.shapes.small)
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(start = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    repeat(4) { Placeholder(Modifier.width(posterWidth).height(posterWidth * 1.5f)) }
+                }
             }
         }
     }

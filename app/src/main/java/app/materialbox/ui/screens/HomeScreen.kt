@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.PosterRowsPlaceholder
+import app.materialbox.ui.components.Placeholder
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.drop
 import app.materialbox.ui.components.toUi
@@ -164,7 +166,10 @@ fun HomeScreen(
         return
     }
     when (val s = state) {
-        UiState.Loading -> LoadingBox()
+        UiState.Loading -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            Placeholder(Modifier.fillMaxWidth().height(460.dp), androidx.compose.ui.graphics.RectangleShape)
+            PosterRowsPlaceholder(rows = 2)
+        }
         is UiState.Error -> ErrorBox(s, onRetry = { vm.load() })
         is UiState.Ready -> PullToRefreshBox(
             isRefreshing = refreshing,

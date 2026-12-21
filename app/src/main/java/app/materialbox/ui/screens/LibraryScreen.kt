@@ -1,5 +1,10 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.VideoLibrary
+import app.materialbox.ui.components.EmptyState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
@@ -133,14 +138,12 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
 
     Column(Modifier.fillMaxSize()) {
         if (nothing) {
-            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "Things you start watching show up here so you can pick up where you left off. " +
-                        "Tap the bookmark on any title to save it to your watchlist.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            EmptyState(
+                Icons.Rounded.VideoLibrary,
+                "Your library is empty",
+                "Things you start watching show up here so you can pick up where you left off. " +
+                    "Tap the bookmark on any title to save it to your watchlist.",
+            )
             return@Column
         }
         LibraryFilters(
@@ -236,14 +239,12 @@ private fun CalendarTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Un
     val list = entries
     when {
         list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) }
-        list.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(
-                "New episodes of shows you're watching, have on your watchlist or follow on Simkl show up here, " +
-                    "from a week ago to two months ahead.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        list.isEmpty() -> EmptyState(
+            Icons.Rounded.CalendarMonth,
+            "No upcoming episodes",
+            "New episodes of shows you're watching or have on your watchlist show up here, " +
+                "from a week ago to two months ahead.",
+        )
         else -> {
             val today = LocalDate.now()
             LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
@@ -296,13 +297,11 @@ private fun DownloadsTab(contentPadding: PaddingValues, onPlay: () -> Unit) {
         }
     }
     if (records.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(
-                "Download an episode or movie with the download button next to a stream. Downloads play without a connection.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        EmptyState(
+            Icons.Rounded.DownloadForOffline,
+            "No downloads",
+            "Download an episode or movie with the download button next to a stream. Downloads play without a connection.",
+        )
         return
     }
     LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
@@ -427,13 +426,7 @@ private fun HistoryTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Uni
     var clearing by remember { mutableStateOf(false) }
     val entries = log ?: return
     if (entries.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(
-                "Episodes and films you watch are listed here, newest first.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        EmptyState(Icons.Rounded.History, "Nothing watched yet", "Episodes and films you watch are listed here, newest first.")
         return
     }
     if (clearing) {

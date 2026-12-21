@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.SearchOff
+import app.materialbox.ui.components.EmptyState
+import app.materialbox.ui.components.PosterRowsPlaceholder
 import kotlinx.coroutines.flow.combine
 import app.materialbox.ui.components.ErrorBox
 import app.materialbox.ui.components.toUi
@@ -172,10 +175,10 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
                 onRemove = vm::forget,
                 onClear = vm::clearRecent,
             )
-            UiState.Loading -> LoadingBox()
+            UiState.Loading -> PosterRowsPlaceholder(Modifier.padding(top = 8.dp), rows = 2)
             is UiState.Error -> ErrorBox(r, onRetry = vm::retry)
             is UiState.Ready -> if (r.data.isEmpty()) {
-                Hint("No results for \"${query.trim()}\".")
+                EmptyState(Icons.Rounded.SearchOff, "No results", "Nothing in your addons' catalogs matches \"${query.trim()}\". Try a different spelling or a shorter name.")
             } else {
                 val all = r.data.flatMap { it.items }
                 val kinds = MediaKind.entries.filter { k -> all.any { it.kind == k } }
