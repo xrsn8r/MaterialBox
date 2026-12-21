@@ -1,5 +1,10 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -131,6 +136,7 @@ fun ProfilePicker(profiles: List<SyncProfile>, current: String?, onDone: () -> U
     var locked by remember { mutableStateOf<SyncProfile?>(null) }
     fun choose(p: SyncProfile) = scope.launch { sync.switchTo(p); onDone() }
     Box(Modifier.fillMaxSize(), Alignment.Center) {
+        GradientGrainBackground(profiles.map { Color(it.color) })
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(36.dp)) {
             Text("Who's watching?", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
             val l = locked
@@ -185,4 +191,55 @@ private fun PinPad(profile: SyncProfile, onCancel: () -> Unit, onUnlocked: () ->
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         TextButton(onClick = onCancel) { Text("Back") }
     }
+}
+
+
+/** A slowly drifting mesh of soft colour blobs (from the profiles' colours) with film grain on top, like the phone. */
+@Composable
+private fun GradientGrainBackground(colors: List<Color>) {
+    val bg = MaterialTheme.colorScheme.background
+    val dark = bg.luminance() < 0.5f
+    val palette = (colors.distinct() + MaterialTheme.colorScheme.primary + MaterialTheme.colorScheme.tertiary).take(4)
+    val t by androidx.compose.animation.core.rememberInfiniteTransition(label = "mesh").animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(24_000, easing = androidx.compose.animation.core.LinearEasing),
+            androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = "t",
+    )
+    val grain = remember { grainBrush() }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        drawRect(bg)
+        val w = size.width; val h = size.height
+        val r = maxOf(w, h) * 0.42f
+        val anchors = listOf(Offset(0.05f, 0.12f), Offset(0.98f, 0.34f), Offset(0.1f, 0.78f), Offset(0.92f, 1.02f))
+        palette.forEachIndexed { i, c ->
+            val a = anchors[i % anchors.size]
+            val speed = 1f + i * 0.35f
+            val center = Offset(
+                w * (a.x + 0.12f * kotlin.math.cos(t * speed + i * 1.7f)),
+                h * (a.y + 0.08f * kotlin.math.sin(t * speed + i * 2.3f)),
+            )
+            val alpha = if (dark) 0.34f else 0.32f
+            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = alpha), c.copy(alpha = 0f)), center, r), r, center)
+        }
+        drawRect(Brush.radialGradient(listOf(Color.Transparent, bg.copy(alpha = if (dark) 0.9f else 0.5f)), Offset(w / 2, h / 2), maxOf(w, h) * 0.7f))
+        drawRect(grain, alpha = if (dark) 0.12f else 0.08f, blendMode = androidx.compose.ui.graphics.BlendMode.Overlay)
+    }
+}
+
+/** A small tile of random grey noise, repeated across the screen. */
+private fun grainBrush(): androidx.compose.ui.graphics.ShaderBrush {
+    val n = 160
+    val rnd = java.util.Random(7)
+    val bytes = ByteArray(n * n * 4)
+    for (i in 0 until n * n) {
+        val v = rnd.nextInt(256).toByte()
+        bytes[i * 4] = v; bytes[i * 4 + 1] = v; bytes[i * 4 + 2] = v; bytes[i * 4 + 3] = 0xFF.toByte()
+    }
+    val image = org.jetbrains.skia.Image.makeRaster(org.jetbrains.skia.ImageInfo.makeN32Premul(n, n), bytes, n * 4)
+    return androidx.compose.ui.graphics.ShaderBrush(
+        androidx.compose.ui.graphics.ImageShader(image.toComposeImageBitmap(), androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated),
+    )
 }

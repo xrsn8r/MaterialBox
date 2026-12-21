@@ -1,5 +1,12 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,7 +67,7 @@ import java.awt.Frame
 
 @Composable
 fun SettingsScreen() {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 40.dp, end = 40.dp, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = TopBarHeight, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         item { Card("Account") { AccountSection() } }
         item { Card("Addons") { AddonsSection() } }
         item { Card("Appearance") { AppearanceSection() } }
@@ -185,6 +192,24 @@ private fun AppearanceSection() {
                 Text(m.name.lowercase().replaceFirstChar { it.uppercase() })
             }
         }
+    }
+    val accentName by c.settings.accent.collectAsState("VIOLET")
+    Text("Colour")
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Accent.entries.forEach { a ->
+            val selected = a.name == accentName
+            val swatch = remember(a) { schemeFor(a.seed.toInt(), dark = true).primary }
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(swatch)
+                        .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                        .clickable { scope.launch { c.settings.setAccent(a.name) } }
+                        .semantics { contentDescription = a.label },
+                    Alignment.Center,
+                ) {
+                    if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = Color.Black.copy(alpha = 0.75f))
+                }
+        }
+        Text(Accent.entries.firstOrNull { it.name == accentName }?.label ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text("Pure black"); Hint("True black backgrounds in dark mode.") }

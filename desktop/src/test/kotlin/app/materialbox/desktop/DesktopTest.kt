@@ -103,4 +103,33 @@ class DesktopTest {
             assertEquals(ThemeMode.DARK, b.settings.themeMode.first())
         }
     }
+
+    /** The "Who's watching?" screen draws its colour background (it was plain black). */
+    @Test fun profilePickerHasItsColourBackground() {
+        val container = AppContainer(tmp())
+        val profiles = listOf(
+            app.materialbox.data.sync.SyncProfile("a", "Christian", 0xFFE57373),
+            app.materialbox.data.sync.SyncProfile("b", "Guest", 0xFF64B5F6),
+        )
+        val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
+            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides container) {
+                app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = false) {
+                    app.materialbox.desktop.ui.ProfilePicker(profiles, current = "a") {}
+                }
+            }
+        }
+        val image = scene.render(2_000_000_000L)
+        scene.close()
+        val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
+        System.getenv("MB_SHOTS")?.let { dir ->
+            java.io.File(dir, "desk-picker.png").writeBytes(image.encodeToData()!!.bytes)
+        }
+        // A colourful pixel near the top-left blob, which a plain background wouldn't have.
+        val colourful = (0 until 400 step 20).any { x -> (0 until 300 step 20).any { y ->
+            val c = bitmap.getColor(x, y)
+            val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+            maxOf(r, g, b) - minOf(r, g, b) > 12
+        } }
+        assertTrue(colourful, "expected the drifting colour background")
+    }
 }

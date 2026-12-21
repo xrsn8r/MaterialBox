@@ -149,7 +149,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                 }
             }
         }
-        FilledTonalIconButton(onClick = { nav.back() }, Modifier.padding(20.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        FilledTonalIconButton(onClick = { nav.back() }, Modifier.padding(start = 20.dp, top = TopBarHeight + 4.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
     }
 
     val ep = picking

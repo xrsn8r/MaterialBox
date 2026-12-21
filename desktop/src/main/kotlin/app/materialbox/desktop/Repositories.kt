@@ -140,6 +140,10 @@ class SettingsStore(private val store: JsonPrefStore, private val json: Json) {
     suspend fun setThemeMode(m: ThemeMode) = store.edit { it["theme_mode"] = m.name }
 
     val pureBlack: Flow<Boolean> = store.data.map { it["pure_black"] as? Boolean ?: false }
+
+    /** Accent colour name (see ui.Accent). Device-only: the phone takes its colours from the wallpaper. */
+    val accent: Flow<String> = store.data.map { it["desktop_accent"] as? String ?: "VIOLET" }
+    suspend fun setAccent(name: String) = store.edit { it["desktop_accent"] = name }
     suspend fun setPureBlack(on: Boolean) = store.edit { it["pure_black"] = on }
 
     val defaultLanguages: Flow<DefaultLanguages> = store.data.map { p ->

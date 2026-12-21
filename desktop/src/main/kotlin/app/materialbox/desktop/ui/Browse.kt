@@ -1,5 +1,7 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.model.MediaItem
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,13 +100,13 @@ fun HomeScreen(nav: Nav) {
         }
         rows.isEmpty() && HomeState.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         rows.isEmpty() && HomeState.error != null -> Empty("Couldn't load Home", HomeState.error!!) { Button(onClick = ::load) { Text("Try again") } }
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (hero == null) TopBarHeight else 0.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
             hero?.let { h ->
                 item(key = "hero") {
-                    Box(Modifier.fillMaxWidth().height(460.dp)) {
-                        Backdrop(h.background, 460.dp)
+                    Box(Modifier.fillMaxWidth().height(540.dp)) {
+                        Backdrop(h.background, 540.dp)
                         Column(Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 24.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(h.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 2)
+                            HeroTitle(h)
                             listOfNotNull(h.year, h.genres.take(3).joinToString(" · ").ifBlank { null }, h.rating?.let { "★ $it" }).joinToString("   ").takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -163,7 +165,7 @@ fun SearchScreen(nav: Nav) {
             SearchState.loading = false
         }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 40.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = TopBarHeight)) {
         OutlinedTextField(
             query, { query = it }, Modifier.widthIn(max = 640.dp).fillMaxWidth().focusRequester(focus)
                 .onEnter { search(query) },
@@ -228,7 +230,7 @@ fun LibraryScreen(nav: Nav) {
         Empty("Your library is empty", "Titles you start watching and ones you save to your watchlist show up here, and sync with your other devices.")
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = TopBarHeight + 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
         if (cont.isNotEmpty()) item {
             ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
                 ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
@@ -246,3 +248,35 @@ fun LibraryScreen(nav: Nav) {
     }
 }
 
+
+
+/** Logos the addon gives on a title's details page, kept so the banner doesn't fetch them twice. */
+private val heroLogos = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/**
+ * The banner's title as the show's stylised logo, like the details page. Catalog entries rarely
+ * carry the logo, so it comes from the addon's details for the title (fetched once); plain text
+ * shows until then, or if there is no logo.
+ */
+@Composable
+private fun HeroTitle(item: MediaItem) {
+    val c = LocalContainer.current
+    val logo by androidx.compose.runtime.produceState(item.logo ?: heroLogos[item.id], item.id) {
+        if (value == null) {
+            runCatching { c.content.details(item).logo }.getOrNull()?.let { heroLogos[item.id] = it; value = it }
+        }
+    }
+    var failed by remember(logo) { mutableStateOf(false) }
+    val url = logo
+    if (url != null && !failed) {
+        coil3.compose.AsyncImage(
+            url, item.title,
+            Modifier.heightIn(max = 130.dp).widthIn(max = 480.dp),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            alignment = Alignment.CenterStart,
+            onError = { failed = true },
+        )
+    } else {
+        Text(item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 2)
+    }
+}

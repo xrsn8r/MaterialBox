@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -81,12 +82,24 @@ class Nav {
 }
 
 @Composable
-fun App(container: AppContainer) {
+fun App(container: AppContainer, chrome: WindowChrome? = null) {
     val mode by container.settings.themeMode.collectAsState(app.materialbox.desktop.ThemeMode.SYSTEM)
     val pureBlack by container.settings.pureBlack.collectAsState(false)
-    CompositionLocalProvider(LocalContainer provides container) {
-        MaterialBoxTheme(mode, pureBlack) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() }
+    val accentName by container.settings.accent.collectAsState("VIOLET")
+    val accent = Accent.entries.firstOrNull { it.name == accentName } ?: Accent.VIOLET
+    CompositionLocalProvider(LocalContainer provides container, LocalWindowChrome provides chrome) {
+        MaterialBoxTheme(mode, pureBlack, accent) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Box(Modifier.fillMaxSize()) {
+                    Root()
+                    if (chrome != null) {
+                        WindowButtons(chrome, Modifier.align(Alignment.TopEnd))
+                        ResizeEdges(chrome)
+                        // A hairline edge so the frameless window stands out from what's behind it.
+                        if (!chrome.maximized) Box(Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
+                    }
+                }
+            }
         }
     }
 }
@@ -108,9 +121,18 @@ private fun Root() {
 
     when {
         addons == null -> Unit
-        !account.signedIn && addons!!.isEmpty() && !skippedWelcome -> Welcome(onSkip = { skippedWelcome = true })
-        account.signedIn && !pickedProfile && ask && profiles.size > 1 -> ProfilePicker(profiles, current = account.profileId) { pickedProfile = true }
+        !account.signedIn && addons!!.isEmpty() && !skippedWelcome -> DragStrip { Welcome(onSkip = { skippedWelcome = true }) }
+        account.signedIn && !pickedProfile && ask && profiles.size > 1 -> DragStrip { ProfilePicker(profiles, current = account.profileId) { pickedProfile = true } }
         else -> Main()
+    }
+}
+
+/** Full-screen pages without the top bar still need somewhere to grab the window. */
+@Composable
+private fun DragStrip(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        content()
+        Box(Modifier.fillMaxWidth().height(40.dp).windowDrag(LocalWindowChrome.current))
     }
 }
 
@@ -125,9 +147,8 @@ private fun Main() {
             if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) nav.back() else false
         },
     ) {
-        Column(Modifier.fillMaxSize()) {
-            TopBar(nav)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize()) {
                 AnimatedContent(nav.stack.lastOrNull() to nav.tab, transitionSpec = { fadeIn() togetherWith fadeOut() }) { (top, tab) ->
                     if (top != null) DetailsScreen(top, nav)
                     else when (tab) {
@@ -138,6 +159,8 @@ private fun Main() {
                     }
                 }
             }
+            // The top bar floats over the page and fades into it, so artwork runs up behind it.
+            TopBar(nav)
         }
         AnimatedVisibility(now != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
             now?.let { NowPlayingBar(it, nav) }
@@ -153,12 +176,22 @@ private fun Main() {
     }
 }
 
+/** Height of the top bar; pages pad their content by this so it starts below the bar. */
+val TopBarHeight = 72.dp
+
 @Composable
 private fun TopBar(nav: Nav) {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val account by c.sync.state.collectAsState()
-    Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val bg = MaterialTheme.colorScheme.background
+    Row(
+        Modifier.fillMaxWidth().height(TopBarHeight + 28.dp)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to bg.copy(alpha = 0.92f), 0.5f to bg.copy(alpha = 0.7f), 1f to bg.copy(alpha = 0f)))
+            .windowDrag(LocalWindowChrome.current)
+            .padding(start = 28.dp, end = if (LocalWindowChrome.current != null) 156.dp else 28.dp, bottom = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text("MaterialBox", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(28.dp))
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
