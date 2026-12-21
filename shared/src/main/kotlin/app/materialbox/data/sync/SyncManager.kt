@@ -1,16 +1,14 @@
 package app.materialbox.data.sync
 
 import kotlinx.coroutines.flow.Flow
-import android.content.Context
-import android.os.Build
-import androidx.datastore.preferences.core.MutablePreferences
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.stringSetPreferencesKey
-import app.materialbox.data.dataStore
+import app.materialbox.data.PrefKey
+import app.materialbox.data.PrefStore
+import app.materialbox.data.booleanKey
+import app.materialbox.data.get
+import app.materialbox.data.longKey
+import app.materialbox.data.remove
+import app.materialbox.data.set
+import app.materialbox.data.stringKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -72,43 +70,47 @@ data class SyncAccount(
 class SyncException(message: String) : IOException(message)
 
 /**
- * Keeps this phone's library and settings in step with the MaterialBox sync server (server/).
+ * Keeps this device's library and settings in step with the MaterialBox sync server (server/).
  * The server is the source of truth: local changes are sent a few seconds after they happen,
  * and other devices' changes are fetched when the app comes to the front.
  */
 @OptIn(FlowPreview::class)
 class SyncManager(
-    private val context: Context,
+    private val store: PrefStore,
+    /** Where sync snapshots are kept (the app's private files). */
+    private val dir: File,
+    /** How this device appears in the account's device list, e.g. "Google Pixel 9 Pro". */
+    private val deviceName: () -> String,
     private val http: OkHttpClient,
     private val json: Json,
     private val scope: CoroutineScope,
     /** Called after a sync changed the addon list, so missing addon manifests can be fetched. */
     private val onAddonsChanged: suspend () -> Unit = {},
 ) {
-    private val serverKey = stringPreferencesKey("sync_server")
-    private val tokenKey = stringPreferencesKey("sync_token")
-    private val profileKey = stringPreferencesKey("sync_profile")
-    private val profileNameKey = stringPreferencesKey("sync_profile_name")
-    private val sinceProfileKey = longPreferencesKey("sync_since_profile")
-    private val sinceAccountKey = longPreferencesKey("sync_since_account")
-    private val lastSyncKey = longPreferencesKey("sync_last")
-    private val profilesKey = stringPreferencesKey("sync_profiles")
-    private val askKey = booleanPreferencesKey("sync_ask_profile")
+    private val serverKey = stringKey("sync_server")
+    private val tokenKey = stringKey("sync_token")
+    private val profileKey = stringKey("sync_profile")
+    private val profileNameKey = stringKey("sync_profile_name")
+    private val sinceProfileKey = longKey("sync_since_profile")
+    private val sinceAccountKey = longKey("sync_since_account")
+    private val lastSyncKey = longKey("sync_last")
+    private val profilesKey = stringKey("sync_profiles")
+    private val askKey = booleanKey("sync_ask_profile")
 
     private val _state = MutableStateFlow(SyncAccount())
     val state: StateFlow<SyncAccount> = _state
     private val lock = Mutex()
     private var pending: Job? = null
-    private val snapshotDir = File(context.filesDir, "sync")
+    private val snapshotDir = File(dir, "sync")
 
     init {
         scope.launch {
-            val prefs = context.dataStore.data.first()
+            val prefs = store.data.first()
             publish(prefs)
             // Sync a few seconds after anything synced changes on this device.
             val owned = SyncCodec.ownedPrefs(SyncScope.PROFILE) + SyncCodec.ownedPrefs(SyncScope.ACCOUNT)
-            context.dataStore.data
-                .map { p -> p.asMap().filterKeys { it.name in owned }.mapKeys { it.key.name } }
+            store.data
+                .map { p -> p.filterKeys { it in owned } }
                 .distinctUntilChanged()
                 .drop(1)
                 .debounce(3_000)
@@ -116,7 +118,7 @@ class SyncManager(
         }
     }
 
-    private fun publish(prefs: Preferences, syncing: Boolean = _state.value.syncing, error: String? = _state.value.error) {
+    private fun publish(prefs: Map<String, Any>, syncing: Boolean = _state.value.syncing, error: String? = _state.value.error) {
         _state.value = SyncAccount(
             server = prefs[serverKey],
             signedIn = prefs[tokenKey] != null,
@@ -172,14 +174,14 @@ class SyncManager(
     }
 
     private suspend fun finishSignIn(server: String, reply: LoginReply): List<SyncProfile> {
-        context.dataStore.edit {
+        store.edit {
             it[serverKey] = server
             it[tokenKey] = reply.token
             it[profilesKey] = json.encodeToString(ListSerializer(SyncProfile.serializer()), reply.profiles)
         }
         // One profile: use it straight away. Several: the caller asks which.
         if (reply.profiles.size == 1) useProfile(reply.profiles.single(), keepLocal = true)
-        publish(context.dataStore.data.first())
+        publish(store.data.first())
         return reply.profiles
     }
 
@@ -188,35 +190,35 @@ class SyncManager(
      * sign-in); otherwise the phone's library is replaced by the profile's.
      */
     suspend fun useProfile(profile: SyncProfile, keepLocal: Boolean) = lock.withLock {
-        val current = context.dataStore.data.first()[profileKey]
-        context.dataStore.edit { prefs ->
+        val current = store.data.first()[profileKey]
+        store.edit { prefs ->
             if (!keepLocal && current != profile.id) {
                 for (name in SyncCodec.ownedPrefs(SyncScope.PROFILE)) removePref(prefs, name)
             }
             prefs[profileKey] = profile.id
             prefs[profileNameKey] = profile.name
-            prefs[sinceProfileKey] = 0
+            prefs[sinceProfileKey] = 0L
         }
         saveSnapshot(SyncScope.PROFILE, emptyMap())
-        publish(context.dataStore.data.first())
+        publish(store.data.first())
         requestSync(0)
     }
 
     suspend fun profiles(): List<SyncProfile> {
         val raw = authed("GET", "/api/profiles")
         val list = json.decodeFromString(ListSerializer(SyncProfile.serializer()), raw)
-        context.dataStore.edit { it[profilesKey] = raw }
+        store.edit { it[profilesKey] = raw }
         return list
     }
 
     /** The account's profiles as last fetched (works offline); empty when signed out. */
-    val cachedProfiles: Flow<List<SyncProfile>> = context.dataStore.data.map { p ->
+    val cachedProfiles: Flow<List<SyncProfile>> = store.data.map { p ->
         p[profilesKey]?.let { runCatching { json.decodeFromString(ListSerializer(SyncProfile.serializer()), it) }.getOrNull() }.orEmpty()
     }
 
     /** Whether to show "Who's watching?" when the app starts (with more than one profile). */
-    val askAtLaunch: Flow<Boolean> = context.dataStore.data.map { it[askKey] ?: true }
-    suspend fun setAskAtLaunch(on: Boolean) { context.dataStore.edit { it[askKey] = on } }
+    val askAtLaunch: Flow<Boolean> = store.data.map { it[askKey] ?: true }
+    suspend fun setAskAtLaunch(on: Boolean) { store.edit { it[askKey] = on } }
 
     enum class PinResult { OK, WRONG, TOO_MANY, OFFLINE }
 
@@ -250,7 +252,7 @@ class SyncManager(
     /** Signs this phone out. Its library stays on the phone. */
     suspend fun signOut() {
         runCatching { authed("POST", "/api/logout") }
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs.remove(tokenKey); prefs.remove(profileKey); prefs.remove(profileNameKey)
             prefs.remove(sinceProfileKey); prefs.remove(sinceAccountKey); prefs.remove(lastSyncKey); prefs.remove(profilesKey)
         }
@@ -270,34 +272,34 @@ class SyncManager(
 
     /** Sends this phone's changes and fetches everyone else's, for the account and the profile. */
     suspend fun syncNow() = lock.withLock {
-        val prefs0 = context.dataStore.data.first()
+        val prefs0 = store.data.first()
         val profile = prefs0[profileKey] ?: return@withLock
         publish(prefs0, syncing = true)
         try {
             syncScope(SyncScope.ACCOUNT, "_account", sinceAccountKey)
             syncScope(SyncScope.PROFILE, profile, sinceProfileKey)
-            context.dataStore.edit { it[lastSyncKey] = System.currentTimeMillis() }
-            publish(context.dataStore.data.first(), syncing = false, error = null)
+            store.edit { it[lastSyncKey] = System.currentTimeMillis() }
+            publish(store.data.first(), syncing = false, error = null)
         } catch (e: SyncException) {
             if (e.message == UNAUTHORIZED) {
                 // Signed out from another device (or the server was reset): forget the sign-in.
-                context.dataStore.edit { it.remove(tokenKey) }
+                store.edit { it.remove(tokenKey) }
             }
             if (e.message == NO_SUCH_PROFILE) {
                 // The profile was deleted (e.g. on the web page): move to another one.
                 scope.launch { runCatching { profiles().firstOrNull()?.let { useProfile(it, keepLocal = false) } } }
             }
-            publish(context.dataStore.data.first(), syncing = false, error = e.message)
+            publish(store.data.first(), syncing = false, error = e.message)
             throw e
         } catch (e: IOException) {
-            publish(context.dataStore.data.first(), syncing = false, error = "Couldn't reach the sync server")
+            publish(store.data.first(), syncing = false, error = "Couldn't reach the sync server")
             throw e
         }
     }
 
-    private suspend fun syncScope(scope: SyncScope, remote: String, sinceKey: Preferences.Key<Long>) {
-        val prefs = context.dataStore.data.first()
-        val values = prefs.asMap().mapKeys { it.key.name }
+    private suspend fun syncScope(scope: SyncScope, remote: String, sinceKey: PrefKey<Long>) {
+        val prefs = store.data.first()
+        val values = prefs
         val snapshot = loadSnapshot(scope)
         val current = SyncCodec.records(values, scope, json)
         val outgoing = SyncDiff.localChanges(current, snapshot, System.currentTimeMillis())
@@ -320,9 +322,9 @@ class SyncManager(
         val ours = outgoing.associateBy { SyncCodec.Id(it.kind, it.key) }
         val foreign = pulled.filter { r -> ours[SyncCodec.Id(r.kind, r.key)]?.let { it.updatedAt != r.updatedAt || it.deleted != r.deleted } ?: true }
         var changed = emptySet<String>()
-        context.dataStore.edit { p ->
+        store.edit { p ->
             if (foreign.isNotEmpty()) {
-                val updates = SyncCodec.apply(p.asMap().mapKeys { it.key.name }, foreign, scope, json) { id -> nextSnapshot[id]?.updatedAt ?: 0 }
+                val updates = SyncCodec.apply(p, foreign, scope, json) { id -> nextSnapshot[id]?.updatedAt ?: 0 }
                 for ((name, value) in updates) setPref(p, name, value)
                 changed = updates.keys
             }
@@ -332,18 +334,12 @@ class SyncManager(
         if ("addon_urls" in changed) runCatching { onAddonsChanged() }
     }
 
-    private fun setPref(p: MutablePreferences, name: String, value: Any?) {
-        if (value == null) { removePref(p, name); return }
-        when (value) {
-            is String -> p[stringPreferencesKey(name)] = value
-            is Boolean -> p[booleanPreferencesKey(name)] = value
-            is Set<*> -> p[stringSetPreferencesKey(name)] = value.map { it.toString() }.toSet()
-        }
+    private fun setPref(p: MutableMap<String, Any>, name: String, value: Any?) {
+        if (value == null) p.remove(name)
+        else p[name] = if (value is Set<*>) value.map { it.toString() }.toSet() else value
     }
 
-    private fun removePref(p: MutablePreferences, name: String) {
-        p.asMap().keys.filter { it.name == name }.forEach { key -> @Suppress("UNCHECKED_CAST") p.remove(key as Preferences.Key<Any>) }
-    }
+    private fun removePref(p: MutableMap<String, Any>, name: String) { p.remove(name) }
 
     // --- Snapshots: what the server last agreed on, per scope, in the app's private files ---
 
@@ -368,7 +364,7 @@ class SyncManager(
     // --- HTTP ---
 
     private suspend fun authed(method: String, path: String, body: String? = null): String {
-        val prefs = context.dataStore.data.first()
+        val prefs = store.data.first()
         val server = prefs[serverKey] ?: throw SyncException("Not signed in")
         val token = prefs[tokenKey] ?: throw SyncException("Not signed in")
         return call(method, server, path, token, body)
@@ -404,8 +400,6 @@ class SyncManager(
             require(t.isNotEmpty()) { "Enter your server's address" }
             return if (t.startsWith("http://") || t.startsWith("https://")) t else "https://$t"
         }
-
-        private fun deviceName(): String = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".trim()
 
         /** Preference names that must never leave the phone (sign-in state). */
         val PRIVATE_PREFS = setOf("sync_server", "sync_token", "sync_profile", "sync_profile_name", "sync_since_profile", "sync_since_account", "sync_last", "sync_profiles", "sync_ask_profile")

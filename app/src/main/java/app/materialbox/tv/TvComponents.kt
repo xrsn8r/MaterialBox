@@ -1,5 +1,9 @@
 package app.materialbox.tv
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -204,16 +208,32 @@ fun <T> TvRow(
     Column(modifier.onFocusChanged { if (it.hasFocus) onRowFocus() }) {
         Text(
             title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = TvSideMargin, bottom = 10.dp),
+            modifier = Modifier.padding(start = TvSideMargin, bottom = 8.dp),
         )
-        LazyRow(
-            Modifier.focusRestorer(),
-            contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(items, key = key) { content(it) }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll) {
+            LazyRow(
+                Modifier.focusRestorer(),
+                contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(items, key = key) { content(it) }
+            }
+        }
+    }
+}
+
+/** Standard "scroll just enough to show it" behaviour, for rows inside a list that ignores focus nudges. */
+@OptIn(ExperimentalFoundationApi::class)
+private val MinimalScroll = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val trailing = offset + size
+        return when {
+            offset >= 0 && trailing <= containerSize -> 0f
+            offset < 0 && trailing > containerSize -> 0f
+            kotlin.math.abs(offset) < kotlin.math.abs(trailing - containerSize) -> offset
+            else -> trailing - containerSize
         }
     }
 }

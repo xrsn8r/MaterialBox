@@ -2,6 +2,11 @@ package app.materialbox.player
 
 import kotlinx.serialization.Serializable
 
+enum class TrackType { AUDIO, SUBTITLE }
+
+/** An audio or subtitle track as a player reports it. */
+data class TrackInfo(val id: String, val label: String, val language: String?, val selected: Boolean)
+
 /** A remembered audio or subtitle pick for one show: matched by language first, then by label. */
 @Serializable
 data class TrackChoice(val language: String? = null, val label: String? = null, val off: Boolean = false)

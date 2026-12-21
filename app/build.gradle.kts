@@ -25,6 +25,9 @@ val versionCodeValue = versionNameValue.split(".", "-").take(3)
     .let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 
 android {
+    // Code shared with the Windows app (desktop/): addon client, models, sync.
+    sourceSets.getByName("main").kotlin.srcDir("../shared/src/main/kotlin")
+
     namespace = "app.materialbox"
     compileSdk = 37
     compileSdkMinor = 2

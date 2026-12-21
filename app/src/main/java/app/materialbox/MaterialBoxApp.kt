@@ -1,5 +1,7 @@
 package app.materialbox
 
+import app.materialbox.data.dataStore
+import app.materialbox.data.DataStorePrefStore
 import app.materialbox.data.sync.SyncManager
 import app.materialbox.data.HomeCache
 import app.materialbox.data.MdbListRepository
@@ -76,7 +78,11 @@ class AppContainer(app: Application) {
     val addons = AddonRepository(app, stremio)
     val content = ContentRepository(stremio, addons)
     val homeCache = HomeCache(app, stremio.json)
-    val sync = SyncManager(app, http, stremio.json, appScope, onAddonsChanged = { addons.syncManifests() })
+    val sync = SyncManager(
+        DataStorePrefStore(app.dataStore), app.filesDir,
+        deviceName = { "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}".trim() },
+        http, stremio.json, appScope, onAddonsChanged = { addons.syncManifests() },
+    )
     val streams = StreamRepository(stremio)
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)

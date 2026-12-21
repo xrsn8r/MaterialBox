@@ -1,0 +1,234 @@
+package app.materialbox.desktop.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.materialbox.data.model.MediaItem
+import app.materialbox.desktop.AppContainer
+import app.materialbox.desktop.PlaybackController
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+
+enum class Tab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Rounded.Home), SEARCH("Search", Icons.Rounded.Search),
+    LIBRARY("Library", Icons.Rounded.VideoLibrary), SETTINGS("Settings", Icons.Rounded.Settings),
+}
+
+/** Navigation: a tab, with details pages stacked on top (Esc or Back goes back). */
+class Nav {
+    var tab by mutableStateOf(Tab.HOME)
+    val stack = mutableStateListOf<MediaItem>()
+    fun open(item: MediaItem) { stack += item }
+    fun back(): Boolean = if (stack.isEmpty()) false else { stack.removeAt(stack.lastIndex); true }
+    fun go(t: Tab) { stack.clear(); tab = t }
+}
+
+@Composable
+fun App(container: AppContainer) {
+    val mode by container.settings.themeMode.collectAsState(app.materialbox.desktop.ThemeMode.SYSTEM)
+    val pureBlack by container.settings.pureBlack.collectAsState(false)
+    CompositionLocalProvider(LocalContainer provides container) {
+        MaterialBoxTheme(mode, pureBlack) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Root() }
+        }
+    }
+}
+
+@Composable
+private fun Root() {
+    val c = LocalContainer.current
+    val account by c.sync.state.collectAsState()
+    val addons by c.addons.addons.collectAsState(null)
+    var skippedWelcome by remember { mutableStateOf(false) }
+    var pickedProfile by remember { mutableStateOf(false) }
+    val profiles by c.sync.cachedProfiles.collectAsState(emptyList())
+    val ask by c.sync.askAtLaunch.collectAsState(true)
+
+    LaunchedEffect(Unit) {
+        c.updates.check(quiet = true)
+        if (c.sync.state.value.signedIn) runCatching { c.sync.syncNow() }
+    }
+
+    when {
+        addons == null -> Unit
+        !account.signedIn && addons!!.isEmpty() && !skippedWelcome -> Welcome(onSkip = { skippedWelcome = true })
+        account.signedIn && !pickedProfile && ask && profiles.size > 1 -> ProfilePicker(profiles, current = account.profileId) { pickedProfile = true }
+        else -> Main()
+    }
+}
+
+@Composable
+private fun Main() {
+    val c = LocalContainer.current
+    val nav = remember { Nav() }
+    val now by c.player.now.collectAsState()
+    val playError by c.player.error.collectAsState()
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) nav.back() else false
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            TopBar(nav)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                AnimatedContent(nav.stack.lastOrNull() to nav.tab, transitionSpec = { fadeIn() togetherWith fadeOut() }) { (top, tab) ->
+                    if (top != null) DetailsScreen(top, nav)
+                    else when (tab) {
+                        Tab.HOME -> HomeScreen(nav)
+                        Tab.SEARCH -> SearchScreen(nav)
+                        Tab.LIBRARY -> LibraryScreen(nav)
+                        Tab.SETTINGS -> SettingsScreen()
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(now != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+            now?.let { NowPlayingBar(it, nav) }
+        }
+        playError?.let { msg ->
+            Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(msg, color = MaterialTheme.colorScheme.onErrorContainer)
+                    TextButton(onClick = { c.player.clearError(); if (msg.contains("Settings")) nav.go(Tab.SETTINGS) }) { Text("OK") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(nav: Nav) {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val account by c.sync.state.collectAsState()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("MaterialBox", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(28.dp))
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Tab.entries.forEach { t ->
+                    val selected = nav.tab == t && nav.stack.isEmpty()
+                    Surface(
+                        onClick = { nav.go(t) }, shape = CircleShape,
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                    ) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(t.icon, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(t.label, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        account.profileName?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (account.signedIn) {
+            IconButton(onClick = { scope.launch { runCatching { c.sync.syncNow() } } }, enabled = !account.syncing) {
+                Icon(Icons.Rounded.Refresh, "Sync now")
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingBar(now: app.materialbox.desktop.NowPlaying, nav: Nav) {
+    val c = LocalContainer.current
+    Surface(
+        Modifier.padding(20.dp).widthIn(max = 760.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
+    ) {
+        Column {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                AsyncImage(now.item.background ?: now.item.poster, null, Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(10.dp)),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(now.item.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    val status = when {
+                        now.next != null -> "Finished ${now.label}"
+                        now.finished -> "Stopped at ${time(now.positionMs)}"
+                        else -> "${now.label} · playing in mpv · ${time(now.positionMs)}${if (now.durationMs > 0) " / ${time(now.durationMs)}" else ""}"
+                    }
+                    Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                when {
+                    now.next != null -> Button(onClick = { c.player.dismiss(); nav.open(now.item); NextEpisodeRequest.value = now.next.videoId }) {
+                        Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Next: E${now.next.number}")
+                    }
+                    !now.finished -> IconButton(onClick = { c.player.stop() }) { Icon(Icons.Rounded.Stop, "Stop") }
+                }
+                if (now.finished) IconButton(onClick = { c.player.dismiss() }) { Icon(Icons.Rounded.Close, "Close") }
+            }
+            if (!now.finished && now.durationMs > 0) {
+                LinearProgressIndicator(progress = { (now.positionMs.toFloat() / now.durationMs).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(3.dp), drawStopIndicator = {}, gapSize = 0.dp)
+            }
+        }
+    }
+}
+
+/** Set by "Next episode": the details page opens that episode's streams. */
+val NextEpisodeRequest = mutableStateOf<String?>(null)
+
+fun time(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+

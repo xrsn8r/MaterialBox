@@ -1,0 +1,106 @@
+package app.materialbox.desktop
+
+import app.materialbox.data.WatchEntry
+import app.materialbox.data.model.MediaItem
+import app.materialbox.data.model.MediaKind
+import app.materialbox.player.ShowTracks
+import app.materialbox.player.TrackChoice
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class DesktopTest {
+    private fun tmp() = Files.createTempDirectory("mbdesk").toFile()
+    private val show = MediaItem("tvdb:1", "series", MediaKind.ANIME, "Test Show")
+
+    @Test fun prefsSurviveARestartWithTheirTypes() = runBlocking {
+        val dir = tmp()
+        val a = JsonPrefStore(dir.resolve("prefs.json"))
+        a.edit { it["s"] = "123"; it["b"] = true; it["l"] = 42L; it["set"] = setOf("x", "y") }
+        val b = JsonPrefStore(dir.resolve("prefs.json")).data.first()
+        assertEquals("123", b["s"]); assertEquals(true, b["b"]); assertEquals(42L, b["l"]); assertEquals(setOf("x", "y"), b["set"])
+        a.edit { it.remove("s") }
+        assertFalse("s" in JsonPrefStore(dir.resolve("prefs.json")).data.first())
+    }
+
+    @Test fun recordingProgressFollowsThePhonesRules() = runBlocking {
+        val lib = LibraryStore(JsonPrefStore(tmp().resolve("p.json")), Json)
+        assertFalse(lib.record(WatchEntry(show, "tvdb:1:1:1", "S1 · E1", 60_000, 1_400_000, 1)))
+        assertEquals(1, lib.history.first().size)
+        assertEquals(60_000, lib.resumePosition(show.id, "tvdb:1:1:1"))
+        // Past 90% it counts as watched (once); past 95% it leaves Continue watching.
+        assertTrue(lib.record(WatchEntry(show, "tvdb:1:1:1", "S1 · E1", 1_390_000, 1_400_000, 2)))
+        assertFalse(lib.record(WatchEntry(show, "tvdb:1:1:1", "S1 · E1", 1_395_000, 1_400_000, 3)))
+        assertEquals(setOf("tvdb:1|tvdb:1:1:1"), lib.watched.first())
+        assertTrue(lib.history.first().isEmpty())
+        assertEquals(1, lib.log.first().size)
+        assertTrue(lib.toggleWatchlist(show)); assertEquals(listOf(show.id), lib.watchlist.first().map { it.id })
+        assertFalse(lib.toggleWatchlist(show)); assertTrue(lib.watchlist.first().isEmpty())
+    }
+
+    @Test fun mpvTracksMapLikeThePhone() {
+        val t = MpvSession.trackInfo(buildJsonObject { put("id", JsonPrimitive(2)); put("lang", JsonPrimitive("jpn")); put("codec", JsonPrimitive("aac")) })
+        assertEquals("2", t.id); assertEquals(java.util.Locale.forLanguageTag("ja").displayLanguage, t.language)
+    }
+
+    @Test fun updaterReadsVersionsAndChecksums() {
+        assertTrue(DesktopUpdater.versionCode("v0.20.0")!! > DesktopUpdater.versionCode("0.19.9")!!)
+        assertEquals("abc", DesktopUpdater.expectedChecksum("def  MaterialBox-0.20.0.apk\nabc  MaterialBox-0.20.0.msi\n", "MaterialBox-0.20.0.msi"))
+    }
+
+    /** Drives a real mpv (skipped when mpv isn't installed): plays a 3 s test clip to the end. */
+    @Test fun mpvPlaysAndReportsProgressOverIpc() = runBlocking {
+        val mpv = MpvLocator.find("") ?: return@runBlocking
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val session = MpvSession(mpv, scope)
+        val done = CompletableFuture<MpvState>()
+        session.start(
+            url = "av://lavfi:testsrc=duration=3:size=320x240:rate=25,format=yuv420p",
+            title = "Test", startMs = 0, subtitles = emptyList(),
+            tracks = ShowTracks(subtitle = TrackChoice(off = true)),
+            extraConfig = "vo=null\nao=null\nforce-window=no\n", fullscreen = false,
+        ) { done.complete(it) }
+        val end = done.get(30, TimeUnit.SECONDS)
+        assertTrue(end.ended, "ended: $end")
+        assertTrue(end.durationMs in 2_500..3_500, "duration: $end")
+        assertTrue(end.positionMs >= 2_000, "position: $end")
+        assertTrue(end.subtitlesOff)
+    }
+
+    /** Two desktop installs signed in to a real server (MB_E2E_SERVER) share progress. */
+    @Test fun twoComputersShareProgressThroughTheServer() = runBlocking {
+        val server = System.getenv("MB_E2E_SERVER") ?: return@runBlocking
+        val password = System.getenv("MB_E2E_PASSWORD")!!
+        withTimeout(60_000) {
+            val a = AppContainer(tmp())
+            a.addons.let { } // no addons needed
+            a.library.record(WatchEntry(show, "tvdb:1:1:3", "S1 · E3", 300_000, 1_400_000, System.currentTimeMillis()))
+            a.settings.setThemeMode(ThemeMode.DARK)
+            a.sync.signIn(server, password)
+            a.sync.syncNow()
+
+            // The second computer signs in with a code that the first approves.
+            val b = AppContainer(tmp())
+            val code = b.sync.startCodeSignIn(server)
+            a.sync.approveDeviceCode(code.code)
+            assertNotNull(b.sync.pollCodeSignIn(code))
+            b.sync.syncNow()
+            assertEquals(300_000, b.library.resumePosition(show.id, "tvdb:1:1:3"))
+            assertEquals(ThemeMode.DARK, b.settings.themeMode.first())
+        }
+    }
+}

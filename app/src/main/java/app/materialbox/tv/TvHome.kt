@@ -1,5 +1,11 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -86,7 +92,7 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        TvBackdrop(shown?.item)
+        TvBackdrop(shown?.item, artHeight = HeroHeight)
         when {
             needsAddon && continueWatching.isEmpty() -> TvMessage(
                 "No addons yet",
@@ -96,13 +102,18 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
             rows is UiState.Error && catalogRows.isEmpty() && continueWatching.isEmpty() ->
                 TvMessage("Couldn't load Home", (rows as UiState.Error).message)
             else -> Column(Modifier.fillMaxSize()) {
-                TvHeroText(shown, Modifier.height(196.dp))
+                TvHeroText(shown, Modifier.height(HeroHeight))
                 val listState = rememberLazyListState()
                 val scope = rememberCoroutineScope()
+                // Rows move only when a row gains focus (it scrolls to the top), never by the small
+                // "bring into view" nudges focus makes, which left the row above half cut off. The
+                // bottom padding lets even the last row reach the top.
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides NoVerticalNudge) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = listState,
-                    contentPadding = PaddingValues(bottom = 120.dp),
+                    contentPadding = PaddingValues(bottom = (maxHeight - 250.dp).coerceAtLeast(120.dp)),
                 ) {
                     if (continueWatching.isNotEmpty()) {
                         item(key = "continue") {
@@ -123,9 +134,19 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
                         Spacer(Modifier.height(20.dp))
                     }
                 }
+                }
+                }
             }
         }
     }
+}
+
+private val HeroHeight = 196.dp
+
+/** Lets the list ignore focus scroll requests; TvRow restores normal scrolling for its own row. */
+@OptIn(ExperimentalFoundationApi::class)
+private val NoVerticalNudge = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
 /**
@@ -133,10 +154,13 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
  * bottom. Uses TMDB's wide backdrop when there is one (addon backgrounds are sometimes posters).
  */
 @Composable
-fun TvBackdrop(item: MediaItem?, dim: Float = 0f) {
+fun TvBackdrop(item: MediaItem?, dim: Float = 0f, artHeight: Dp? = null) {
     val bg = MaterialTheme.colorScheme.background
     val art = item?.let { rememberTmdbArt(it) }
     val url = art?.backdrop ?: item?.background ?: item?.poster
+    // With artHeight the artwork stays in that band (Home's hero) and fades out at its bottom edge,
+    // so none of it shows behind the rows below.
+    val area = if (artHeight != null) Modifier.fillMaxWidth(0.78f).height(artHeight) else Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.8f)
     Box(Modifier.fillMaxSize()) {
         Crossfade(url, animationSpec = tween(400), label = "backdrop", modifier = Modifier.fillMaxSize()) { u ->
             Box(Modifier.fillMaxSize()) {
@@ -144,13 +168,17 @@ fun TvBackdrop(item: MediaItem?, dim: Float = 0f) {
                     AsyncImage(
                         u, null,
                         contentScale = ContentScale.Crop,
-                        alignment = androidx.compose.ui.Alignment.TopCenter,
-                        modifier = Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.8f).align(androidx.compose.ui.Alignment.TopEnd),
+                        alignment = if (artHeight != null) androidx.compose.ui.BiasAlignment(0f, -0.3f) else androidx.compose.ui.Alignment.TopCenter,
+                        modifier = area.align(androidx.compose.ui.Alignment.TopEnd),
                         alpha = 1f - dim,
+                    )
+                    if (artHeight != null) Box(
+                        area.align(androidx.compose.ui.Alignment.TopEnd)
+                            .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to bg)),
                     )
                     // Soft top edge: the artwork fades in under the tab bar instead of a hard line.
                     Box(
-                        Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.8f).align(androidx.compose.ui.Alignment.TopEnd)
+                        area.align(androidx.compose.ui.Alignment.TopEnd)
                             .background(Brush.verticalGradient(0f to bg, 0.22f to bg.copy(alpha = 0.55f), 0.42f to Color.Transparent)),
                     )
                 }

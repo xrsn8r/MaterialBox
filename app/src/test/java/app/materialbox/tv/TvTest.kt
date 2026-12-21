@@ -1,5 +1,10 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.assertIsNotDisplayed
+import app.materialbox.data.model.HomeRow
+import app.materialbox.data.dataStore
+import androidx.datastore.preferences.core.edit
 import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -186,5 +191,45 @@ class TvTest {
         compose.onRoot().performKeyInput { pressKey(Key.One); pressKey(Key.Two); pressKey(Key.Three); pressKey(Key.Four) }
         compose.waitUntil(3_000) { tried.isNotEmpty() }
         assertEquals("1234", tried.first())
+    }
+
+    /**
+     * The real Home: moving down to the last catalog lands its title right under the hero, with no
+     * half-hidden row above it, and the artwork stays above the rows.
+     */
+    @Test fun homeRowsLandUnderTheHeroWithNothingCutOff() {
+        val app = ApplicationProvider.getApplicationContext<MaterialBoxApp>()
+        val url = "https://example.invalid/manifest.json"
+        kotlinx.coroutines.runBlocking {
+            app.dataStore.edit {
+                it[androidx.datastore.preferences.core.stringSetPreferencesKey("addon_urls")] = setOf(url)
+                it[androidx.datastore.preferences.core.stringPreferencesKey("manifest:$url")] =
+                    """{"id":"t","version":"1.0.0","name":"Test","resources":["catalog"],"types":["movie"],"catalogs":[{"type":"movie","id":"top","name":"Top"}]}"""
+            }
+            val rows = (1..4).map { r -> HomeRow("Catalog $r", (1..8).map { MediaItem("r${r}i$it", "movie", MediaKind.MOVIE, "Row $r title $it") }, "k$r") }
+            app.container.homeCache.write(listOf(url), rows)
+        }
+        tv { TvHome(onOpen = {}, onPlay = {}) }
+        val ok = runCatching { compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Catalog 1").assertExists() }.isSuccess } }
+        if (ok.isFailure) {
+            val texts = compose.onAllNodes(androidx.compose.ui.test.isRoot().not().or(androidx.compose.ui.test.isRoot()), useUnmergedTree = true)
+                .fetchSemanticsNodes().mapNotNull { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }?.joinToString() }
+            throw AssertionError("Home never showed rows; on screen: $texts", ok.exceptionOrNull())
+        }
+        compose.waitForIdle()
+        compose.onNode(hasText("Row 1 title 3") and androidx.compose.ui.test.isFocusable()).requestFocus()
+        repeat(3) {
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+        }
+        compose.onNode(hasText("Row 4 title 3") and androidx.compose.ui.test.isFocusable()).assertIsFocused()
+        val title = compose.onNodeWithText("Catalog 4").fetchSemanticsNode().boundsInRoot
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        // The list starts right below the 196dp hero; the focused row's title sits at its top.
+        assertTrue("title at ${title.top / density}dp", kotlin.math.abs(title.top / density - 196f) < 4f)
+        // Nothing of the row above is left peeking out.
+        compose.onNode(hasText("Row 3 title 3") and androidx.compose.ui.test.isFocusable()).assertIsNotDisplayed()
+        shot("tv-home")
     }
 }

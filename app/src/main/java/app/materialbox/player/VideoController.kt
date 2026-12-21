@@ -11,11 +11,6 @@ data class PlaybackState(
     val error: String? = null,
 )
 
-enum class TrackType { AUDIO, SUBTITLE }
-
-/** An audio or subtitle track as shown in the track sheets. */
-data class TrackInfo(val id: String, val label: String, val language: String?, val selected: Boolean)
-
 /** Common surface for the two engines so they share one set of controls. */
 interface VideoController {
     val state: StateFlow<PlaybackState>

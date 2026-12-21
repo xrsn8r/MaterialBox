@@ -30,127 +30,11 @@ import java.io.IOException
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "materialbox")
 
 /** Thrown when there's nothing to show because no addon is installed yet. */
-class NoAddonsException : IOException("No addons installed")
-
-/**
- * Catalogs, search and details all come from the user's installed addons (e.g. an AIOStreams
- * instance); MaterialBox has no built-in metadata source.
- */
-class ContentRepository(private val client: StremioClient, private val addons: AddonRepository) {
-
-    private suspend fun installed(): List<InstalledAddon> =
-        addons.addons.first().ifEmpty { throw NoAddonsException() }
-
-    /** One row per browsable catalog, in the order the addons declare them. */
-    suspend fun home(): List<HomeRow> = coroutineScope {
-        val all = installed()
-        val rows = all.flatMap { addon ->
-            if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
-            addon.manifest.catalogs.filter { it.browsable }.map { cat ->
-                async { row(addon, cat, rowTitle(addon, cat, all.size), emptyMap()) }
-            }
-        }.awaitAll().filterNotNull()
-        if (rows.isEmpty() && all.any { it.manifest.catalogs.any { c -> c.browsable } }) {
-            throw IOException("Couldn't load any catalogs. Check your connection.")
-        }
-        rows
-    }
-
-    /** Queries every catalog that accepts a search; a failing catalog doesn't hide the others. */
-    suspend fun search(query: String): List<HomeRow> = coroutineScope {
-        val all = installed()
-        all.flatMap { addon ->
-            if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
-            addon.manifest.catalogs.filter { it.searchable }.map { cat ->
-                async { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("search" to query)) }
-            }
-        }.awaitAll().filterNotNull()
-    }
-
-    private suspend fun row(
-        addon: InstalledAddon, cat: StremioCatalogDef, title: String, extra: Map<String, String>,
-    ): HomeRow? = runCatching { client.catalog(addon.baseUrl, cat.type, cat.id, extra) }.getOrNull()
-        ?.takeIf { it.isNotEmpty() }
-        ?.let { HomeRow(title, it.map(ContentMapping::toMediaItem), catalogKey(addon, cat)) }
-
-    /** The home catalogs the installed addons declare, as (key, title), for the hero picker. */
-    fun homeCatalogs(all: List<InstalledAddon>): List<Pair<String, String>> = all.flatMap { addon ->
-        if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
-        addon.manifest.catalogs.filter { it.browsable }.map { catalogKey(addon, it) to rowTitle(addon, it, all.size) }
-    }
-
-    private fun catalogKey(addon: InstalledAddon, cat: StremioCatalogDef) = "${addon.manifestUrl}|${cat.type}|${cat.id}"
-
-    private fun rowTitle(addon: InstalledAddon, cat: StremioCatalogDef, addonCount: Int): String {
-        val name = cat.name?.takeIf { it.isNotBlank() } ?: cat.id
-        val type = cat.type.replaceFirstChar { it.uppercase() }
-        val base = if (name.contains(type, ignoreCase = true)) name else "$name · $type"
-        // Only name the addon when several are installed.
-        return if (addonCount > 1) "$base (${addon.manifest.name})" else base
-    }
-
-    /** Whether any installed addon can describe this ID (e.g. a tvdb: ID for series). */
-    suspend fun metaSupports(type: String, id: String): Boolean = installed().any { addon ->
-        addon.manifest.metaResource?.let { it.supportsType(type) && it.supportsPrefix(id) } == true
-    }
-
-    /**
-     * "Watch next" titles for the player's watch view, from the installed addons only: their catalogs
-     * of the same type that accept a genre filter, queried with this title's genres. Empty (and the
-     * section hidden) when no catalog supports that.
-     */
-    suspend fun suggestions(details: Details, limit: Int = 20): List<MediaItem> = coroutineScope {
-        val all = runCatching { installed() }.getOrElse { return@coroutineScope emptyList() }
-        val types = setOf(details.item.type, details.streamType)
-        val genres = (details.genres.ifEmpty { details.item.genres })
-        if (genres.isEmpty()) return@coroutineScope emptyList()
-        val queries = all.flatMap { addon ->
-            if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
-            addon.manifest.catalogs.filter { it.type in types }.mapNotNull { cat ->
-                val genreExtra = cat.extra.firstOrNull { it.name == "genre" }
-                    ?: if ("genre" in cat.extraSupported) StremioCatalogDef.Extra("genre") else null
-                genreExtra ?: return@mapNotNull null
-                // Only catalogs that need nothing but the genre.
-                if (cat.extra.any { it.isRequired && it.name != "genre" } || (cat.extraRequired - "genre").isNotEmpty()) return@mapNotNull null
-                // Prefer a genre the catalog lists, matched case-insensitively.
-                val options = genreExtra.options
-                val genre = if (options.isNullOrEmpty()) genres.first()
-                    else genres.firstNotNullOfOrNull { g -> options.firstOrNull { it.equals(g, ignoreCase = true) } } ?: return@mapNotNull null
-                addon to (cat to genre)
-            }
-        }.take(4)
-        queries.map { (addon, q) ->
-            async { runCatching { client.catalog(addon.baseUrl, q.first.type, q.first.id, mapOf("genre" to q.second)) }.getOrDefault(emptyList()) }
-        }.awaitAll()
-            .flatten()
-            .map(ContentMapping::toMediaItem)
-            .filter { it.id != details.item.id }
-            .distinctBy { it.id }
-            .take(limit)
-    }
-
-    /** Meta from the first addon that serves this type and ID; movies still play without one. */
-    suspend fun details(item: MediaItem): Details {
-        for (addon in installed()) {
-            val res = addon.manifest.metaResource ?: continue
-            if (!res.supportsType(item.type) || !res.supportsPrefix(item.id)) continue
-            val meta = runCatching { client.meta(addon.baseUrl, item.type, item.id) }.getOrNull() ?: continue
-            return ContentMapping.toDetails(item, meta)
-        }
-        if (item.kind == MediaKind.MOVIE) return ContentMapping.movieFromItem(item)
-        throw IOException("None of your addons provide episode details for ${item.title}.")
-    }
-}
-
-data class InstalledAddon(val manifestUrl: String, val manifest: StremioManifest) {
-    val baseUrl: String get() = StremioClient.baseUrl(manifestUrl)
-}
-
-class AddonRepository(private val context: Context, private val client: StremioClient) {
+class AddonRepository(private val context: Context, private val client: StremioClient) : AddonSource {
     private val urlsKey = stringSetPreferencesKey("addon_urls")
     private fun manifestKey(url: String) = stringPreferencesKey("manifest:$url")
 
-    val addons: Flow<List<InstalledAddon>> = context.dataStore.data.map { prefs ->
+    override val addons: Flow<List<InstalledAddon>> = context.dataStore.data.map { prefs ->
         prefs[urlsKey].orEmpty().sorted().mapNotNull { url ->
             val raw = prefs[manifestKey(url)] ?: return@mapNotNull null
             runCatching { client.json.decodeFromString(StremioManifest.serializer(), raw) }
@@ -204,35 +88,6 @@ class AddonRepository(private val context: Context, private val client: StremioC
             val raw = runCatching { client.manifest(url).second }.getOrNull() ?: continue
             context.dataStore.edit { it[manifestKey(url)] = raw }
         }
-    }
-}
-
-class StreamRepository(private val client: StremioClient) {
-
-    data class Result(val options: List<StreamOption>, val failedAddons: List<String>)
-
-    /** Asks every installed addon in parallel; per addon, tries the video's own ID then its IMDb ID. */
-    suspend fun streams(addons: List<InstalledAddon>, details: Details, episode: EpisodeItem): Result = coroutineScope {
-        val results = addons.map { addon ->
-            async<Pair<InstalledAddon, List<StreamOption>?>> {
-                val resource = addon.manifest.streamResource ?: return@async addon to emptyList()
-                val type = ContentMapping.resolveStreamType(resource, details.streamType)
-                var failed = false
-                for (id in ContentMapping.streamIdCandidates(resource, episode)) {
-                    val streams = runCatching { client.streams(addon.baseUrl, type, id) }
-                        .onFailure { failed = true }
-                        .getOrNull().orEmpty()
-                    // No torrent engine by design: only direct links are offered.
-                    val playable = streams.map { ContentMapping.toStreamOption(addon.manifest.name, it) }.filter { it.playable }
-                    if (playable.isNotEmpty()) return@async addon to playable
-                }
-                addon to (if (failed) null else emptyList())
-            }
-        }.awaitAll()
-        Result(
-            options = ContentMapping.sortStreams(results.flatMap { it.second.orEmpty() }),
-            failedAddons = results.filter { it.second == null }.map { it.first.manifest.name },
-        )
     }
 }
 
@@ -427,18 +282,6 @@ class SettingsRepository(private val context: Context) {
             it[heroHiddenKey] = if (shown) now - catalogKey else now + catalogKey
         }
     }
-}
-
-@Serializable
-data class WatchEntry(
-    val item: MediaItem,
-    val videoId: String,
-    val episodeLabel: String,
-    val positionMs: Long,
-    val durationMs: Long,
-    val updatedAt: Long,
-) {
-    val progress: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 }
 
 /** Continue-watching list: one entry per title, most recent first. */

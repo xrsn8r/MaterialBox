@@ -1,0 +1,248 @@
+package app.materialbox.desktop.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.materialbox.data.NoAddonsException
+import app.materialbox.data.model.HomeRow
+import app.materialbox.data.model.MediaKind
+import kotlinx.coroutines.launch
+
+/** Home rows survive switching tabs; reloaded by the refresh button or after a sync. */
+private object HomeState {
+    var rows by mutableStateOf<List<HomeRow>?>(null)
+    var error by mutableStateOf<String?>(null)
+    var loading by mutableStateOf(false)
+}
+
+@Composable
+fun HomeScreen(nav: Nav) {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val history by c.library.history.collectAsState(emptyList())
+    val hidden by c.library.hidden.collectAsState(emptySet())
+    val addons by c.addons.addons.collectAsState(emptyList())
+    fun load() {
+        if (HomeState.loading) return
+        HomeState.loading = true
+        scope.launch {
+            runCatching { c.content.home() }
+                .onSuccess { HomeState.rows = it; HomeState.error = null }
+                .onFailure { HomeState.error = if (it is NoAddonsException) "NO_ADDONS" else it.message ?: "Couldn't load your catalogs" }
+            HomeState.loading = false
+        }
+    }
+    LaunchedEffect(addons.map { it.manifestUrl }) { if (addons.isNotEmpty() || HomeState.rows == null) load() }
+
+    val cont = history.filter { it.progress <= 0.95f && it.item.id !in hidden }.take(20)
+    val rows = HomeState.rows.orEmpty()
+    val hero = rows.firstOrNull()?.items?.firstOrNull { it.background != null }
+
+    when {
+        HomeState.error == "NO_ADDONS" -> Empty("Add an addon to get started", "MaterialBox shows catalogs, details and streams from your Stremio addons, such as AIOStreams. Add one in Settings, or sign in to your server to bring your addons across.") {
+            Button(onClick = { nav.go(Tab.SETTINGS) }) { Text("Open Settings") }
+        }
+        rows.isEmpty() && HomeState.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+        rows.isEmpty() && HomeState.error != null -> Empty("Couldn't load Home", HomeState.error!!) { Button(onClick = ::load) { Text("Try again") } }
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+            hero?.let { h ->
+                item(key = "hero") {
+                    Box(Modifier.fillMaxWidth().height(460.dp)) {
+                        Backdrop(h.background, 460.dp)
+                        Column(Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 24.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(h.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 2)
+                            listOfNotNull(h.year, h.genres.take(3).joinToString(" · ").ifBlank { null }, h.rating?.let { "★ $it" }).joinToString("   ").takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            h.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) }
+                            Button(onClick = { nav.open(h) }) { Icon(Icons.Rounded.Info, null); Spacer(Modifier.width(8.dp)); Text("View details") }
+                        }
+                    }
+                }
+            }
+            if (cont.isNotEmpty()) item(key = "continue") {
+                ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
+                    ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
+                        IconButton(onClick = { scope.launch { c.library.removeFromContinue(e.item.id) } }) {
+                            Icon(Icons.Rounded.Close, "Remove from Continue watching", tint = androidx.compose.ui.graphics.Color.White)
+                        }
+                    }
+                }
+            }
+            items(rows, key = { it.key }) { row ->
+                ScrollRow(row.title, row.items, key = { it.id }) { PosterCard(it) { nav.open(it) } }
+            }
+        }
+    }
+}
+
+@Composable
+fun Empty(title: String, body: String, action: @Composable () -> Unit = {}) {
+    Box(Modifier.fillMaxSize(), Alignment.Center) {
+        Column(Modifier.widthIn(max = 520.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(4.dp))
+            action()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SearchScreen(nav: Nav) {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf(SearchState.query) }
+    var kind by remember { mutableStateOf<MediaKind?>(null) }
+    val recent by c.settings.recentSearches.collectAsState(emptyList())
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    fun search(q: String) {
+        val text = q.trim(); if (text.isEmpty()) return
+        query = text; SearchState.query = text; SearchState.loading = true
+        scope.launch {
+            c.settings.addRecentSearch(text)
+            runCatching { c.content.search(text) }
+                .onSuccess { SearchState.results = it.flatMap { r -> r.items }.distinctBy { i -> i.id }; SearchState.error = null }
+                .onFailure { SearchState.error = it.message }
+            SearchState.loading = false
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 40.dp)) {
+        OutlinedTextField(
+            query, { query = it }, Modifier.widthIn(max = 640.dp).fillMaxWidth().focusRequester(focus)
+                .onEnter { search(query) },
+            placeholder = { Text("Search anime, shows and movies") },
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
+            singleLine = true, shape = CircleShape,
+        )
+        Spacer(Modifier.height(16.dp))
+        val results = SearchState.results
+        if (results == null || query.isBlank()) {
+            if (recent.isNotEmpty()) {
+                Text("Recent searches", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    recent.forEach { AssistChip(onClick = { search(it) }, label = { Text(it) }) }
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(null to "All", MediaKind.MOVIE to "Movies", MediaKind.SERIES to "Series", MediaKind.ANIME to "Anime").forEach { (k, label) ->
+                    FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(label) })
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            when {
+                SearchState.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                SearchState.error != null -> Text(SearchState.error!!, color = MaterialTheme.colorScheme.error)
+                else -> {
+                    val shown = results.filter { kind == null || it.kind == kind }
+                    if (shown.isEmpty()) Text("Nothing found for “$query”.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyVerticalGrid(GridCells.Adaptive(160.dp), contentPadding = PaddingValues(bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        items(shown, key = { it.id }) { PosterCard(it) { nav.open(it) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private object SearchState {
+    var query = ""
+    var results by mutableStateOf<List<app.materialbox.data.model.MediaItem>?>(null)
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+}
+
+fun Modifier.onEnter(action: () -> Unit) = onPreviewKeyEvent { e ->
+    if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) { action(); true } else false
+}
+
+@Composable
+fun LibraryScreen(nav: Nav) {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val history by c.library.history.collectAsState(emptyList())
+    val hidden by c.library.hidden.collectAsState(emptySet())
+    val watchlist by c.library.watchlist.collectAsState(emptyList())
+    val log by c.library.log.collectAsState(emptyList())
+    val cont = history.filter { it.progress <= 0.95f && it.item.id !in hidden }
+    if (cont.isEmpty() && watchlist.isEmpty() && log.isEmpty()) {
+        Empty("Your library is empty", "Titles you start watching and ones you save to your watchlist show up here, and sync with your other devices.")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+        if (cont.isNotEmpty()) item {
+            ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
+                ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
+                    IconButton(onClick = { scope.launch { c.library.removeFromContinue(e.item.id) } }) {
+                        Icon(Icons.Rounded.Close, "Remove", tint = androidx.compose.ui.graphics.Color.White)
+                    }
+                }
+            }
+        }
+        if (watchlist.isNotEmpty()) item { ScrollRow("Watchlist", watchlist, key = { it.id }) { PosterCard(it) { nav.open(it) } } }
+        if (log.isNotEmpty()) item {
+            val recent = log.distinctBy { it.item.id }.take(30)
+            ScrollRow("Recently watched", recent, key = { it.item.id }) { e -> PosterCard(e.item, subtitle = e.episodeLabel) { nav.open(e.item) } }
+        }
+    }
+}
+
