@@ -79,9 +79,10 @@ class UpdateController(
         scope.launch {
             _state.value = UpdateState.Downloading(info, 0f)
             runCatching {
-                val apk = updater.download(info) { p -> _state.value = UpdateState.Downloading(info, p) }
+                updater.downloadAndInstall(info) { p ->
+                    _state.value = if (p >= 1f) UpdateState.Installing(info) else UpdateState.Downloading(info, p)
+                }
                 _state.value = UpdateState.Installing(info)
-                updater.install(apk)
             }.onFailure { _state.value = UpdateState.Failed(it.message ?: "Update failed") }
         }
     }
