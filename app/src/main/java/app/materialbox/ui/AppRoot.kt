@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.player.RemotePlayerOverlay
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import app.materialbox.player.PlayerSession
@@ -268,6 +269,9 @@ fun AppRoot(
                 )
             }
         }
+
+        // Controlling another device (Play on TV): the remote page, or its bar above the navigation.
+        RemotePlayerOverlay(miniBottom = if (showBar) navInset + NavBarControlHeight + 24.dp else navInset + 12.dp)
 
         // New version found: a banner slides down from the top (hidden while the player fills the screen).
         UpdateBanner(container.updates, visible = !(PlayerSession.active && PlayerSession.covering), modifier = Modifier.align(Alignment.TopCenter))

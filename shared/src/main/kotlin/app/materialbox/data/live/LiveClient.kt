@@ -47,6 +47,7 @@ data class NowPlaying(
     /** Label of the skip button showing right now ("Skip opening"), if any. */
     val skipLabel: String? = null,
     val hasNext: Boolean = false,
+    val hasPrevious: Boolean = false,
 ) {
     fun positionAt(now: Long): Long =
         if (playing) (positionMs + (now - atMs)).coerceAtMost(durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) else positionMs

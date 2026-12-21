@@ -2,10 +2,10 @@
 
 package app.materialbox.player
 
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.foundation.layout.widthIn
 import app.materialbox.ui.playOn
 import app.materialbox.ui.rememberOtherDevices
-import app.materialbox.ui.DevicePickerDialog
 import app.materialbox.ui.WatchTogetherSheet
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Groups
@@ -225,6 +225,8 @@ fun PlayerScreen(
     miniBottom: Dp = 16.dp,
     /** The app's content, blurred behind the mini-player card (Android 16+). */
     appHaze: HazeState? = null,
+    /** Opens in the portrait watch view; turning the phone (or the fullscreen button) goes landscape. */
+    startMode: PlayerMode = PlayerMode.WATCH,
 ) {
     // The space under the mini-player changes when the nav bar comes and goes: glide, don't jump.
     val pipHint = remember { arrayOfNulls<android.graphics.Rect>(1).let { a -> object { var value: android.graphics.Rect? get() = a[0]; set(v) { a[0] = v } } } }
@@ -265,7 +267,7 @@ fun PlayerScreen(
 
     // Fullscreen (landscape) or the portrait watch view. One player either way: only its size and
     // drag transform change, so neither engine is rebuilt and playback carries on.
-    var mode by rememberSaveable { mutableStateOf(PlayerMode.FULL) }
+    var mode by rememberSaveable { mutableStateOf(startMode) }
     // Portrait stays locked after leaving fullscreen until the phone is actually held upright;
     // from then on turning it sideways enters fullscreen again (like YouTube).
     var rotationUnlocked by remember { mutableStateOf(false) }
@@ -1317,7 +1319,7 @@ fun PlayerScreen(
         Sheet.SPEED -> SpeedSheet(speed, onPick = { speed = it; sheet = null }) { sheet = null }
         Sheet.TOGETHER -> WatchTogetherSheet { sheet = null }
         Sheet.PLAY_ON -> {
-            val tvs = rememberOtherDevices(tvOnly = true)
+            val others = rememberOtherDevices()
             val sendTo: (app.materialbox.data.live.LiveDevice) -> Unit = { d ->
                 val src = request.source
                 val facts = src?.let { app.materialbox.data.StreamFacts.of(it) }
@@ -1326,12 +1328,11 @@ fun PlayerScreen(
                 if (playOn(d, request.item, request.videoId, controller.state.value.positionMs, hint, container.live)) {
                     saveProgress(controller, request)
                     controller.pause()
-                    container.liveNotices.tryEmit("Playing on ${d.name}")
+                    RemoteSession.open(d.id, expand = true)
                     onExit()
                 } else toast = "Couldn't reach ${d.name}"
             }
-            if (tvs.size == 1) LaunchedEffect(Unit) { sendTo(tvs.first()) }
-            else DevicePickerDialog("Play on", tvs, onPick = sendTo, onDismiss = { sheet = null })
+            SwitchDeviceDialog(current = null, devices = others, onPhone = { sheet = null }, onPick = sendTo, onDismiss = { sheet = null })
         }
         Sheet.SLEEP -> SleepSheet(sleep, sleepLeftMs, isShow = request.episode != null, onPick = { sleep = it; sheet = null; toast = it?.let { t -> if (t == SleepTimer.EndOfEpisode) "Pausing after this episode" else "Sleep timer set" } ?: "Sleep timer off" }) { sheet = null }
         Sheet.ENGINE -> EngineSheet(activeEngine, onPick = { switchEngine(it); sheet = null }) { sheet = null }
@@ -1698,9 +1699,9 @@ private fun Controls(
                         modifier = pillIcon,
                     )
                 }
-                if (rememberOtherDevices(tvOnly = true).isNotEmpty()) {
+                if (rememberOtherDevices().isNotEmpty()) {
                     IconButton(onClick = { onOpen(Sheet.PLAY_ON) }, modifier = pillButton) {
-                        Icon(Icons.Rounded.Tv, "Play on TV", tint = Color.White, modifier = pillIcon)
+                        Icon(Icons.Rounded.CastConnected, "Switch device", tint = Color.White, modifier = pillIcon)
                     }
                 }
             }

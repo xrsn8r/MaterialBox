@@ -36,6 +36,13 @@ object PlaybackPlanner {
         return forEpisode(container, current, details, next)?.copy(startPositionMs = 0)
     }
 
+    suspend fun previous(container: AppContainer, current: PlaybackRequest): PlaybackRequest? {
+        val details = current.details ?: return null
+        val episode = current.episode ?: return null
+        val prev = previousEpisode(details, episode) ?: return null
+        return forEpisode(container, current, details, prev)?.copy(startPositionMs = 0)
+    }
+
     /**
      * Request for any [episode] of [details], keeping [current]'s engine and preferring a stream like
      * its source. A downloaded copy plays from the phone. Resumes where that episode was left.
@@ -63,14 +70,18 @@ object PlaybackPlanner {
     }
 
     /** The following episode: next in the season, else the first of the next season. Specials stay among specials. */
-    fun nextEpisode(details: Details, episode: EpisodeItem): EpisodeItem? {
+    fun nextEpisode(details: Details, episode: EpisodeItem): EpisodeItem? = neighbour(details, episode, +1)
+
+    fun previousEpisode(details: Details, episode: EpisodeItem): EpisodeItem? = neighbour(details, episode, -1)
+
+    private fun neighbour(details: Details, episode: EpisodeItem, step: Int): EpisodeItem? {
         if (details.movie != null) return null
         val ordered = details.seasons
             .filter { (it.number == 0) == (episode.season == 0) }
             .sortedBy { it.number }
             .flatMap { s -> s.episodes.sortedBy { it.number } }
         val i = ordered.indexOfFirst { it.videoId == episode.videoId }
-        return if (i >= 0) ordered.getOrNull(i + 1) else null
+        return if (i >= 0) ordered.getOrNull(i + step) else null
     }
 }
 

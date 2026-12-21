@@ -113,6 +113,10 @@ fun LiveBridge(
         val d = request.details; val e = request.episode
         d != null && e != null && PlaybackPlanner.nextEpisode(d, e) != null
     }
+    val hasPrevious = remember(request.videoId) {
+        val d = request.details; val e = request.episode
+        d != null && e != null && PlaybackPlanner.previousEpisode(d, e) != null
+    }
 
     DisposableEffect(Unit) {
         live.retain("playing")
@@ -132,7 +136,7 @@ fun LiveBridge(
                 NowPlaying(
                     item = request.item, videoId = request.videoId, episodeLabel = request.episodeLabel,
                     positionMs = s.positionMs, durationMs = s.durationMs, playing = s.isPlaying || s.isBuffering && !s.ended,
-                    atMs = System.currentTimeMillis(), skipLabel = currentSkip, hasNext = hasNext,
+                    atMs = System.currentTimeMillis(), skipLabel = currentSkip, hasNext = hasNext, hasPrevious = hasPrevious,
                 ),
             )
         }
@@ -151,6 +155,10 @@ fun LiveBridge(
                 "next" -> launch {
                     val next = PlaybackPlanner.next(container, currentRequest)
                     if (next != null) onSwitch(next) else onToast("Couldn't find the next episode")
+                }
+                "prev" -> launch {
+                    val prev = PlaybackPlanner.previous(container, currentRequest)
+                    if (prev != null) onSwitch(prev) else onToast("Couldn't find the previous episode")
                 }
                 "stop" -> onStop()
             }

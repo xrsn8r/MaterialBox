@@ -151,84 +151,6 @@ private fun clock(ms: Long): String {
 
 /** Phone as the remote for another device's player. */
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun RemoteSheet(deviceId: String, onDismiss: () -> Unit, onContinueHere: (LiveDevice) -> Unit) {
-    val live = LocalAppContainer.current.live
-    val devices by live.devices.collectAsStateWithLifecycle()
-    val device = devices.firstOrNull { it.id == deviceId }
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(500); tick = System.currentTimeMillis() } }
-    fun send(cmd: RemoteCommand) { device?.let { live.send(it.id, cmd) } }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(device?.let { deviceIcon(it) } ?: Icons.Rounded.Tv, null, tint = MaterialTheme.colorScheme.primary)
-                Text(device?.name ?: "Device offline", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            val now = device?.now
-            if (now == null) {
-                Text(
-                    if (device == null) "It may be switched off, or MaterialBox isn't open on it." else "Nothing is playing. Start something from a details page with Play on TV.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                return@Column
-            }
-            AsyncImage(
-                model = now.item.background ?: now.item.poster,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(20.dp)),
-            )
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(now.item.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(now.episodeLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val pos = now.positionAt(tick)
-            var dragging by remember { mutableStateOf<Float?>(null) }
-            Column(Modifier.fillMaxWidth()) {
-                Slider(
-                    value = dragging ?: (pos.toFloat() / now.durationMs.coerceAtLeast(1)),
-                    onValueChange = { dragging = it },
-                    onValueChangeFinished = {
-                        dragging?.let { send(RemoteCommand("seekTo", positionMs = (it * now.durationMs).toLong())) }
-                        dragging = null
-                    },
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    Text(clock(dragging?.let { (it * now.durationMs).toLong() } ?: pos), style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.weight(1f))
-                    Text(clock(now.durationMs), style = MaterialTheme.typography.labelMedium)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                FilledTonalIconButton(onClick = { send(RemoteCommand("seekBy", deltaMs = -10_000)) }, modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.Replay10, "Back 10 seconds") }
-                FilledIconButton(onClick = { send(RemoteCommand("toggle")) }, modifier = Modifier.size(80.dp)) {
-                    Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(40.dp))
-                }
-                FilledTonalIconButton(onClick = { send(RemoteCommand("seekBy", deltaMs = 10_000)) }, modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.Forward10, "Forward 10 seconds") }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
-                now.skipLabel?.let { label -> FilledTonalButton(onClick = { send(RemoteCommand("skip")) }) { Text(label) } }
-                if (now.hasNext) OutlinedButton(onClick = { send(RemoteCommand("next")) }) {
-                    Icon(Icons.Rounded.SkipNext, null); Spacer(Modifier.width(6.dp)); Text("Next episode")
-                }
-                OutlinedButton(onClick = { onContinueHere(device) }) {
-                    Icon(Icons.Rounded.PhoneAndroid, null); Spacer(Modifier.width(6.dp)); Text("Continue here")
-                }
-                OutlinedButton(onClick = { send(RemoteCommand("stop")) }, colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                    Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop")
-                }
-            }
-        }
-    }
-}
-
 private val REACTIONS = listOf("😂", "😮", "❤️", "👏", "😢", "🔥")
 
 /** Start or join a Watch Together room, see who's in it, react and chat. */
@@ -350,12 +272,10 @@ internal fun LiveHomeSection(modifier: Modifier = Modifier) {
     val live = container.live
     val room by live.room.collectAsStateWithLifecycle()
     val playing = rememberOtherDevices().filter { it.now != null }
-    var remoteFor by remember { mutableStateOf<String?>(null) }
     var together by remember { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     if (playing.isEmpty() && room == null) return
     Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PlayingElsewhereCard(onOpenRemote = { remoteFor = it.id })
+        PlayingElsewhereCard(onOpenRemote = { app.materialbox.player.RemoteSession.open(it.id, expand = true) })
         room?.let { r ->
             Surface(
                 onClick = { together = true },
@@ -372,16 +292,6 @@ internal fun LiveHomeSection(modifier: Modifier = Modifier) {
                 }
             }
         }
-    }
-    remoteFor?.let { id ->
-        RemoteSheet(id, onDismiss = { remoteFor = null }, onContinueHere = { d ->
-            val now = d.now ?: return@RemoteSheet
-            remoteFor = null
-            scope.launch {
-                val err = app.materialbox.player.LiveOpener.open(container, now.item, now.videoId, now.positionAt(System.currentTimeMillis()), null, fromRoom = false)
-                if (err == null) live.send(d.id, RemoteCommand("stop")) else container.liveNotices.tryEmit(err)
-            }
-        })
     }
     if (together) WatchTogetherSheet { together = false }
 }

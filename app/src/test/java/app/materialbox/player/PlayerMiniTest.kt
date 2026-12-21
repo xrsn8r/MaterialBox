@@ -61,7 +61,7 @@ class PlayerMiniTest {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 // Stands in for the app under the player.
                 Box(Modifier.fillMaxSize().clickable { underClicks++ })
-                PlayerScreen(onExit = { exited = true }, miniBottom = 16.dp)
+                PlayerScreen(onExit = { exited = true }, miniBottom = 16.dp, startMode = PlayerMode.FULL)
             }
         }
         compose.waitForIdle()

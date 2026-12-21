@@ -47,7 +47,7 @@ class PlayerModeTest {
         compose.setContent {
             val container = (compose.activity.application as MaterialBoxApp).container
             CompositionLocalProvider(LocalAppContainer provides container) {
-                PlayerScreen(onExit = {})
+                PlayerScreen(onExit = {}, startMode = PlayerMode.FULL)
             }
         }
         compose.waitForIdle()
