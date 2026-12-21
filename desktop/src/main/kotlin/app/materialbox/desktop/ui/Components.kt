@@ -101,11 +101,11 @@ fun Modifier.hoverGrow(interaction: MutableInteractionSource): Modifier {
 }
 
 @Composable
-fun PosterCard(item: MediaItem, width: Dp = 160.dp, subtitle: String? = item.year, onClick: () -> Unit) {
+fun PosterCard(item: MediaItem, width: Dp = 200.dp, subtitle: String? = item.year, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Column(Modifier.width(width).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            AsyncImage(item.poster, item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(item.poster, item.title, filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (item.poster == null) Text(item.title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleSmall)
         }
         Spacer(Modifier.height(8.dp))
@@ -120,7 +120,7 @@ fun ProgressCard(title: String, subtitle: String, image: String?, progress: Floa
     val interaction = remember { MutableInteractionSource() }
     Column(Modifier.width(width).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            AsyncImage(image, title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(image, title, filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
             LinearProgressIndicator(
                 progress = { progress }, drawStopIndicator = {},
@@ -140,7 +140,7 @@ fun ProgressCard(title: String, subtitle: String, image: String?, progress: Floa
 fun Backdrop(url: String?, height: Dp, modifier: Modifier = Modifier) {
     val bg = MaterialTheme.colorScheme.background
     Box(modifier.fillMaxWidth().height(height)) {
-        AsyncImage(url, null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+        AsyncImage(app.materialbox.data.HiResArt.backdrop(url), null, filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.65f to bg.copy(alpha = 0.6f), 1f to bg)))
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg.copy(alpha = 0.9f), 0.55f to Color.Transparent)))
     }

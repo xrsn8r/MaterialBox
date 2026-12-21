@@ -107,7 +107,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                     Backdrop(bg, 520.dp)
                     Column(Modifier.padding(start = 40.dp, top = 150.dp, end = 40.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         val logo = d?.logo ?: item.logo
-                        if (logo != null) AsyncImage(logo, item.title, Modifier.heightIn(max = 120.dp).widthIn(max = 460.dp), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
+                        if (logo != null) AsyncImage(logo, item.title, Modifier.heightIn(max = 120.dp).widthIn(max = 460.dp), filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
                         else Text(item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                         val facts = listOfNotNull(d?.year ?: item.year, d?.runtime, (d?.rating ?: item.rating)?.let { "★ $it" }) + (d?.genres ?: item.genres).take(4)
                         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -173,7 +173,7 @@ private fun EpisodeCard(ep: EpisodeItem, d: Details, done: Boolean, progress: Fl
     val interaction = remember { MutableInteractionSource() }
     Column(Modifier.width(280.dp).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            AsyncImage(ep.thumbnail ?: d.background, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(ep.thumbnail ?: d.background, null, filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (done) Icon(Icons.Rounded.CheckCircle, "Watched", Modifier.align(Alignment.TopEnd).padding(8.dp), tint = Color.White)
             if (progress != null && progress > 0f && !done) LinearProgressIndicator(
                 progress = { progress }, drawStopIndicator = {}, gapSize = 0.dp,

@@ -83,6 +83,11 @@ class Nav {
 
 @Composable
 fun App(container: AppContainer, chrome: WindowChrome? = null) {
+    // Exact sizes: never stretch a small cached copy (a Continue watching card's) into a big spot
+    // like the Home banner, which made artwork look pixelated.
+    coil3.compose.setSingletonImageLoaderFactory { ctx ->
+        coil3.ImageLoader.Builder(ctx).precision(coil3.size.Precision.EXACT).build()
+    }
     val mode by container.settings.themeMode.collectAsState(app.materialbox.desktop.ThemeMode.SYSTEM)
     val pureBlack by container.settings.pureBlack.collectAsState(false)
     val accentName by container.settings.accent.collectAsState("VIOLET")
@@ -231,7 +236,7 @@ private fun NowPlayingBar(now: app.materialbox.desktop.NowPlaying, nav: Nav) {
         Column {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(now.item.background ?: now.item.poster, null, Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(10.dp)),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(now.item.title, fontWeight = FontWeight.SemiBold, maxLines = 1)

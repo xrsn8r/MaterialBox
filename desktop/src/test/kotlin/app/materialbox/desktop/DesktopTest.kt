@@ -132,4 +132,12 @@ class DesktopTest {
         } }
         assertTrue(colourful, "expected the drifting colour background")
     }
+
+    @Test fun bannersAskForTheLargeArtwork() {
+        assertEquals("https://images.metahub.space/background/large/tt1/img",
+            app.materialbox.data.HiResArt.backdrop("https://images.metahub.space/background/medium/tt1/img"))
+        assertEquals("https://image.tmdb.org/t/p/original/abc.jpg",
+            app.materialbox.data.HiResArt.backdrop("https://image.tmdb.org/t/p/w780/abc.jpg"))
+        assertEquals("https://media.kitsu.app/x.jpg", app.materialbox.data.HiResArt.backdrop("https://media.kitsu.app/x.jpg"))
+    }
 }

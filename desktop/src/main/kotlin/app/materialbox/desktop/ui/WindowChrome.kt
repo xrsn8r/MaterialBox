@@ -63,6 +63,23 @@ class WindowChrome(val window: Frame, val state: WindowState, val onClose: () ->
     }
 
     fun minimize() { state.isMinimized = true }
+
+    /**
+     * Windows' drag-to-snap, which a frameless window doesn't get: let go at the top of the screen
+     * to maximise, or at the left or right edge to fill that half.
+     */
+    fun snapAt(mouse: Point) {
+        val gc = window.graphicsConfiguration
+        val insets = Toolkit.getDefaultToolkit().getScreenInsets(gc)
+        val b = gc.bounds
+        val area = Rectangle(b.x + insets.left, b.y + insets.top, b.width - insets.left - insets.right, b.height - insets.top - insets.bottom)
+        val edge = 6
+        when {
+            mouse.y <= area.y + edge -> if (!maximized) toggleMaximized()
+            mouse.x <= area.x + edge -> window.setBounds(area.x, area.y, area.width / 2, area.height)
+            mouse.x >= area.x + area.width - edge -> window.setBounds(area.x + area.width - area.width / 2, area.y, area.width / 2, area.height)
+        }
+    }
 }
 
 val LocalWindowChrome = staticCompositionLocalOf<WindowChrome?> { null }
@@ -89,6 +106,7 @@ fun Modifier.windowDrag(chrome: WindowChrome?): Modifier = if (chrome == null) t
                 val m = MouseInfo.getPointerInfo().location
                 chrome.window.setLocation(start.x + m.x - grab.x, start.y + m.y - grab.y)
             },
+            onDragEnd = { chrome.snapAt(MouseInfo.getPointerInfo().location) },
         )
     }
 

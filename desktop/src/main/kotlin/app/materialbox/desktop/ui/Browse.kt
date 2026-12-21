@@ -197,7 +197,7 @@ fun SearchScreen(nav: Nav) {
                 else -> {
                     val shown = results.filter { kind == null || it.kind == kind }
                     if (shown.isEmpty()) Text("Nothing found for “$query”.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    LazyVerticalGrid(GridCells.Adaptive(160.dp), contentPadding = PaddingValues(bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    LazyVerticalGrid(GridCells.Adaptive(200.dp), contentPadding = PaddingValues(bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         items(shown, key = { it.id }) { PosterCard(it) { nav.open(it) } }
                     }
                 }
@@ -272,7 +272,7 @@ private fun HeroTitle(item: MediaItem) {
         coil3.compose.AsyncImage(
             url, item.title,
             Modifier.heightIn(max = 130.dp).widthIn(max = 480.dp),
-            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
             alignment = Alignment.CenterStart,
             onError = { failed = true },
         )
