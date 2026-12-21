@@ -147,6 +147,8 @@ private fun Main() {
     val nav = remember { Nav() }
     val now by c.player.now.collectAsState()
     val playError by c.player.error.collectAsState()
+    val liveNotice by c.liveDesktop.notice.collectAsState()
+    LaunchedEffect(liveNotice) { if (liveNotice != null) { kotlinx.coroutines.delay(5_000); c.liveDesktop.clearNotice() } }
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) nav.back() else false
@@ -169,6 +171,11 @@ private fun Main() {
         }
         AnimatedVisibility(now != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
             now?.let { NowPlayingBar(it, nav) }
+        }
+        if (playError == null) liveNotice?.let { msg ->
+            Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.inverseSurface) {
+                Text(msg, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+            }
         }
         playError?.let { msg ->
             Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer) {
@@ -243,7 +250,7 @@ private fun NowPlayingBar(now: app.materialbox.desktop.NowPlaying, nav: Nav) {
                     val status = when {
                         now.next != null -> "Finished ${now.label}"
                         now.finished -> "Stopped at ${time(now.positionMs)}"
-                        else -> "${now.label} · playing in mpv · ${time(now.positionMs)}${if (now.durationMs > 0) " / ${time(now.durationMs)}" else ""}"
+                        else -> "${now.label} · playing · ${time(now.positionMs)}${if (now.durationMs > 0) " / ${time(now.durationMs)}" else ""}"
                     }
                     Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }

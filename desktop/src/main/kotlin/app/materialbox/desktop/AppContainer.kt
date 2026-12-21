@@ -1,5 +1,13 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.live.LiveClient
+import app.materialbox.data.StreamFacts
+import app.materialbox.data.StreamHabit
+import app.materialbox.data.StreamPrefs
+import app.materialbox.data.StreamRanking
+import app.materialbox.desktop.ui.Accent
+import app.materialbox.desktop.ui.schemeFor
+import androidx.compose.ui.graphics.toArgb
 import app.materialbox.data.ContentRepository
 import app.materialbox.data.StreamRepository
 import app.materialbox.data.WatchEntry
@@ -47,6 +55,8 @@ class AppContainer(dir: File = dataDir()) {
     val sync = SyncManager(prefs, dir, deviceName = ::deviceName, http, stremio.json, scope, onAddonsChanged = { addons.syncManifests() })
     val player = PlaybackController(this)
     val updates = DesktopUpdater(http, scope)
+    val live = LiveClient(http, stremio.json, scope, "desktop") { sync.liveCredentials() }
+    val liveDesktop = LiveDesktop(this, live).also { it.start() }
 
     private fun deviceName(): String {
         val host = runCatching { InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() && it != "localhost" }
@@ -75,12 +85,32 @@ class PlaybackController(private val c: AppContainer) {
     val error: StateFlow<String?> = _error
     private var session: MpvSession? = null
     private var lastSaved = 0L
+    /** What's in the mpv window right now. */
+    private var current: Triple<Details, EpisodeItem, StreamOption>? = null
 
     fun clearError() { _error.value = null }
     fun dismiss() { if (session?.state?.value?.running != true) _now.value = null }
     fun stop() { session?.stop() }
+    val playing: Boolean get() = session?.state?.value?.running == true
+    val mpvState: StateFlow<MpvState>? get() = session?.state
+    fun togglePause() { session?.togglePause() }
+    fun setPaused(p: Boolean) { session?.setPaused(p) }
+    fun seekTo(ms: Long) { session?.seekTo(ms) }
+    fun seekBy(ms: Long) { session?.seekBy(ms) }
+    fun hasNext() = current?.let { (d, e, _) -> nextEpisode(d, e) != null } == true
+    fun hasPrev() = current?.let { (d, e, _) -> previousEpisode(d, e) != null } == true
+    fun currentItem() = current?.let { (d, e, _) -> d to e }
 
-    fun play(details: Details, episode: EpisodeItem, option: StreamOption) {
+    private suspend fun info(details: Details, episode: EpisodeItem): PlayerInfo {
+        val accent = Accent.entries.firstOrNull { it.name == c.settings.accent.first() } ?: Accent.VIOLET
+        val hex = "%06X".format(schemeFor(accent.seed.toInt(), true).primary.toArgb() and 0xFFFFFF)
+        val sub = if (details.movie != null) details.item.year.orEmpty()
+            else listOfNotNull(label(details, episode), episode.title.takeIf { it.isNotBlank() }).joinToString(" · ")
+        return PlayerInfo(details.item.title, sub, nextEpisode(details, episode) != null, previousEpisode(details, episode) != null, hex)
+    }
+
+    /** Plays [episode]; [startMs] overrides where it resumes (from a remote "Play here"). */
+    fun play(details: Details, episode: EpisodeItem, option: StreamOption, startMs: Long? = null) {
         val url = option.url ?: return
         c.scope.launch {
             val mpv = MpvLocator.find(c.settings.mpvPath.first())
@@ -88,37 +118,82 @@ class PlaybackController(private val c: AppContainer) {
                 _error.value = "mpv wasn't found. Choose mpv.exe in Settings → Playback."
                 return@launch
             }
-            session?.stop()
             val item = details.item
             val label = label(details, episode)
             val anime = item.kind == MediaKind.ANIME
             val tracks = c.settings.showTracks(item.id).withDefaults(c.settings.defaultLanguages.first(), anime)
-            val start = c.library.resumePosition(item.id, episode.videoId)
+            val start = startMs ?: c.library.resumePosition(item.id, episode.videoId)
             val title = if (details.movie != null) item.title else "${item.title} · $label"
             val headers = option.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
+            val info = info(details, episode)
+            current = Triple(details, episode, option)
+            _now.value = NowPlaying(item, episode, label, start)
+            lastSaved = System.currentTimeMillis()
+
+            // Already open: switch videos in the same window instead of closing and reopening it.
+            val open = session?.takeIf { it.state.value.running }
+            if (open != null) {
+                open.load(url, title, start, option.subtitles.map { it.url }, tracks, headers.replace("\"", ""), info)
+                return@launch
+            }
             val config = buildString {
                 append(c.settings.mpvConfig.first())
                 if (headers.isNotBlank()) append("\nhttp-header-fields=\"").append(headers.replace("\"", "")).append("\"\n")
             }
-            val s = MpvSession(mpv, c.scope)
+            val s = MpvSession(mpv, c.scope) { action -> c.scope.launch { if (action == "next") playNeighbour(+1) else playNeighbour(-1) } }
             session = s
-            _now.value = NowPlaying(item, episode, label, start)
-            lastSaved = System.currentTimeMillis()
             s.start(
                 url = url, title = title, startMs = start,
                 subtitles = option.subtitles.map { it.url to it.language },
-                tracks = tracks, extraConfig = config, fullscreen = true,
-            ) { end -> c.scope.launch { finish(details, episode, end) } }
+                tracks = tracks, extraConfig = config, fullscreen = true, info = info,
+            ) { end ->
+                c.scope.launch {
+                    val (d, e, _) = current ?: return@launch
+                    finish(d, e, end)
+                    if (session === s) { session = null; current = null }
+                }
+            }
             // Save progress every 15 seconds while it plays.
             s.state.collect { st ->
                 if (!st.running) return@collect
+                val (d, e, _) = current ?: return@collect
                 _now.value = _now.value?.copy(positionMs = st.positionMs, durationMs = st.durationMs)
                 if (st.durationMs > 0 && System.currentTimeMillis() - lastSaved > 15_000) {
                     lastSaved = System.currentTimeMillis()
-                    save(details, episode, st.positionMs, st.durationMs)
+                    save(d, e, st.positionMs, st.durationMs)
                 }
             }
         }
+    }
+
+    /** Next (+1) or previous (-1) episode, with a stream like the one playing. */
+    suspend fun playNeighbour(step: Int): String? {
+        val (details, episode, option) = current ?: return "Nothing is playing"
+        val target = (if (step > 0) nextEpisode(details, episode) else previousEpisode(details, episode))
+            ?: return if (step > 0) "This is the last episode" else "This is the first episode"
+        session?.state?.value?.let { st -> if (st.durationMs > 0) save(details, episode, st.positionMs, st.durationMs) }
+        val options = runCatching { c.streams.streams(c.addons.addons.first(), details, target).options }.getOrNull()
+            ?: return "Couldn't find streams for that episode"
+        val facts = StreamFacts.of(option)
+        val pick = StreamRanking.pick(options, StreamPrefs(), StreamHabit(option.addonName, facts.quality, facts.source))
+            ?: return "No playable stream for that episode"
+        play(details, target, pick, startMs = 0)
+        return null
+    }
+
+    /** "Play here" from the phone: finds [item]'s episode, picks a stream and plays it. */
+    suspend fun open(item: MediaItem, videoId: String, positionMs: Long, hint: StreamHabit?): String? {
+        val details = runCatching { c.content.details(item) }.getOrNull() ?: return "Couldn't load ${item.title}"
+        val episode = details.movie?.takeIf { it.videoId == videoId }
+            ?: details.seasons.flatMap { it.episodes }.firstOrNull { it.videoId == videoId }
+            ?: details.movie
+            ?: return "Couldn't find that episode"
+        val addons = c.addons.addons.first()
+        if (addons.isEmpty()) return "Add an addon on this computer first"
+        val options = runCatching { c.streams.streams(addons, details, episode).options }.getOrNull() ?: return "Couldn't find streams for ${item.title}"
+        val pick = StreamRanking.pick(options, StreamPrefs(), hint) ?: return "No playable stream for ${item.title}"
+        play(details, episode, pick, startMs = positionMs.coerceAtLeast(0))
+        return null
     }
 
     private suspend fun finish(details: Details, episode: EpisodeItem, end: MpvState) {
@@ -140,10 +215,15 @@ class PlaybackController(private val c: AppContainer) {
         fun label(details: Details, ep: EpisodeItem): String =
             if (details.movie != null) "Movie" else if (ep.season > 0) "S${ep.season} · E${ep.number}" else "E${ep.number}"
 
-        fun nextEpisode(details: Details, ep: EpisodeItem): EpisodeItem? {
-            val all = details.seasons.flatMap { it.episodes }
+        fun nextEpisode(details: Details, ep: EpisodeItem): EpisodeItem? = neighbour(details, ep, +1)
+        fun previousEpisode(details: Details, ep: EpisodeItem): EpisodeItem? = neighbour(details, ep, -1)
+
+        private fun neighbour(details: Details, ep: EpisodeItem, step: Int): EpisodeItem? {
+            if (details.movie != null) return null
+            val all = details.seasons.filter { (it.number == 0) == (ep.season == 0) }.sortedBy { it.number }
+                .flatMap { s -> s.episodes.sortedBy { it.number } }
             val i = all.indexOfFirst { it.videoId == ep.videoId }
-            return if (i >= 0) all.getOrNull(i + 1) else null
+            return if (i >= 0) all.getOrNull(i + step) else null
         }
     }
 }

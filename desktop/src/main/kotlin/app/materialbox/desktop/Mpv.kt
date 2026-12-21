@@ -62,6 +62,17 @@ data class MpvState(
     val audio: TrackInfo? = null,
     val subtitle: TrackInfo? = null,
     val subtitlesOff: Boolean = false,
+    val paused: Boolean = false,
+)
+
+/** What the player's controls show besides the video: title, episode and which buttons apply. */
+data class PlayerInfo(
+    val title: String,
+    val subtitle: String,
+    val hasNext: Boolean,
+    val hasPrev: Boolean,
+    /** RRGGBB, the app's accent colour. */
+    val accent: String,
 )
 
 /** A connection to mpv's JSON IPC: a named pipe on Windows, a Unix socket elsewhere. */
@@ -80,18 +91,23 @@ private class IpcConnection(val input: InputStream, val output: OutputStream, pr
 }
 
 /**
- * Plays one video in mpv, in its own window with mpv's own controls, and reports progress through
+ * Plays videos in mpv, in its own window with MaterialBox's controls (materialbox-osc.lua), and reports progress through
  * mpv's IPC. One connection only listens (property changes and events); one-off commands use a
  * short-lived second connection, because a Windows pipe can't be read and written at once.
  */
 class MpvSession(
     private val mpvPath: String,
     private val scope: CoroutineScope,
+    /** Buttons in the controls that need the app: "next" or "prev". */
+    private val onAction: (String) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val _state = MutableStateFlow(MpvState())
     val state: StateFlow<MpvState> = _state
     private var process: Process? = null
+    @Volatile private var tracks: ShowTracks = ShowTracks()
+    @Volatile private var info: PlayerInfo? = null
+    @Volatile private var pendingSubs: List<String> = emptyList()
     private val ipcPath = if (MpvLocator.isWindows) "\\\\.\\pipe\\materialbox-mpv-${ProcessHandle.current().pid()}-${counter.incrementAndGet()}"
         else File(System.getProperty("java.io.tmpdir"), "materialbox-mpv-${ProcessHandle.current().pid()}-${counter.incrementAndGet()}.sock").absolutePath
 
@@ -107,8 +123,12 @@ class MpvSession(
         tracks: ShowTracks,
         extraConfig: String,
         fullscreen: Boolean,
+        info: PlayerInfo? = null,
         onEnd: (MpvState) -> Unit,
     ) {
+        this.tracks = tracks
+        this.info = info
+        this.pendingSubs = emptyList()
         val args = mutableListOf(
             mpvPath,
             "--input-ipc-server=$ipcPath",
@@ -117,9 +137,15 @@ class MpvSession(
             "--idle=no",
             "--save-position-on-quit=no",
             "--force-media-title=$title",
-            "--title=$title — MaterialBox",
+            "--title=\${media-title} — MaterialBox",
             "--msg-level=all=warn",
+            // MaterialBox's own controls instead of mpv's.
+            "--osc=no",
+            "--osd-bar=no",
+            "--osd-on-seek=no",
+            "--cursor-autohide=2500",
         )
+        controlsScript()?.let { args += "--script=${it.absolutePath}" }
         if (fullscreen) args += "--fullscreen"
         if (startMs > 5_000) args += "--start=${startMs / 1000}"
         configFile(extraConfig)?.let { args += "--include=${it.absolutePath}" }
@@ -129,7 +155,7 @@ class MpvSession(
         val p = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
         process = p
         _state.value = MpvState(running = true, positionMs = startMs)
-        scope.launch(Dispatchers.IO) { listen(tracks) }
+        scope.launch(Dispatchers.IO) { listen() }
         scope.launch(Dispatchers.IO) {
             p.waitFor()
             val last = _state.value.copy(running = false)
@@ -141,6 +167,35 @@ class MpvSession(
 
     fun stop() { process?.destroy() }
 
+    /** Plays another video in the same window (next/previous episode), without closing mpv. */
+    fun load(url: String, title: String, startMs: Long, subtitles: List<String>, tracks: ShowTracks, headers: String, info: PlayerInfo) {
+        this.tracks = tracks
+        this.info = info
+        this.pendingSubs = subtitles
+        _state.value = _state.value.copy(positionMs = startMs, durationMs = 0, ended = false)
+        scope.launch(Dispatchers.IO) {
+            setProperty("force-media-title", title)
+            setProperty("start", if (startMs > 5_000) "${startMs / 1000}" else "none")
+            setProperty("http-header-fields", headers)
+            command(JsonArray(listOf(JsonPrimitive("loadfile"), JsonPrimitive(url), JsonPrimitive("replace"))))
+        }
+    }
+
+    /** Remote control and keyboard-free actions from the app. */
+    fun togglePause() = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("cycle"), JsonPrimitive("pause")))) }
+    fun setPaused(paused: Boolean) = scope.launch(Dispatchers.IO) { setProperty("pause", if (paused) "yes" else "no") }
+    fun seekTo(ms: Long) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("seek"), JsonPrimitive((ms / 1000.0).toString()), JsonPrimitive("absolute"), JsonPrimitive("exact")))) }
+    fun seekBy(ms: Long) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("seek"), JsonPrimitive((ms / 1000.0).toString()), JsonPrimitive("relative"), JsonPrimitive("exact")))) }
+
+    private suspend fun sendInfo() {
+        val i = info ?: return
+        val payload = JsonObject(mapOf(
+            "title" to JsonPrimitive(i.title), "subtitle" to JsonPrimitive(i.subtitle),
+            "hasNext" to JsonPrimitive(i.hasNext), "hasPrev" to JsonPrimitive(i.hasPrev), "accent" to JsonPrimitive(i.accent),
+        ))
+        command(JsonArray(listOf(JsonPrimitive("script-message"), JsonPrimitive("materialbox-info"), JsonPrimitive(payload.toString()))))
+    }
+
     private suspend fun connect(): IpcConnection? {
         repeat(100) {
             if (process?.isAlive != true) return null
@@ -150,10 +205,10 @@ class MpvSession(
         return null
     }
 
-    private suspend fun listen(tracks: ShowTracks) {
+    private suspend fun listen() {
         val conn = connect() ?: return
         conn.use { c ->
-            val observe = listOf("time-pos", "duration", "eof-reached", "current-tracks/audio", "current-tracks/sub")
+            val observe = listOf("time-pos", "duration", "eof-reached", "current-tracks/audio", "current-tracks/sub", "pause")
             observe.forEachIndexed { i, prop -> send(c.output, JsonArray(listOf(JsonPrimitive("observe_property"), JsonPrimitive(i + 1), JsonPrimitive(prop)))) }
             val reader = BufferedReader(InputStreamReader(c.input, Charsets.UTF_8))
             while (true) {
@@ -161,8 +216,20 @@ class MpvSession(
                 val msg = runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
                 when (msg["event"]?.jsonPrimitive?.contentOrNull) {
                     "property-change" -> onProperty(msg["name"]?.jsonPrimitive?.contentOrNull, msg["data"])
-                    "file-loaded" -> scope.launch(Dispatchers.IO) { applyTracks(tracks) }
+                    "file-loaded" -> scope.launch(Dispatchers.IO) {
+                        pendingSubs.forEach { sub -> command(JsonArray(listOf(JsonPrimitive("sub-add"), JsonPrimitive(sub), JsonPrimitive("auto")))) }
+                        pendingSubs = emptyList()
+                        applyTracks(tracks)
+                        sendInfo()
+                    }
                     "end-file" -> if (msg["reason"]?.jsonPrimitive?.contentOrNull == "eof") _state.value = _state.value.copy(ended = true)
+                    "client-message" -> {
+                        val args = (msg["args"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                        when (args.firstOrNull()) {
+                            "materialbox-next" -> onAction("next")
+                            "materialbox-prev" -> onAction("prev")
+                        }
+                    }
                 }
             }
         }
@@ -173,6 +240,7 @@ class MpvSession(
         _state.value = when (name) {
             "time-pos" -> data?.jsonPrimitive?.doubleOrNull?.let { s.copy(positionMs = (it * 1000).toLong()) } ?: s
             "duration" -> data?.jsonPrimitive?.doubleOrNull?.let { s.copy(durationMs = (it * 1000).toLong()) } ?: s
+            "pause" -> s.copy(paused = data?.jsonPrimitive?.booleanOrNull == true)
             "eof-reached" -> if (data?.jsonPrimitive?.booleanOrNull == true) s.copy(ended = true) else s
             "current-tracks/audio" -> s.copy(audio = (data as? JsonObject)?.let(::trackInfo))
             "current-tracks/sub" -> (data as? JsonObject)?.let { s.copy(subtitle = trackInfo(it), subtitlesOff = false) } ?: s.copy(subtitle = null, subtitlesOff = true)
@@ -221,6 +289,12 @@ class MpvSession(
         out.write((obj.toString() + "\n").toByteArray(Charsets.UTF_8))
         out.flush()
     }
+
+    /** The controls script, copied out of the app so mpv can load it. */
+    private fun controlsScript(): File? = runCatching {
+        val text = MpvSession::class.java.getResourceAsStream("/materialbox-osc.lua")?.use { it.readBytes() } ?: return null
+        File.createTempFile("materialbox-osc", ".lua").apply { deleteOnExit(); writeBytes(text) }
+    }.getOrNull()
 
     private fun configFile(text: String): File? {
         if (text.isBlank()) return null

@@ -35,7 +35,12 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }
 
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // Real-mpv test (see MpvSessionTest); only runs when these are set.
+    listOf("MB_MPV_VIDEO", "DISPLAY").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
+    testLogging.showStandardStreams = true
+}
 
 val generateBuildInfo by tasks.registering {
     val out = layout.buildDirectory.dir("generated/buildinfo")
