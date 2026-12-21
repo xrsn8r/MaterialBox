@@ -1,5 +1,5 @@
 [versions]
-# All versions are stable releases at least two weeks old (checked 2026-12-19).
+# All versions are stable releases at least two weeks old (checked 2026-12-21).
 agp = "9.5.3"
 kotlin = "2.5.0"
 composeBom = "2026.12.00"
@@ -14,10 +14,10 @@ glance = "1.2.0"
 serialization = "1.13.0"
 coroutines = "1.11.0"
 okhttp = "5.5.1"
-coil = "3.6.0"
+coil = "3.6.3"
 libmpv = "1.1.0"
 haze = "2.2.0"
-materialColorUtilities = "5.0.1"
+materialColorUtilities = "6.1.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
 androidxTestCore = "1.7.0"
