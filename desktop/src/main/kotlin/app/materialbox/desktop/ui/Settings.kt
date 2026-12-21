@@ -92,7 +92,7 @@ internal enum class SettingsCategory(val title: String, val hint: String) {
     PLAYBACK("Playback", "mpv, streams, skipping, languages"),
     SUBTITLES("Subtitles", "Size, colour, edge"),
     ADDONS("Addons", "Catalogs and streams"),
-    ACCOUNTS("Accounts", "Sync, profiles, TMDB"),
+    ACCOUNTS("Accounts", "Sync, Simkl, TMDB, MDBList"),
     ADVANCED("Advanced", "mpv.conf"),
     ABOUT("About & updates", "Version and updates"),
 }
@@ -132,7 +132,9 @@ internal fun SettingsScreen(initial: SettingsCategory = SettingsCategory.APPEARA
                     SettingsCategory.ADDONS -> item { Card("Addons") { AddonsSection() } }
                     SettingsCategory.ACCOUNTS -> {
                         item { Card("Account") { AccountSection() } }
+                        item { Card("Simkl") { SimklSection() } }
                         item { Card("TMDB") { TmdbSection() } }
+                        item { Card("MDBList ratings") { MdbListSection() } }
                     }
                     SettingsCategory.ADVANCED -> item { Card("mpv.conf") { MpvConfigSection() } }
                     SettingsCategory.ABOUT -> item { Card("About & updates") { UpdatesSection() } }
@@ -279,6 +281,94 @@ private fun TmdbSection() {
         TextButton(onClick = { scope.launch { c.settings.setTmdbKey(text) } }, enabled = text.trim() != key) { Text("Save") }
     }
     SwitchRow("Title logos", "Show the title's logo instead of plain text.", logos) { scope.launch { c.settings.setTmdbLogos(it) } }
+}
+
+@Composable
+private fun SimklSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val account by c.simkl.account.collectAsState(null)
+    var pin by remember { mutableStateOf<app.materialbox.data.SimklRepository.Pin?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val acc = account ?: return
+    Hint("Simkl is a tracker only: episodes you finish and titles you add to your watchlist are sent to Simkl. Your progress itself syncs through your MaterialBox account.")
+    if (acc.signedIn) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Signed in", Modifier.weight(1f))
+            OutlinedButton(onClick = { scope.launch { c.simkl.signOut() } }) { Text("Sign out") }
+        }
+        return
+    }
+    if (acc.clientId.isBlank()) {
+        Hint("Create an app at simkl.com/settings/developer and paste its Client ID here.")
+        var id by remember { mutableStateOf("") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(id, { id = it }, Modifier.weight(1f), label = { Text("Simkl client ID") }, singleLine = true)
+            TextButton(onClick = { scope.launch { c.simkl.setClientId(id) } }, enabled = id.isNotBlank()) { Text("Save") }
+        }
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { scope.launch {
+            error = null
+            runCatching { c.simkl.startPin() }.onSuccess { pin = it }.onFailure { error = it.message ?: "Couldn't reach Simkl" }
+        } }) { Text("Sign in to Simkl") }
+        if (!c.simkl.builtInClientId) TextButton(onClick = { scope.launch { c.simkl.setClientId("") } }) { Text("Change client ID") }
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    pin?.let { p -> SimklPinDialog(p) { pin = null } }
+}
+
+@Composable
+private fun SimklPinDialog(pin: app.materialbox.data.SimklRepository.Pin, onDone: () -> Unit) {
+    val c = LocalContainer.current
+    var failure by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pin) {
+        val deadline = System.currentTimeMillis() + pin.expiresInSec * 1000L
+        var interval = pin.intervalSec * 1000L
+        while (System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(interval)
+            when (val r = runCatching { c.simkl.pollPin(pin) }.getOrDefault(app.materialbox.data.SimklBodies.Poll.Pending)) {
+                is app.materialbox.data.SimklBodies.Poll.Approved -> { onDone(); return@LaunchedEffect }
+                app.materialbox.data.SimklBodies.Poll.SlowDown -> interval += 5_000
+                is app.materialbox.data.SimklBodies.Poll.Failed -> { failure = r.message; return@LaunchedEffect }
+                app.materialbox.data.SimklBodies.Poll.Pending -> Unit
+            }
+        }
+        failure = "The code expired. Close this and try again."
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Sign in to Simkl") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(failure ?: "Open simkl.com/pin and enter this code (the button copies it and opens the page):")
+                Text(pin.userCode, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
+                if (failure == null) Hint("This closes by itself once you've entered it.")
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(pin.userCode), null) }
+                runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(pin.verificationUrl)) }
+            }) { Text("Copy code & open") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun MdbListSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val saved by c.mdblist.key.collectAsState("")
+    var text by remember(saved) { mutableStateOf(saved) }
+    Hint("Optional. Adds Rotten Tomatoes, Metacritic, Letterboxd and other scores to details pages. Get a free key at mdblist.com → Preferences → API. The key stays on this computer.")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text("MDBList API key") }, singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+        TextButton(onClick = { scope.launch { c.mdblist.saveKey(text) } }, enabled = text.trim() != saved) { Text("Save") }
+    }
 }
 
 @Composable

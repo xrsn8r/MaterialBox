@@ -1,5 +1,7 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.MdbListRepository
+import app.materialbox.data.SimklRepository
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
@@ -66,6 +68,9 @@ class AppContainer(dir: File = dataDir()) {
     val player = PlaybackController(this)
     val anime = AnimeMapping(http)
     val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
+    /** Simkl is a tracker only: watched episodes and watchlist additions are sent, nothing is read back. */
+    val simkl = SimklRepository(prefs, http, anime, BuildInfo.SIMKL_CLIENT_ID)
+    val mdblist = MdbListRepository(prefs, http)
     val updates = DesktopUpdater(http, scope)
     val live = LiveClient(http, stremio.json, scope, "desktop") { sync.liveCredentials() }
     val liveDesktop = LiveDesktop(this, live).also { it.start() }
@@ -292,7 +297,10 @@ class PlaybackController(private val c: AppContainer) {
     }
 
     private suspend fun save(details: Details, episode: EpisodeItem, pos: Long, dur: Long) {
-        c.library.record(WatchEntry(details.item, episode.videoId, label(details, episode), pos, dur, System.currentTimeMillis()))
+        // First time past the watched mark: tell Simkl (no-op when not signed in).
+        if (c.library.record(WatchEntry(details.item, episode.videoId, label(details, episode), pos, dur, System.currentTimeMillis()))) {
+            runCatching { c.simkl.markWatched(details.item, episode.season, episode.number, isMovie = details.movie != null) }
+        }
         c.sync.requestSync(2_000)
     }
 

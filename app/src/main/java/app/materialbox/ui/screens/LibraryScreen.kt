@@ -1,5 +1,30 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material3.Surface
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -91,18 +116,70 @@ import kotlinx.coroutines.launch
 @Composable
 fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onPlay: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val container = LocalAppContainer.current
+    val inProgress by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
+    val saved by container.library.watchlist.collectAsStateWithLifecycle(initialValue = emptyList())
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text("Library", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(16.dp))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
-            listOf("Saved", "History", "Calendar", "Downloads").forEachIndexed { i, label ->
-                SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 4), label = { Text(label, maxLines = 1) })
-            }
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)) {
+            Text("Library", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                listOfNotNull(
+                    inProgress.size.takeIf { it > 0 }?.let { "$it in progress" },
+                    saved.size.takeIf { it > 0 }?.let { "$it saved" },
+                ).joinToString(" · ").ifEmpty { "Your shows, history and downloads" },
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        LibraryTabs(tab) { tab = it }
         when (tab) {
             0 -> SavedTab(contentPadding, onOpen)
             1 -> HistoryTab(contentPadding, onOpen)
             2 -> CalendarTab(contentPadding, onOpen)
             else -> DownloadsTab(contentPadding, onPlay)
+        }
+    }
+}
+
+private data class LibraryTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+private val libraryTabs = listOf(
+    LibraryTab("Saved", Icons.Rounded.Bookmarks),
+    LibraryTab("History", Icons.Rounded.History),
+    LibraryTab("Calendar", Icons.Rounded.CalendarMonth),
+    LibraryTab("Downloads", Icons.Rounded.Download),
+)
+
+/**
+ * M3 Expressive connected button group: the selected tab grows into a pill with its label,
+ * the others shrink to icons, and the shapes morph as you switch.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LibraryTabs(selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        libraryTabs.forEachIndexed { i, t ->
+            val on = i == selected
+            val weight by animateFloatAsState(if (on) 2.2f else 1f, label = "tab weight")
+            ToggleButton(
+                checked = on,
+                onCheckedChange = { onSelect(i) },
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    libraryTabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.weight(weight).height(52.dp).semantics { contentDescription = t.label },
+            ) {
+                Icon(t.icon, null, Modifier.size(20.dp))
+                AnimatedVisibility(on) {
+                    Text(t.label, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
     }
 }
@@ -154,17 +231,29 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
             unwatched = unwatchedOnly, onUnwatched = { unwatchedOnly = it },
             sort = sort, onSort = { sort = it },
         )
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        val haptics = LocalHapticFeedback.current
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(108.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (combinedWatchlist.isEmpty() && (kindFilter != null || unwatchedOnly)) {
-                item { SyncNote("Nothing matches these filters.") }
+                item(span = { GridItemSpan(maxLineSpan) }) { SyncNote("Nothing matches these filters.") }
             }
             if (history.isNotEmpty() && kindFilter == null && !unwatchedOnly) {
-                item { Header("Continue watching") }
-                item {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                item(span = { GridItemSpan(maxLineSpan) }) { Header("Continue watching", history.size) }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    // Bleed to the screen edges so cards scroll off the side, like Home.
+                    LazyRow(
+                        Modifier.layout { m, c ->
+                            val extra = 16.dp.roundToPx() * 2
+                            val p = m.measure(c.copy(maxWidth = c.maxWidth + extra))
+                            layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         items(history, key = { it.item.id }) { entry ->
                             ContinueCard(entry, onOpen = { onOpen(entry.item) }) {
                                 scope.launch { container.library.remove(entry.item.id) }
@@ -174,8 +263,17 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
                 }
             }
             if (combinedWatchlist.isNotEmpty()) {
-                item { Header("Watchlist") }
-                item { PosterRow(combinedWatchlist, onOpen, onLongClick = { removing = it }) }
+                item(span = { GridItemSpan(maxLineSpan) }) { Header("Watchlist", combinedWatchlist.size) }
+                items(combinedWatchlist, key = { it.id }) { item ->
+                    PosterCard(
+                        item,
+                        onClick = { onOpen(item) },
+                        width = Dp.Unspecified,
+                        modifier = Modifier.fillMaxWidth(),
+                        onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); removing = item },
+                        rowKey = "library",
+                    )
+                }
             }
         }
     }
@@ -192,8 +290,13 @@ private fun SyncNote(text: String) {
 }
 
 @Composable
-private fun Header(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+private fun Header(text: String, count: Int? = null) {
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (count != null) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Text("$count", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+        }
+    }
 }
 
 @Composable
@@ -210,22 +313,41 @@ private fun PosterRow(items: List<MediaItem>, onOpen: (MediaItem) -> Unit, onLon
     }
 }
 
+/** A landscape card: artwork, title and episode over a scrim, a wavy progress line and a play button. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ContinueCard(entry: WatchEntry, onOpen: () -> Unit, onRemove: () -> Unit) {
-    Card(onClick = onOpen, shape = MaterialTheme.shapes.large, modifier = Modifier.width(300.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Card(onClick = onOpen, shape = RoundedCornerShape(28.dp), modifier = Modifier.width(296.dp).height(176.dp)) {
+        Box(Modifier.fillMaxSize()) {
             AsyncImage(
-                model = entry.item.poster,
+                model = entry.item.background ?: entry.item.poster,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.width(72.dp).height(108.dp).clip(MaterialTheme.shapes.large),
+                modifier = Modifier.fillMaxSize(),
             )
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(entry.item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(entry.episodeLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LinearProgressIndicator(progress = { entry.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
+            FilledTonalIconButton(
+                onClick = onRemove,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
+            ) { Icon(Icons.Rounded.Close, "Remove from Continue watching", Modifier.size(18.dp)) }
+            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(entry.item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(entry.episodeLabel, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
+                    LinearWavyProgressIndicator(
+                        progress = { entry.progress },
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, end = 12.dp),
+                        color = MaterialTheme.colorScheme.primaryFixed,
+                        trackColor = Color.White.copy(alpha = 0.25f),
+                    )
+                }
+                FilledIconButton(
+                    onClick = onOpen,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(48.dp),
+                ) { Icon(Icons.Rounded.PlayArrow, "Continue ${entry.item.title}") }
             }
-            IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, "Remove from Continue watching") }
         }
     }
 }

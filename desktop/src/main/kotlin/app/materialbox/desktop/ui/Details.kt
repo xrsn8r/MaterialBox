@@ -86,6 +86,10 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     val watched by c.library.watched.collectAsState(emptySet())
     val history by c.library.history.collectAsState(emptyList())
     val watchlist by c.library.watchlist.collectAsState(emptyList())
+    // Rotten Tomatoes, Metacritic, Letterboxd… from MDBList, when a key is set.
+    val ratings by androidx.compose.runtime.produceState(emptyList<app.materialbox.data.model.ScoreRating>(), item.id) {
+        value = runCatching { c.mdblist.ratings(item) }.getOrDefault(emptyList())
+    }
 
     LaunchedEffect(item.id) {
         runCatching { c.content.details(item) }
@@ -113,6 +117,17 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                         else Text(item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                         val facts = listOfNotNull(d?.year ?: item.year, d?.runtime, (d?.rating ?: item.rating)?.let { "★ $it" }) + (d?.genres ?: item.genres).take(4)
                         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (ratings.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ratings.forEach { r ->
+                                androidx.compose.material3.Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(r.accent)))
+                                        Text(r.source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(r.value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
                         (d?.description ?: item.description)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis) }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (d != null) {
@@ -122,7 +137,10 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                                 }
                             } else if (error == null) CircularProgressIndicator(Modifier.size(28.dp))
                             val saved = watchlist.any { it.id == item.id }
-                            FilledTonalButton(onClick = { scope.launch { c.library.toggleWatchlist(d?.item ?: item) } }) {
+                            FilledTonalButton(onClick = { scope.launch {
+                                val it = d?.item ?: item
+                                if (c.library.toggleWatchlist(it)) runCatching { c.simkl.addToPlanToWatch(it) }
+                            } }) {
                                 Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null); Spacer(Modifier.width(6.dp))
                                 Text(if (saved) "On watchlist" else "Watchlist")
                             }

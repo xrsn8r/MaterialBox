@@ -201,6 +201,7 @@ jobs:
         working-directory: desktop
         env:
           MB_VERSION: ${{ needs.prepare.outputs.version }}
+          MB_SIMKL_CLIENT_ID: ${{ secrets.MB_SIMKL_CLIENT_ID }}
         run: |
           ./gradlew test packageMsi
           MSI=$(ls build/compose/binaries/main/msi/*.msi | head -1)

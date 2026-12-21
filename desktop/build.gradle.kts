@@ -44,14 +44,18 @@ tasks.test {
     testLogging.showStandardStreams = true
 }
 
+// Simkl client ID from the MB_SIMKL_CLIENT_ID repository secret in CI; when empty, it can be entered in Settings.
+val simklClientId = (System.getenv("MB_SIMKL_CLIENT_ID") ?: "").replace("\"", "").trim()
+
 val generateBuildInfo by tasks.registering {
     val out = layout.buildDirectory.dir("generated/buildinfo")
     inputs.property("version", appVersion)
+    inputs.property("simkl", simklClientId)
     outputs.dir(out)
     doLast {
         val f = out.get().file("app/materialbox/desktop/BuildInfo.kt").asFile
         f.parentFile.mkdirs()
-        f.writeText("package app.materialbox.desktop\n\nobject BuildInfo { const val VERSION = \"$appVersion\" }\n")
+        f.writeText("package app.materialbox.desktop\n\nobject BuildInfo {\n    const val VERSION = \"$appVersion\"\n    const val SIMKL_CLIENT_ID = \"$simklClientId\"\n}\n")
     }
 }
 kotlin.sourceSets.main { kotlin.srcDir(generateBuildInfo) }
