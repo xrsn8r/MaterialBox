@@ -131,12 +131,13 @@ fun LiveBridge(
     // What's playing, for the other devices.
     LaunchedEffect(controller, request.videoId) {
         controller.state.collect { s ->
-            if (s.durationMs <= 0) return@collect
+            // Still opening: show it as loading on the remote rather than "Nothing playing".
+            if (s.durationMs <= 0 && (s.error != null || s.ended)) return@collect
             live.publish(
                 NowPlaying(
                     item = request.item, videoId = request.videoId, episodeLabel = request.episodeLabel,
                     positionMs = s.positionMs, durationMs = s.durationMs, playing = s.isPlaying && !s.isBuffering && !s.ended,
-                    loading = s.isBuffering && !s.ended,
+                    loading = (s.isBuffering || s.durationMs <= 0) && !s.ended,
                     atMs = System.currentTimeMillis(), skipLabel = currentSkip, hasNext = hasNext, hasPrevious = hasPrevious,
                 ),
             )

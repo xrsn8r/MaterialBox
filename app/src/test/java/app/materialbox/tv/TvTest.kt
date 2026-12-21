@@ -26,6 +26,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasSetTextAction
@@ -158,21 +159,23 @@ class TvTest {
         tv { TvRoot() }
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Not now").assertExists() }.isSuccess }
         compose.onNodeWithText("Not now").performClick()
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Settings").assertExists() }.isSuccess }
-        // Move right along the tab bar to Settings, then press Down into the page.
-        compose.onNodeWithText("Home").requestFocus()
-        compose.onRoot().performKeyInput { repeat(3) { pressKey(Key.DirectionRight) } }
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Server").assertExists() }.isSuccess }
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Settings").assertExists() }.isSuccess }
+        // Move down the side rail to Settings (the rail widens and shows labels while focused), then Right into the page.
+        compose.onNodeWithContentDescription("Home").requestFocus()
         compose.waitForIdle()
-        // Down from the tab bar lands in the page, and Right reaches the account form.
+        compose.onNodeWithText("Library").assertExists()
+        compose.onRoot().performKeyInput { repeat(3) { pressKey(Key.DirectionDown) } }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Server").assertExists() }.isSuccess }
+        shot("tv-rail")
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
         cat("Accounts").requestFocus()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
         compose.onNode(hasSetTextAction() and hasText("Server")).assertIsFocused()
         shot("tv-settings")
         // Focus landing on the bar from the page (e.g. a focused button vanishing) keeps you on Settings.
-        compose.onNodeWithText("Home").requestFocus()
+        compose.onNodeWithContentDescription("Home").requestFocus()
         compose.waitForIdle()
         compose.onNodeWithText("Server").assertExists()
     }

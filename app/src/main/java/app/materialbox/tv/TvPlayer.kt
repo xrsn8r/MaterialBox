@@ -127,13 +127,26 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
 
     // mpv sometimes can't play a file on the TV's hardware (it sits on the first frame at 0:00, often
     // with 4K HDR or Dolby Vision files). If nothing moves for 20 seconds, play it in ExoPlayer instead.
+    // Only once the file has loaded, it isn't paused or buffering, and the clock hasn't moved at all for
+    // 15 seconds; a slow start, a pause or a seek from the phone's remote doesn't count.
     LaunchedEffect(controller) {
         if (controller !is MpvController) return@LaunchedEffect
         val from = request.startPositionMs
-        kotlinx.coroutines.delay(20_000)
-        val s = controller.state.value
-        val stuck = s.error == null && !s.ended && s.isPlaying && kotlin.math.abs(s.positionMs - from) < 1_500
-        if (stuck) {
+        var still = 0
+        var last = -1L
+        var moved = false
+        while (still < 15 && !moved) {
+            kotlinx.coroutines.delay(1_000)
+            val s = controller.state.value
+            if (s.error != null || s.ended) return@LaunchedEffect
+            val ready = s.durationMs > 0 && s.isPlaying && !s.isBuffering
+            when {
+                !ready -> { still = 0; last = -1 }
+                last >= 0 && kotlin.math.abs(s.positionMs - last) > 300 -> moved = true
+                else -> { still++; last = s.positionMs }
+            }
+        }
+        if (!moved) {
             toast = "mpv couldn't play this here, switched to ExoPlayer"
             request = request.copy(engine = PlayerEngine.EXOPLAYER, startPositionMs = from)
         }

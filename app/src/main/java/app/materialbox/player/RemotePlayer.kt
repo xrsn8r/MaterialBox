@@ -231,7 +231,7 @@ private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, modifie
             Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!compact) AsyncImage(
                     now?.item?.background ?: now?.item?.poster, null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.height(48.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color.Black),
+                    modifier = Modifier.height(48.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 )
                 Column(Modifier.weight(1f)) {
                     Text(now?.item?.title ?: "Nothing playing", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

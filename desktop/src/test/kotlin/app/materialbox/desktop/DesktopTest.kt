@@ -150,6 +150,20 @@ class DesktopTest {
         }
     }
 
+    @Test fun sideRailDraws() {
+        val container = AppContainer(tmp())
+        val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
+            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides container) {
+                app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = false) {
+                    androidx.compose.material3.Surface { app.materialbox.desktop.ui.Main() }
+                }
+            }
+        }
+        val image = scene.render(1_000_000_000L)
+        scene.close()
+        System.getenv("MB_SHOTS")?.let { dir -> java.io.File(dir, "desk-rail.png").writeBytes(image.encodeToData()!!.bytes) }
+    }
+
     @Test fun bannersAskForTheLargeArtwork() {
         assertEquals("https://images.metahub.space/background/large/tt1/img",
             app.materialbox.data.HiResArt.backdrop("https://images.metahub.space/background/medium/tt1/img"))

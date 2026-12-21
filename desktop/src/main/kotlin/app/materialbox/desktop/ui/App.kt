@@ -1,5 +1,8 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRail
 import app.materialbox.desktop.VideoSurface
 import androidx.compose.foundation.border
 import androidx.compose.animation.AnimatedContent
@@ -143,7 +146,7 @@ private fun DragStrip(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Main() {
+internal fun Main() {
     val c = LocalContainer.current
     val nav = remember { Nav() }
     val now by c.player.now.collectAsState()
@@ -155,8 +158,9 @@ private fun Main() {
             if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) nav.back() else false
         },
     ) {
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            SideRail(nav)
+            Box(Modifier.weight(1f).fillMaxHeight()) {
                 AnimatedContent(nav.stack.lastOrNull() to nav.tab, transitionSpec = { fadeIn() togetherWith fadeOut() }) { (top, tab) ->
                     if (top != null) DetailsScreen(top, nav)
                     else when (tab) {
@@ -167,8 +171,6 @@ private fun Main() {
                     }
                 }
             }
-            // The top bar floats over the page and fades into it, so artwork runs up behind it.
-            TopBar(nav)
         }
         AnimatedVisibility(now != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
             now?.let { NowPlayingBar(it, nav) }
@@ -200,48 +202,48 @@ private fun Main() {
     }
 }
 
-/** Height of the top bar; pages pad their content by this so it starts below the bar. */
-val TopBarHeight = 72.dp
+/** Space at the top of pages, below the window's caption buttons. */
+val TopBarHeight = 48.dp
 
+/** Navigation down the left side: the tabs, then the profile and sync at the bottom. */
 @Composable
-private fun TopBar(nav: Nav) {
+private fun SideRail(nav: Nav) {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val account by c.sync.state.collectAsState()
-    val bg = MaterialTheme.colorScheme.background
-    Row(
-        Modifier.fillMaxWidth().height(TopBarHeight + 28.dp)
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to bg.copy(alpha = 0.92f), 0.5f to bg.copy(alpha = 0.7f), 1f to bg.copy(alpha = 0f)))
-            .windowDrag(LocalWindowChrome.current)
-            .padding(start = 28.dp, end = if (LocalWindowChrome.current != null) 156.dp else 28.dp, bottom = 28.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("MaterialBox", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(28.dp))
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Tab.entries.forEach { t ->
-                    val selected = nav.tab == t && nav.stack.isEmpty()
-                    Surface(
-                        onClick = { nav.go(t) }, shape = CircleShape,
-                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-                    ) {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(t.icon, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(t.label, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
+    NavigationRail(
+        Modifier.fillMaxHeight().windowDrag(LocalWindowChrome.current),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        header = {
+            Spacer(Modifier.height(20.dp))
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
+                Icon(Icons.Rounded.PlayArrow, "MaterialBox", tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
+            Spacer(Modifier.height(20.dp))
+        },
+    ) {
+        Tab.entries.forEach { t ->
+            NavigationRailItem(
+                selected = nav.tab == t && nav.stack.isEmpty(),
+                onClick = { nav.go(t) },
+                icon = { Icon(t.icon, null) },
+                label = { Text(t.label) },
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
         }
         Spacer(Modifier.weight(1f))
-        account.profileName?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (account.signedIn) {
             IconButton(onClick = { scope.launch { runCatching { c.sync.syncNow() } } }, enabled = !account.syncing) {
                 Icon(Icons.Rounded.Refresh, "Sync now")
             }
         }
+        account.profileName?.let { name ->
+            Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
+                Text(name.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp).widthIn(max = 72.dp))
+        }
+        Spacer(Modifier.height(20.dp))
     }
 }
 

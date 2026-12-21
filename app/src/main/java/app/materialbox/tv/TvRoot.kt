@@ -1,5 +1,10 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -128,12 +133,12 @@ private fun TvTabs(
     visible: Boolean,
 ) {
     if (!visible) return
-    Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
         val container = LocalAppContainer.current
         val homeVm = androidx.lifecycle.viewmodel.compose.viewModel { app.materialbox.ui.screens.HomeViewModel(container) }
         val refreshScope = rememberCoroutineScope()
         var refreshing by remember { mutableStateOf(false) }
-        TvTopBar(tab, onTab, refreshing = refreshing, onRefresh = {
+        val onRefresh = {
             if (!refreshing) refreshScope.launch {
                 refreshing = true
                 // Pull progress from other devices first (an episode started on the phone), then reload Home.
@@ -142,8 +147,9 @@ private fun TvTabs(
                 kotlinx.coroutines.delay(800)
                 refreshing = false
             }
-        })
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Unit
+        }
+        Box(Modifier.fillMaxSize().padding(start = TvRailWidth)) {
             when (tab) {
                 TvTab.HOME -> TvHome(onOpen = onOpen, onPlay = onPlay)
                 TvTab.SEARCH -> TvSearch(onOpen = onOpen)
@@ -151,40 +157,54 @@ private fun TvTabs(
                 TvTab.SETTINGS -> TvSettings()
             }
         }
+        TvSideRail(tab, onTab, refreshing = refreshing, onRefresh = onRefresh)
     }
     // From a tab other than Home, back returns Home before leaving the app.
     if (tab != TvTab.HOME) BackHandler { onTab(TvTab.HOME) }
 }
 
+/** Width of the collapsed side rail; pages start after it. */
+internal val TvRailWidth = 76.dp
+
 /**
- * Compact tab bar along the top (like Google TV's): small pills, the current one tinted.
- * Moving focus onto a tab switches to it; pressing Up from a page returns to the current tab.
+ * Navigation rail down the left side (like Google TV's): icons only, and while it has focus it
+ * widens over the page to show the labels. Moving up/down along it switches tabs; pressing Left
+ * at the edge of a page comes back to the current tab, Right goes back into the page.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, onRefresh: () -> Unit) {
+private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, onRefresh: () -> Unit) {
     val requesters = remember { TvTab.entries.associateWith { FocusRequester() } }
-    // Only pressing left/right along the bar switches tabs. Focus that lands here any other way
+    // Only pressing up/down along the rail switches tabs. Focus that lands here any other way
     // (for instance when a focused button disappears) must not pull you off the page.
     var stepping by remember { mutableStateOf(false) }
-    Row(
+    var railFocused by remember { mutableStateOf(false) }
+    val width by androidx.compose.animation.core.animateDpAsState(if (railFocused) 220.dp else TvRailWidth, label = "rail")
+    val cs = MaterialTheme.colorScheme
+    Column(
         Modifier
+            .fillMaxHeight()
+            .width(width)
+            .background(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    listOf(cs.surface.copy(alpha = if (railFocused) 0.97f else 0.9f), cs.surface.copy(alpha = if (railFocused) 0.9f else 0.6f))
+                )
+            )
+            .onFocusChanged { railFocused = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
-                    stepping = ev.key == androidx.compose.ui.input.key.Key.DirectionLeft || ev.key == androidx.compose.ui.input.key.Key.DirectionRight
+                    stepping = ev.key == androidx.compose.ui.input.key.Key.DirectionUp || ev.key == androidx.compose.ui.input.key.Key.DirectionDown
                 }
                 false
             }
             .focusRestorer(requesters.getValue(tab))
-            .fillMaxWidth()
-            .padding(start = TvSideMargin, end = TvSideMargin, top = 14.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .focusGroup()
+            .padding(horizontal = 14.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
         TvTab.entries.forEach { t ->
             var focused by remember { mutableStateOf(false) }
             val selected = t == tab
-            val cs = MaterialTheme.colorScheme
             val tint = when {
                 focused -> cs.surface
                 selected -> cs.onSecondaryContainer
@@ -192,6 +212,7 @@ private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, on
             }
             Row(
                 Modifier
+                    .fillMaxWidth()
                     .focusRequester(requesters.getValue(t))
                     .tvFocus(CircleShape, scale = 1f, onFocus = { focused = it; if (it && stepping) { stepping = false; onTab(t) } }, onClick = { onTab(t) })
                     .background(
@@ -202,20 +223,20 @@ private fun TvTopBar(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, on
                         },
                         CircleShape,
                     )
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .padding(horizontal = 15.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(t.icon, null, tint = tint, modifier = Modifier.size(18.dp))
-                Text(t.label, color = tint, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                Icon(t.icon, t.label, tint = tint, modifier = Modifier.size(20.dp))
+                if (railFocused) Text(t.label, color = tint, maxLines = 1, modifier = Modifier.padding(start = 14.dp), style = MaterialTheme.typography.labelLarge)
             }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(16.dp))
         // Refresh: syncs with the account and reloads Home.
         var refreshFocused by remember { mutableStateOf(false) }
-        val cs = MaterialTheme.colorScheme
         Box(
             Modifier
-                .size(34.dp)
+                .padding(start = 5.dp)
+                .size(40.dp)
                 .tvFocus(CircleShape, scale = 1f, onFocus = { refreshFocused = it }, onClick = onRefresh)
                 .background(if (refreshFocused) cs.onSurface else androidx.compose.ui.graphics.Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,

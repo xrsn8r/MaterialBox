@@ -30,9 +30,16 @@ class MpvController(
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state
 
+    // libmpv only copes with one player at a time. When a new player replaces an old one (next episode,
+    // "Play on TV" while something plays), Compose builds the new one before the old one is disposed,
+    // so stop the old one first or mpv fails to start and playback drops to ExoPlayer.
+    init { current?.release() }
+
     private val mpv: MPVLib = MPVLib.create(context.applicationContext)
         ?: throw IllegalStateException("mpv failed to start on this device")
-    private var released = false
+    @Volatile private var released = false
+
+    init { current = this }
     private var fileLoaded = false
 
     private val observer = object : MPVLib.EventObserver {
@@ -237,11 +244,15 @@ class MpvController(
     override fun release() {
         if (released) return
         released = true
+        if (current === this) current = null
         mpv.removeObserver(observer)
         mpv.destroy()
     }
 
     private companion object {
+        /** The mpv player that is alive right now, if any. */
+        @Volatile var current: MpvController? = null
+
         /** Writes Android's trusted CA certificates to a PEM file mpv/ffmpeg can read. */
         @Synchronized
         fun caBundle(context: Context): File? {

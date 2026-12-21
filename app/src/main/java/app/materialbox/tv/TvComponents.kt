@@ -65,7 +65,7 @@ import app.materialbox.data.model.MediaItem
 import coil3.compose.AsyncImage
 
 /** Overscan-safe margins for TV screens (Android TV guidelines: 5% sides, about 27 dp top/bottom). */
-val TvSideMargin = 48.dp
+val TvSideMargin = 32.dp
 val TvTopMargin = 27.dp
 
 /**
