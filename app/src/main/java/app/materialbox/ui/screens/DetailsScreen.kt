@@ -1,5 +1,10 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.live.LiveDevice
+import app.materialbox.ui.playOn
+import app.materialbox.ui.DevicePickerDialog
+import app.materialbox.ui.rememberOtherDevices
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
@@ -382,6 +387,18 @@ fun DetailsScreen(
         vm.startOverride = start
         vm.openStreams(details, episode, auto = streamPrefs.oneTap && !manual)
     }
+    val tvs = rememberOtherDevices(tvOnly = true)
+    var playOnPick by remember { mutableStateOf<Pair<MediaItem, EpisodeItem>?>(null) }
+    fun sendToTv(device: LiveDevice, item: MediaItem, episode: EpisodeItem) {
+        scope.launch {
+            val pos = container.library.resumePosition(item.id, episode.videoId)
+            val ok = playOn(device, item, episode.videoId, pos, null, container.live)
+            android.widget.Toast.makeText(context, if (ok) "Playing on ${device.name}" else "Couldn't reach ${device.name}", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    playOnPick?.let { (item, ep) ->
+        DevicePickerDialog("Play on", tvs, onPick = { d -> playOnPick = null; sendToTv(d, item, ep) }, onDismiss = { playOnPick = null })
+    }
     fun startEpisode(details: Details, episode: EpisodeItem, manual: Boolean = false) {
         scope.launch {
             val point = vm.resumePoint(details, episode)
@@ -444,6 +461,7 @@ fun DetailsScreen(
                         onToggleWatched = { episodeActions = it },
                         onEpisode = { startEpisode(s.data, it) },
                         onChooseStream = if (streamPrefs.oneTap) { ep -> startEpisode(s.data, ep, manual = true) } else null,
+                        onPlayOnTv = if (tvs.isNotEmpty()) { ep -> if (tvs.size == 1) sendToTv(tvs.first(), s.data.item, ep) else playOnPick = s.data.item to ep } else null,
                         ratings = ratings,
                         onRelated = { title ->
                             scope.launch {
@@ -591,6 +609,8 @@ private fun DetailsContent(
     onEpisode: (EpisodeItem) -> Unit,
     /** With one-tap play on: open the stream list instead of playing straight away. */
     onChooseStream: ((EpisodeItem) -> Unit)? = null,
+    /** Shown when a TV is online: plays this episode there instead. */
+    onPlayOnTv: ((EpisodeItem) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val allEpisodes = remember(details) { details.seasons.flatMap { it.episodes } }
@@ -642,6 +662,11 @@ private fun DetailsContent(
                     if (onChooseStream != null) {
                         FilledTonalIconButton(onClick = { onChooseStream(target) }, modifier = Modifier.size(56.dp)) {
                             Icon(Icons.AutoMirrored.Rounded.List, "Choose a stream")
+                        }
+                    }
+                    if (onPlayOnTv != null) {
+                        FilledTonalIconButton(onClick = { onPlayOnTv(target) }, modifier = Modifier.size(56.dp)) {
+                            Icon(Icons.Rounded.Tv, "Play on TV")
                         }
                     }
                 } else {

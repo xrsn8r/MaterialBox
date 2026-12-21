@@ -165,6 +165,8 @@ fun TvSettings() {
             }
         }
 
+        if (account.signedIn) Section("Watch Together") { TvWatchTogether() }
+
         Section("Addons") {
             if (addons.isEmpty()) Line("No addons", "Addons come from your profile once you sign in. Manage them on your server's web page.")
             else addons.forEach { Line(it.manifest.name, it.manifestUrl.substringAfter("://").substringBefore('/')) }
@@ -364,4 +366,47 @@ fun TvWelcome(onSkip: () -> Unit) {
             TvButton("Not now") { onSkip() }
         }
     }
+}
+
+/** Start or join a Watch Together room from the TV. The phone remote can join with the code shown. */
+@Composable
+private fun TvWatchTogether() {
+    val live = LocalAppContainer.current.live
+    val room by live.room.collectAsStateWithLifecycle()
+    val status by live.status.collectAsStateWithLifecycle()
+    var code by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { live.errors.collect { error = it } }
+    LaunchedEffect(room != null) { if (room != null) live.retain("room") else live.release("room") }
+    LaunchedEffect(room?.code) {
+        if (room != null && app.materialbox.player.PlaybackLauncher.activePlayers == 0) {
+            live.sendRoom(app.materialbox.data.live.RoomMessage("hello", sentAt = System.currentTimeMillis()))
+        }
+    }
+    val r = room
+    when {
+        status == app.materialbox.data.live.LiveStatus.UNSUPPORTED ->
+            Line("Your sync server needs updating", "On the VPS: git pull, then docker compose up -d --build.")
+        r == null -> {
+            Line("Watch in step with other devices", "Play, pause and seeking stay matched. Each device plays through its own addons.")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TvButton("Start a room", primary = true) { error = null; live.createRoom() }
+                OutlinedTextField(
+                    code, { v -> code = v.uppercase().filter { it.isLetterOrDigit() }.take(6) },
+                    label = { Text("Room code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { if (code.length == 6) { error = null; live.joinRoom(code) } }),
+                    modifier = Modifier.width(240.dp),
+                )
+                TvButton("Join") { if (code.length == 6) { error = null; live.joinRoom(code) } }
+            }
+        }
+        else -> {
+            Text("Room ${r.code.chunked(3).joinToString(" ")}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            Line("In the room", r.members.joinToString { it.name })
+            TvButton("Leave room") { live.leaveRoom() }
+        }
+    }
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }

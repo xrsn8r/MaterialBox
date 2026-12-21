@@ -1,5 +1,10 @@
 package app.materialbox.server
 
+import kotlin.time.Duration.Companion.seconds
+import io.ktor.server.websocket.webSocket
+import io.ktor.server.websocket.timeout
+import io.ktor.server.websocket.pingPeriod
+import io.ktor.server.websocket.WebSockets
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
@@ -65,7 +70,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class PairInfo(val deviceName: String)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.4.0"
+const val SERVER_VERSION = "1.5.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -79,7 +84,7 @@ object Limits {
  * The HTTP API. Everything except /api/health and /api/login needs `Authorization: Bearer <token>`,
  * where the token comes from signing in with the account password.
  */
-fun Application.module(store: Store, password: String, pairing: Pairing = Pairing()) {
+fun Application.module(store: Store, password: String, pairing: Pairing = Pairing(), live: Live = Live(store)) {
     // Compare hashes so the check takes the same time whatever was typed. A password changed on the
     // web page (stored hashed in the database) replaces the one in .env.
     val envHash = sha256(password)
@@ -88,6 +93,11 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
     val jsonFormat = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     install(ContentNegotiation) { json(jsonFormat) }
+    install(WebSockets) {
+        pingPeriod = 30.seconds
+        timeout = 75.seconds
+        maxFrameSize = 128 * 1024L
+    }
     install(StatusPages) {
         exception<BadRequestException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ApiError("Bad request")) }
         exception<IllegalArgumentException> { call, e -> call.respond(HttpStatusCode.BadRequest, ApiError(e.message ?: "Bad request")) }
@@ -185,7 +195,10 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                         require(req.new.length >= 12) { "The new password needs at least 12 characters" }
                         require(req.new.length <= 200) { "That password is too long" }
                         store.setMeta(PASSWORD_META, Passwords.hash(req.new))
-                        if (req.signOutOthers) store.removeDevicesExcept(call.deviceId())
+                        if (req.signOutOthers) {
+                            store.devices().filter { it.id != call.deviceId() }.forEach { live.kick(it.id) }
+                            store.removeDevicesExcept(call.deviceId())
+                        }
                         call.respond(HttpStatusCode.NoContent)
                     }
                     // Setting, changing or removing a profile's PIN needs the account password.
@@ -217,7 +230,13 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
             }
 
             authenticate("device") {
+                // Live connection for the remote, Play on TV and Watch Together (see Live).
+                webSocket("/live") {
+                    live.serve(call.deviceId(), this)
+                }
+
                 post("/logout") {
+                    live.kick(call.deviceId())
                     store.removeDevice(call.deviceId())
                     call.respond(HttpStatusCode.NoContent)
                 }
@@ -227,6 +246,7 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                     call.respond(store.devices().map { it.copy(current = it.id == me) })
                 }
                 delete("/devices/{id}") {
+                    live.kick(call.parameters["id"]!!)
                     if (store.removeDevice(call.parameters["id"]!!)) call.respond(HttpStatusCode.NoContent)
                     else call.respond(HttpStatusCode.NotFound, ApiError("No such device"))
                 }

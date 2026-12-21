@@ -127,6 +127,9 @@ fun AccountSettings() {
             }
             var pairing by remember { mutableStateOf(false) }
             FilledTonalButton(onClick = { pairing = true }) { Text("Sign in a device") }
+            var together by remember { mutableStateOf(false) }
+            FilledTonalButton(onClick = { together = true }) { Text("Watch Together") }
+            if (together) app.materialbox.ui.WatchTogetherSheet { together = false }
             if (pairing) ApproveDeviceDialog(onDismiss = { pairing = false }, onApproved = { scope.launch { reload() } })
 
             FingerprintUnlockSetting()

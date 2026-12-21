@@ -38,8 +38,14 @@ class TvActivity : ComponentActivity() {
         container.sync.requestSync()
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as MaterialBoxApp).container.live.retain("foreground")
+    }
+
     override fun onStop() {
         super.onStop()
+        (application as MaterialBoxApp).container.live.release("foreground")
         (application as MaterialBoxApp).container.sync.flush()
     }
 }

@@ -23,6 +23,8 @@ data class PlaybackRequest(
     val episode: EpisodeItem? = null,
     /** The stream picked; Up Next prefers a similar one (same addon and quality) for the next episode. */
     val source: StreamOption? = null,
+    /** Started by another device (Watch Together), so it shouldn't pull the room along. */
+    val fromRemote: Boolean = false,
 )
 
 object PlaybackHandoff {

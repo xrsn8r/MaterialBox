@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.flow.first
 import app.materialbox.player.withDefaults
 import androidx.compose.foundation.shape.CircleShape
@@ -83,6 +84,8 @@ import app.materialbox.data.SkipMode
 import app.materialbox.data.SkipSegment
 import app.materialbox.data.WatchEntry
 import app.materialbox.player.ExoController
+import app.materialbox.player.LiveBridge
+import app.materialbox.player.RoomBubbles
 import app.materialbox.player.MpvController
 import app.materialbox.player.PlaybackPlanner
 import app.materialbox.player.PlaybackRequest
@@ -231,6 +234,15 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
         }
     }
     val showUpNext = inCredits && next != null && !upNextDismissed
+    LiveBridge(
+        controller = controller,
+        request = request,
+        skipLabel = activeSegment?.kind?.label,
+        onSkip = { activeSegment?.let { controller.seekTo(it.endMs) } },
+        onSwitch = { n -> saveProgress(controller, request); request = n },
+        onStop = onExit,
+        onToast = { toast = it },
+    )
 
     // Controls.
     var controlsVisible by remember { mutableStateOf(true) }
@@ -413,6 +425,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
             )
         }
 
+        RoomBubbles(Modifier.align(Alignment.CenterEnd).padding(end = 32.dp).widthIn(max = 320.dp))
         toast?.let {
             Text(it, color = Color.White, style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = TvTopMargin + 8.dp)

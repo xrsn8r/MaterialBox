@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.LiveHomeSection
 import app.materialbox.ui.BatteryTip
 import app.materialbox.ui.components.PosterRowsPlaceholder
 import app.materialbox.ui.components.Placeholder
@@ -188,6 +189,7 @@ fun HomeScreen(
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }
+                item(key = "live") { LiveHomeSection() }
                 if (history.isNotEmpty()) item { ContinueWatchingRow(history, onOpen, onRemove = { removing = it }) }
                 if (s.data.isEmpty()) {
                     item {

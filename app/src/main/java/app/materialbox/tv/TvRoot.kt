@@ -80,6 +80,15 @@ fun TvRoot() {
         stack.removeAll { it is TvPage.Player }
         stack += TvPage.Player(req)
     }
+    // Play on TV and Watch Together start the player through this.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        app.materialbox.player.PlaybackLauncher.launch = play
+        onDispose { app.materialbox.player.PlaybackLauncher.launch = null }
+    }
+    val liveNoticeContext = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        container.liveNotices.collect { android.widget.Toast.makeText(liveNoticeContext, it, android.widget.Toast.LENGTH_SHORT).show() }
+    }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val installed = addons ?: return@Surface

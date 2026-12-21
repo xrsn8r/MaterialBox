@@ -2,6 +2,13 @@
 
 package app.materialbox.player
 
+import androidx.compose.foundation.layout.widthIn
+import app.materialbox.ui.playOn
+import app.materialbox.ui.rememberOtherDevices
+import app.materialbox.ui.DevicePickerDialog
+import app.materialbox.ui.WatchTogetherSheet
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.foundation.layout.FlowRow
 import kotlinx.coroutines.flow.first
 import app.materialbox.player.withDefaults
@@ -198,7 +205,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class Sheet { SUBTITLES, AUDIO, ENGINE, SPEED, SLEEP }
+private enum class Sheet { SUBTITLES, AUDIO, ENGINE, SPEED, SLEEP, TOGETHER, PLAY_ON }
 
 /** What a drag is doing once it has picked a direction. */
 private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME }
@@ -442,6 +449,16 @@ fun PlayerScreen(
         request = next
         controlsVisible = false
     }
+    // Remote control, "Playing on …" for other devices, and Watch Together.
+    LiveBridge(
+        controller = controller,
+        request = request,
+        skipLabel = activeSegment?.kind?.label,
+        onSkip = { activeSegment?.let { controller.seekTo(it.endMs) } },
+        onSwitch = { next -> PlaybackHandoff.current = next; request = next },
+        onStop = onExit,
+        onToast = { toast = it },
+    )
     var countdown by remember(request.videoId) { mutableIntStateOf(UP_NEXT_COUNTDOWN_S) }
     LaunchedEffect(state.ended, sleep) {
         if (state.ended && sleep == SleepTimer.EndOfEpisode) {
@@ -1103,6 +1120,7 @@ fun PlayerScreen(
                 }
 
                 feedback?.let { FeedbackBubble(it, Modifier.align(Alignment.Center)) }
+                if (m == 0f) RoomBubbles(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 56.dp).widthIn(max = 260.dp))
 
                 toast?.takeIf { m == 0f }?.let {
                     Text(
@@ -1297,6 +1315,24 @@ fun PlayerScreen(
         Sheet.SUBTITLES -> TrackSheet("Subtitles", controller, TrackType.SUBTITLE, allowOff = true, onPicked = ::rememberTrack) { sheet = null }
         Sheet.AUDIO -> TrackSheet("Audio language", controller, TrackType.AUDIO, allowOff = false, onPicked = ::rememberTrack) { sheet = null }
         Sheet.SPEED -> SpeedSheet(speed, onPick = { speed = it; sheet = null }) { sheet = null }
+        Sheet.TOGETHER -> WatchTogetherSheet { sheet = null }
+        Sheet.PLAY_ON -> {
+            val tvs = rememberOtherDevices(tvOnly = true)
+            val sendTo: (app.materialbox.data.live.LiveDevice) -> Unit = { d ->
+                val src = request.source
+                val facts = src?.let { app.materialbox.data.StreamFacts.of(it) }
+                val hint = src?.takeIf { it.addonName != "Downloaded" }?.let { app.materialbox.data.StreamHabit(it.addonName, facts?.quality, facts?.source) }
+                sheet = null
+                if (playOn(d, request.item, request.videoId, controller.state.value.positionMs, hint, container.live)) {
+                    saveProgress(controller, request)
+                    controller.pause()
+                    container.liveNotices.tryEmit("Playing on ${d.name}")
+                    onExit()
+                } else toast = "Couldn't reach ${d.name}"
+            }
+            if (tvs.size == 1) LaunchedEffect(Unit) { sendTo(tvs.first()) }
+            else DevicePickerDialog("Play on", tvs, onPick = sendTo, onDismiss = { sheet = null })
+        }
         Sheet.SLEEP -> SleepSheet(sleep, sleepLeftMs, isShow = request.episode != null, onPick = { sleep = it; sheet = null; toast = it?.let { t -> if (t == SleepTimer.EndOfEpisode) "Pausing after this episode" else "Sleep timer set" } ?: "Sleep timer off" }) { sheet = null }
         Sheet.ENGINE -> EngineSheet(activeEngine, onPick = { switchEngine(it); sheet = null }) { sheet = null }
         null -> Unit
@@ -1652,6 +1688,20 @@ private fun Controls(
                         tint = if (sleepActive) MaterialTheme.colorScheme.primary else Color.White,
                         modifier = pillIcon,
                     )
+                }
+                val inRoom = LocalAppContainer.current.live.room.collectAsStateWithLifecycle().value != null
+                IconButton(onClick = { onOpen(Sheet.TOGETHER) }, modifier = pillButton) {
+                    Icon(
+                        Icons.Rounded.Groups,
+                        if (inRoom) "Watch Together (in a room)" else "Watch Together",
+                        tint = if (inRoom) MaterialTheme.colorScheme.primary else Color.White,
+                        modifier = pillIcon,
+                    )
+                }
+                if (rememberOtherDevices(tvOnly = true).isNotEmpty()) {
+                    IconButton(onClick = { onOpen(Sheet.PLAY_ON) }, modifier = pillButton) {
+                        Icon(Icons.Rounded.Tv, "Play on TV", tint = Color.White, modifier = pillIcon)
+                    }
                 }
             }
         }

@@ -72,8 +72,15 @@ class MainActivity : ComponentActivity() {
             (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
             packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
 
+    override fun onStart() {
+        super.onStart()
+        // Online for the remote and Watch Together only while the app is on screen (or playing).
+        (application as MaterialBoxApp).container.live.retain("foreground")
+    }
+
     override fun onStop() {
         super.onStop()
+        (application as MaterialBoxApp).container.live.release("foreground")
         // Send any progress still waiting to sync before the app goes quiet in the background.
         (application as MaterialBoxApp).container.sync.flush()
     }

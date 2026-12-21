@@ -261,6 +261,14 @@ class SyncManager(
     }
 
     /** Syncs soon (changes made in quick succession go together). */
+    /** Server address and device token for the live connection; null when not signed in. */
+    suspend fun liveCredentials(): Pair<String, String>? {
+        val prefs = store.data.first()
+        val server = prefs[serverKey] ?: return null
+        val token = prefs[tokenKey] ?: return null
+        return server to token
+    }
+
     private var lastAutoSyncAt = 0L
 
     /**

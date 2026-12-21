@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import app.materialbox.player.PlayerSession
 import androidx.compose.animation.ExitTransition
@@ -283,6 +284,15 @@ fun AppRoot(
     LaunchedEffect(updateState) {
         (updateState as? UpdateState.Failed)?.let { snackbar.showSnackbar(it.message) }
     }
+    // Play on this phone (from another device) and Watch Together open the player through this.
+    DisposableEffect(Unit) {
+        app.materialbox.player.PlaybackLauncher.launch = { req ->
+            app.materialbox.player.PlaybackHandoff.current = req
+            PlayerSession.open()
+        }
+        onDispose { app.materialbox.player.PlaybackLauncher.launch = null }
+    }
+    LaunchedEffect(Unit) { container.liveNotices.collect { snackbar.showSnackbar(it) } }
 
     LaunchedEffect(pendingOpen) {
         val item = pendingOpen ?: return@LaunchedEffect

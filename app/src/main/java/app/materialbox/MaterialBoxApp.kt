@@ -34,6 +34,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import app.materialbox.data.live.LiveClient
+import app.materialbox.player.LiveOpener
+import app.materialbox.player.PlaybackLauncher
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import java.io.File
@@ -87,6 +90,9 @@ class AppContainer(app: Application) {
         deviceName = { "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}".trim() },
         http, stremio.json, appScope, onAddonsChanged = { addons.syncManifests() },
     )
+    val isTv: Boolean = app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    /** Live link to the account's other devices: the remote, Play on TV, Watch Together. */
+    val live = LiveClient(http, stremio.json, appScope, if (isTv) "tv" else "phone") { sync.liveCredentials() }
     val streams = StreamRepository(stremio)
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)
@@ -100,4 +106,30 @@ class AppContainer(app: Application) {
     /** Kept loaded so players can read it synchronously when they start. */
     val playerPrefs = settings.playerPrefs.stateIn(appScope, SharingStarted.Eagerly, PlayerPrefs())
     val updates = UpdateController(app, Updater(app, http), appScope)
+
+    /** Short messages from the live features ("Playing on this TV", errors) for a snackbar or toast. */
+    val liveNotices = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    init {
+        // "Play on TV" (or on this phone) from another device.
+        appScope.launch {
+            live.commands.collect { (_, c) ->
+                if (c.cmd != "open" || c.item == null || c.videoId == null) return@collect
+                liveNotices.tryEmit("Opening ${c.item.title}…")
+                val err = LiveOpener.open(this@AppContainer, c.item, c.videoId, c.positionMs ?: 0, c.hint, fromRoom = false)
+                if (err != null) liveNotices.tryEmit(err)
+            }
+        }
+        // Watch Together: with no player open (just joined a room), start what the room is watching.
+        appScope.launch {
+            live.roomMessages.collect { (_, name, m) ->
+                if (m.op != "open" || m.item == null || m.videoId == null) return@collect
+                if (PlaybackLauncher.activePlayers > 0) return@collect
+                liveNotices.tryEmit("Joining $name: ${m.item.title}")
+                val err = LiveOpener.open(this@AppContainer, m.item, m.videoId, m.positionMs, null, fromRoom = true)
+                if (err != null) liveNotices.tryEmit(err)
+            }
+        }
+        live.errors.let { errs -> appScope.launch { errs.collect { liveNotices.tryEmit(it) } } }
+    }
 }

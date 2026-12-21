@@ -16,6 +16,7 @@ dependencies {
     implementation("io.ktor:ktor-server-auth:$ktor")
     implementation("io.ktor:ktor-server-status-pages:$ktor")
     implementation("io.ktor:ktor-server-rate-limit:$ktor")
+    implementation("io.ktor:ktor-server-websockets:$ktor")
     implementation("org.xerial:sqlite-jdbc:3.54.1.0")
     implementation("org.slf4j:slf4j-simple:2.0.20")
 
