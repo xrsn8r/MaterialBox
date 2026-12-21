@@ -65,12 +65,26 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // arm64 for phones (Pixel 9 Pro); armeabi-v7a for TV boxes such as the onn 4K, which run a
-            // 32-bit system on 64-bit chips to save memory. Android installs only the matching one.
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             val release = signingConfigs.getByName("release")
             signingConfig = if (release.storeFile != null) release else signingConfigs.getByName("debug")
         }
+    }
+
+    // Release builds come as one APK per processor type (about half the size each) plus a universal
+    // one: arm64 for phones such as the Pixel 9 Pro, armeabi-v7a for TV boxes such as the onn 4K,
+    // which run a 32-bit system on 64-bit chips. Debug builds stay single-APK.
+    val releaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+    splits {
+        abi {
+            isEnable = releaseBuild
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
+    }
+    if (releaseBuild) {
+        // The universal APK takes every ABI the libraries ship; phones and TV boxes need only these two.
+        packaging { jniLibs { excludes += listOf("lib/x86/**", "lib/x86_64/**") } }
     }
 
     buildFeatures {

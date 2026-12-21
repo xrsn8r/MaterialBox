@@ -25,4 +25,30 @@ class UpdaterTest {
         assertEquals("aa11bb22", Updater.expectedChecksum(sums, "Other.apk"))
         assertNull(Updater.expectedChecksum(sums, "Missing.apk"))
     }
+
+    private val assets = listOf(
+        "MaterialBox-0.18.4.apk", "SHA256SUMS.txt",
+        "MaterialBox-0.18.4.arm64-v8a.apk", "MaterialBox-0.18.4.armeabi-v7a.apk",
+    )
+
+    @Test
+    fun phonesGetTheArm64Apk() {
+        assertEquals("MaterialBox-0.18.4.arm64-v8a.apk", Updater.pickApk(assets, listOf("arm64-v8a", "armeabi-v7a", "armeabi")))
+    }
+
+    @Test
+    fun thirtyTwoBitTvBoxesGetTheArmv7Apk() {
+        assertEquals("MaterialBox-0.18.4.armeabi-v7a.apk", Updater.pickApk(assets, listOf("armeabi-v7a", "armeabi")))
+    }
+
+    @Test
+    fun otherDevicesAndOldReleasesFallBackToTheUniversalApk() {
+        assertEquals("MaterialBox-0.18.4.apk", Updater.pickApk(assets, listOf("x86_64")))
+        assertEquals("MaterialBox-0.18.3.apk", Updater.pickApk(listOf("MaterialBox-0.18.3.apk", "SHA256SUMS.txt"), listOf("arm64-v8a")))
+    }
+
+    @Test
+    fun theUniversalApkSortsFirstForOlderUpdaters() {
+        assertEquals("MaterialBox-0.18.4.apk", assets.filter { it.endsWith(".apk") }.sorted().first())
+    }
 }

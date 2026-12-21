@@ -78,7 +78,8 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             ?: return@withContext null
         val (release, code) = candidate
         if (code <= BuildConfig.VERSION_CODE) return@withContext null
-        val apk = release.assets.firstOrNull { it.name.endsWith(".apk") } ?: return@withContext null
+        val apk = pickApk(release.assets.map { it.name }, android.os.Build.SUPPORTED_ABIS.toList())
+            ?.let { name -> release.assets.first { it.name == name } } ?: return@withContext null
         UpdateInfo(
             version = release.tag.removePrefix("v"),
             versionCode = code,
@@ -170,6 +171,17 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             if (parts.isEmpty()) return null
             val (major, minor, patch) = (parts + listOf(0, 0, 0)).take(3)
             return major * 10000 + minor * 100 + patch
+        }
+
+        /**
+         * The APK for this device: the one built for its preferred processor type (about half the
+         * size), else the universal one (named without a processor), else any APK.
+         */
+        fun pickApk(names: List<String>, abis: List<String>): String? {
+            val apks = names.filter { it.endsWith(".apk") }
+            for (abi in abis) apks.firstOrNull { it.endsWith(".$abi.apk") }?.let { return it }
+            val known = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            return apks.firstOrNull { name -> known.none { name.endsWith(".$it.apk") } } ?: apks.firstOrNull()
         }
 
         /** Finds the hash for a file in `sha256sum` output ("<hash>  <name>"). */
