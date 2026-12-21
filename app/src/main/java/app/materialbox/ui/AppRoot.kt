@@ -19,7 +19,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import app.materialbox.ui.screens.SettingsCategory
 import androidx.compose.animation.AnimatedVisibility
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,10 +26,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
@@ -229,10 +225,9 @@ fun AppRoot(
         }
         }
 
-        // Frosted status bar on the main tabs: content scrolling under it is lightly blurred and
-        // tinted. Details has its own dark top gradient (and a back button the fade would touch).
+        // Soft scrim behind the status bar on the main tabs. Details has its own dark top gradient.
         if (showBar) {
-            StatusBarBlur(hazeState, Modifier.align(Alignment.TopCenter))
+            StatusBarScrim(Modifier.align(Alignment.TopCenter))
         }
 
         AnimatedVisibility(
@@ -313,52 +308,33 @@ fun AppRoot(
 }
 
 /**
- * A frosted strip behind the status bar. The blur and tint are full strength under the bar and
- * fade smoothly to nothing over [FadeBelowStatusBar] below it, so there's no visible edge.
- * Haze blur on Android 16+, a gradient scrim on older versions.
+ * A soft scrim behind the status bar: no blur, just a gradient that's strongest under the clock and
+ * icons and fades to nothing [FadeBelowStatusBar] below them, so the icons stay readable on bright
+ * artwork without a visible band. Dark in dark mode (white icons), light in light mode (dark icons).
  */
 @Composable
-private fun StatusBarBlur(hazeState: HazeState, modifier: Modifier = Modifier) {
-    // Frost matches the mode: white in light mode (behind dark icons), black in dark mode.
+private fun StatusBarScrim(modifier: Modifier = Modifier) {
     val dark = LocalDarkTheme.current
-    val frost = if (dark) Color.Black else Color.White
+    val tint = if (dark) Color.Black else Color.White
+    val top = if (dark) 0.42f else 0.6f
     val barHeight = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
     val total = barHeight + FadeBelowStatusBar
-    // Fraction of the strip that stays fully opaque (the status bar itself, minus a little
-    // so the fade starts slightly inside it).
-    val solid = ((barHeight * 0.6f) / total).coerceIn(0f, 1f)
-    val fade = Brush.verticalGradient(
-        0f to Color.Black,
-        solid to Color.Black,
-        solid + (1f - solid) * 0.5f to Color.Black.copy(alpha = 0.35f),
-        1f to Color.Transparent,
+    val bar = (barHeight / total).coerceIn(0f, 1f)
+    Box(
+        modifier.fillMaxWidth().height(total).background(
+            Brush.verticalGradient(
+                0f to tint.copy(alpha = top),
+                bar * 0.6f to tint.copy(alpha = top * 0.9f),
+                bar to tint.copy(alpha = top * 0.6f),
+                bar + (1f - bar) * 0.5f to tint.copy(alpha = top * 0.2f),
+                1f to Color.Transparent,
+            )
+        )
     )
-    val strip = modifier.fillMaxWidth().height(total)
-    if (Build.VERSION.SDK_INT >= 36) {
-        Box(
-            strip.hazeBlur(
-                HazeInput.Sources(hazeState),
-                HazeMaterials.ultraThin(frost).then {
-                    blurRadius(14.dp)
-                    mask(fade)
-                },
-            )
-        )
-    } else {
-        Box(
-            strip.background(
-                Brush.verticalGradient(
-                    0f to frost.copy(alpha = if (dark) 0.45f else 0.6f),
-                    solid to frost.copy(alpha = if (dark) 0.3f else 0.45f),
-                    1f to Color.Transparent,
-                )
-            )
-        )
-    }
 }
 
-/** How far below the status bar the frosted strip fades out. */
-private val FadeBelowStatusBar = 36.dp
+/** How far below the status bar the scrim fades out (roughly a thumb's width). */
+private val FadeBelowStatusBar = 56.dp
 
 /**
  * One NavHost destination: an opaque page so the screen behind never shows through mid-transition,
