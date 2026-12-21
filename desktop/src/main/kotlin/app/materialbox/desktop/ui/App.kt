@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.desktop.VideoSurface
 import androidx.compose.foundation.border
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -171,6 +172,17 @@ private fun Main() {
         }
         AnimatedVisibility(now != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
             now?.let { NowPlayingBar(it, nav) }
+        }
+        // The player: mpv draws the video and its controls into this area of the app window.
+        val showPlayer by c.player.showPlayer.collectAsState()
+        if (showPlayer) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                androidx.compose.ui.awt.SwingPanel(
+                    factory = { VideoSurface.newCanvas() },
+                    modifier = Modifier.fillMaxSize(),
+                    background = androidx.compose.ui.graphics.Color.Black,
+                )
+            }
         }
         if (playError == null) liveNotice?.let { msg ->
             Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.inverseSurface) {

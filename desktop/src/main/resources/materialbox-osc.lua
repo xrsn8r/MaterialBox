@@ -7,7 +7,19 @@
 local mp = require "mp"
 local utils = require "mp.utils"
 
-local info = { title = "", subtitle = "", hasNext = false, hasPrev = false, accent = "D0BCFF" }
+-- Inside the app window (--wid), full screen belongs to the app: ask it instead of mpv.
+local opts = { embedded = false }
+require("mp.options").read_options(opts, "materialbox")
+
+local info = { title = "", subtitle = "", hasNext = false, hasPrev = false, accent = "D0BCFF", fullscreen = false }
+
+local function is_fs()
+    if opts.embedded then return info.fullscreen end
+    return mp.get_property_bool("fullscreen", false)
+end
+local function toggle_fs()
+    if opts.embedded then mp.commandv("script-message", "materialbox-fullscreen") else mp.command("cycle fullscreen") end
+end
 local segments = {}
 local dismissed = {}
 local visible = true
@@ -150,7 +162,7 @@ local function render()
             { label = "Audio", id = "audio" },
             { label = "Subtitles", id = "sub" },
             { label = (function() local sp = mp.get_property_number("speed", 1); return sp == 1 and "1×" or (tostring(sp) .. "×") end)(), id = "speed" },
-            { label = mp.get_property_bool("fullscreen") and "Exit full screen" or "Full screen", id = "fs" },
+            { label = is_fs() and "Exit full screen" or "Full screen", id = "fs" },
         }
         local ph, pad, gap = 48 * s, 20 * s, 6 * s
         local widths, total = {}, 0
@@ -164,7 +176,7 @@ local function render()
             if on or hovered(x, py, widths[i], ph) then shape(rr(x, py + 5 * s, widths[i], ph - 10 * s, (ph - 10 * s) / 2), on and accent or "FFFFFF", on and "20" or "D8") end
             text(x + widths[i] / 2, py + ph / 2, 5, 20 * s, c.label, on and "1D1B20" or "FFFFFF", "00", true)
             button(x, py, widths[i], ph, function()
-                if c.id == "fs" then mp.command("cycle fullscreen"); menu = nil
+                if c.id == "fs" then toggle_fs(); menu = nil
                 else menu = (menu == c.id) and nil or c.id end
             end)
             x = x + widths[i] + gap
@@ -333,7 +345,7 @@ end
 mp.add_forced_key_binding("MBTN_LEFT", "mb-click", click)
 mp.add_forced_key_binding("MBTN_LEFT_DBL", "mb-dbl", function()
     for _, b in ipairs(buttons) do if inside(b, hover.x, hover.y) then return end end
-    mp.command("cycle fullscreen")
+    toggle_fs()
 end)
 mp.add_forced_key_binding("SPACE", "mb-space", function() mp.command("cycle pause"); show() end)
 mp.add_forced_key_binding("k", "mb-k", function() mp.command("cycle pause"); show() end)
@@ -346,10 +358,10 @@ mp.add_forced_key_binding("DOWN", "mb-down", function() mp.command("add volume -
 mp.add_forced_key_binding("WHEEL_UP", "mb-wup", function() mp.command("add volume 5"); mp.osd_message("Volume " .. mp.get_property("volume") .. "%", 1) end)
 mp.add_forced_key_binding("WHEEL_DOWN", "mb-wdown", function() mp.command("add volume -5"); mp.osd_message("Volume " .. mp.get_property("volume") .. "%", 1) end)
 mp.add_forced_key_binding("m", "mb-mute", function() mp.command("cycle mute"); mp.osd_message(mp.get_property_bool("mute") and "Muted" or "Sound on", 1) end)
-mp.add_forced_key_binding("f", "mb-f", function() mp.command("cycle fullscreen") end)
+mp.add_forced_key_binding("f", "mb-f", toggle_fs)
 mp.add_forced_key_binding("ESC", "mb-esc", function()
     if menu then menu = nil; render()
-    elseif mp.get_property_bool("fullscreen") then mp.set_property_bool("fullscreen", false)
+    elseif is_fs() then toggle_fs()
     else mp.command("quit") end
 end)
 mp.add_forced_key_binding("n", "mb-next", function() if info.hasNext then mp.commandv("script-message", "materialbox-next") end end)
@@ -373,6 +385,7 @@ mp.register_script_message("materialbox-info", function(raw)
         info.hasNext = t.hasNext == true
         info.hasPrev = t.hasPrev == true
         if t.accent and #t.accent == 6 then info.accent = t.accent:upper() end
+        info.fullscreen = t.fullscreen == true
     end
     show()
 end)

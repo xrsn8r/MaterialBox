@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import kotlinx.coroutines.withTimeoutOrNull
 import app.materialbox.data.live.LiveClient
 import app.materialbox.data.StreamFacts
 import app.materialbox.data.StreamHabit
@@ -85,8 +86,20 @@ class PlaybackController(private val c: AppContainer) {
     val error: StateFlow<String?> = _error
     private var session: MpvSession? = null
     private var lastSaved = 0L
-    /** What's in the mpv window right now. */
+    /** What's in the player right now. */
     private var current: Triple<Details, EpisodeItem, StreamOption>? = null
+    private var currentInfo: PlayerInfo? = null
+    private val _showPlayer = MutableStateFlow(false)
+    /** The player fills the app window (mpv draws into [VideoSurface]). */
+    val showPlayer: StateFlow<Boolean> = _showPlayer
+    private val _fullscreen = MutableStateFlow(false)
+    /** The app window should be full screen (toggled from the player's controls). */
+    val fullscreen: StateFlow<Boolean> = _fullscreen
+
+    fun setFullscreen(on: Boolean) {
+        _fullscreen.value = on
+        currentInfo = currentInfo?.copy(fullscreen = on)?.also { session?.updateInfo(it) }
+    }
 
     fun clearError() { _error.value = null }
     fun dismiss() { if (session?.state?.value?.running != true) _now.value = null }
@@ -125,8 +138,9 @@ class PlaybackController(private val c: AppContainer) {
             val start = startMs ?: c.library.resumePosition(item.id, episode.videoId)
             val title = if (details.movie != null) item.title else "${item.title} · $label"
             val headers = option.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
-            val info = info(details, episode)
+            val info = info(details, episode).copy(fullscreen = _fullscreen.value)
             current = Triple(details, episode, option)
+            currentInfo = info
             _now.value = NowPlaying(item, episode, label, start)
             lastSaved = System.currentTimeMillis()
 
@@ -140,17 +154,31 @@ class PlaybackController(private val c: AppContainer) {
                 append(c.settings.mpvConfig.first())
                 if (headers.isNotBlank()) append("\nhttp-header-fields=\"").append(headers.replace("\"", "")).append("\"\n")
             }
-            val s = MpvSession(mpv, c.scope) { action -> c.scope.launch { if (action == "next") playNeighbour(+1) else playNeighbour(-1) } }
+            val s = MpvSession(mpv, c.scope) { action ->
+                when (action) {
+                    "fullscreen" -> setFullscreen(!_fullscreen.value)
+                    else -> c.scope.launch { if (action == "next") playNeighbour(+1) else playNeighbour(-1) }
+                }
+            }
             session = s
+            VideoSurface.onKey = { k -> s.keypress(k) }
+            // Play inside the app window; if the video area can't be had, fall back to mpv's own window.
+            _showPlayer.value = true
+            val wid = withTimeoutOrNull(5_000) { VideoSurface.awaitHandle() }
+            if (wid == null) _showPlayer.value = false
             s.start(
                 url = url, title = title, startMs = start,
                 subtitles = option.subtitles.map { it.url to it.language },
-                tracks = tracks, extraConfig = config, fullscreen = true, info = info,
+                tracks = tracks, extraConfig = config, fullscreen = true, info = info, wid = wid,
             ) { end ->
                 c.scope.launch {
+                    if (session === s) {
+                        _showPlayer.value = false
+                        setFullscreen(false)
+                    }
                     val (d, e, _) = current ?: return@launch
                     finish(d, e, end)
-                    if (session === s) { session = null; current = null }
+                    if (session === s) { session = null; current = null; currentInfo = null }
                 }
             }
             // Save progress every 15 seconds while it plays.

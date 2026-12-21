@@ -1,7 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 // MaterialBox for Windows: Compose Desktop, sharing the phone app's addon client, models and sync
-// (../shared). Playback is mpv in its own window. Versions are stable releases at least two weeks
+// (../shared). Playback is mpv drawing inside the app window (--wid). Versions are stable releases at least two weeks
 // old (checked 2026-12-21).
 plugins {
     kotlin("jvm") version "2.5.0"
@@ -30,6 +30,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
     // Builds a full Material palette from the chosen accent colour (same library as the phone).
     implementation("com.materialkolor:material-color-utilities:6.1.0")
+    // The video area's native window handle, so mpv can draw inside the app window.
+    implementation("net.java.dev.jna:jna:5.18.1")
 
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
@@ -38,7 +40,7 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     // Real-mpv test (see MpvSessionTest); only runs when these are set.
-    listOf("MB_MPV_VIDEO", "DISPLAY").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
+    listOf("MB_MPV_VIDEO", "MB_MPV_SHOT", "DISPLAY").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
     testLogging.showStandardStreams = true
 }
 

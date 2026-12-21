@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import kotlin.math.roundToInt
@@ -65,6 +67,16 @@ data class NavBarItem(val label: String, val icon: ImageVector, val selectedIcon
 /** Height of the bar's controls; screens pad their content by this plus margins. */
 val NavBarControlHeight = 64.dp
 
+/** Side margin of the bar, and the gap between its pieces. */
+val NavBarSideMargin = 20.dp
+val NavBarGap = 12.dp
+
+/**
+ * Space a mini-player gets beside the compact bar (Apple Music style): from the left edge past
+ * the single tab button, and from the right edge past the search button.
+ */
+val NavBarCompactInset = NavBarSideMargin + NavBarControlHeight + NavBarGap
+
 /**
  * Duet-style floating navigation: a pill of icon tabs and a separate round search button,
  * both frosted with Haze blur on Android 16+ (a translucent surface on older versions).
@@ -78,13 +90,38 @@ fun FloatingNavBar(
     onSearch: () -> Unit,
     hazeState: HazeState,
     modifier: Modifier = Modifier,
+    /** Scrolled down: the tabs shrink to one button for the current tab, leaving room in the middle. */
+    compact: Boolean = false,
+    onExpand: () -> Unit = {},
 ) {
-    Row(
-        modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SwipeablePill(items, selectedIndex, onSelect, hazeState, Modifier.weight(1f))
+    val p by animateFloatAsState(if (compact) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "compact")
+    BoxWithConstraints(modifier.navigationBarsPadding().padding(horizontal = NavBarSideMargin, vertical = 12.dp)) {
+    val fullPill = maxWidth - NavBarControlHeight - NavBarGap
+    val pillW = fullPill + (NavBarControlHeight - fullPill) * p
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(pillW)) {
+            if (p < 1f) SwipeablePill(items, selectedIndex, onSelect, hazeState, Modifier.fillMaxWidth().graphicsLayer { alpha = (1f - p * 2f).coerceIn(0f, 1f) })
+            if (p > 0f) {
+                val item = items.getOrNull(selectedIndex)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(NavBarControlHeight)
+                        .graphicsLayer { alpha = (p * 2f - 1f).coerceIn(0f, 1f) }
+                        .glass(hazeState)
+                        .padding(6.dp)
+                        .clip(CircleShape)
+                        .background(if (item != null) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .clickable(role = Role.Button, onClick = onExpand)
+                        .semantics { contentDescription = "Show tabs" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (item != null) Icon(item.selectedIcon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    else Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
 
         val searchBg by animateColorAsState(
             if (searchSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
@@ -109,6 +146,7 @@ fun FloatingNavBar(
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
     }
 }
 

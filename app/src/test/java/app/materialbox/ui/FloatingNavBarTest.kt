@@ -33,6 +33,7 @@ class FloatingNavBarTest {
         NavBarItem("Settings", Icons.Outlined.Settings, Icons.Outlined.Settings),
     )
     private var selected by mutableIntStateOf(0)
+    private var compact by androidx.compose.runtime.mutableStateOf(false)
 
     private fun setUp() {
         compose.setContent {
@@ -44,6 +45,8 @@ class FloatingNavBarTest {
                     searchSelected = false,
                     onSearch = {},
                     hazeState = rememberHazeState(),
+                    compact = compact,
+                    onExpand = { compact = false },
                 )
             }
         }
@@ -86,5 +89,21 @@ class FloatingNavBarTest {
         compose.onNodeWithContentDescription("Library").performClick()
         compose.waitForIdle()
         assertEquals(1, selected)
+    }
+
+    @Test fun compactBarShowsOneTabButtonThatExpandsIt() {
+        setUp()
+        compose.waitForIdle()
+        compact = true
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Show tabs").assertExists()
+        compose.onNodeWithContentDescription("Search").assertExists()
+        compose.onNodeWithContentDescription("Show tabs").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals(false, compact)
+        compose.onNodeWithContentDescription("Show tabs").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Library").assertExists()
     }
 }

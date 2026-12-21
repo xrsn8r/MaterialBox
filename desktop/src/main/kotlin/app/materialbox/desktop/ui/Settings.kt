@@ -223,7 +223,7 @@ private fun PlaybackSection() {
     val scope = rememberCoroutineScope()
     val langs by c.settings.defaultLanguages.collectAsState(app.materialbox.player.DefaultLanguages())
     val mpvPath by c.settings.mpvPath.collectAsState("")
-    Hint("Videos play in their own player window with MaterialBox's controls. Space or K pauses, arrows skip 10 seconds, F toggles full screen, N and P change episode, Esc closes.")
+    Hint("Videos play inside the app window with MaterialBox's controls. Space or K pauses, arrows skip 10 seconds, F toggles full screen, N and P change episode, Esc closes.")
     val found = remember(mpvPath) { MpvLocator.find(mpvPath) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

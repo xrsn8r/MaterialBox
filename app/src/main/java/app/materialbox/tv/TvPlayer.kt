@@ -125,6 +125,20 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
     val activeEngine = if (controller is MpvController) PlayerEngine.MPV else PlayerEngine.EXOPLAYER
 
+    // mpv sometimes can't play a file on the TV's hardware (it sits on the first frame at 0:00, often
+    // with 4K HDR or Dolby Vision files). If nothing moves for 20 seconds, play it in ExoPlayer instead.
+    LaunchedEffect(controller) {
+        if (controller !is MpvController) return@LaunchedEffect
+        val from = request.startPositionMs
+        kotlinx.coroutines.delay(20_000)
+        val s = controller.state.value
+        val stuck = s.error == null && !s.ended && s.isPlaying && kotlin.math.abs(s.positionMs - from) < 1_500
+        if (stuck) {
+            toast = "mpv couldn't play this here, switched to ExoPlayer"
+            request = request.copy(engine = PlayerEngine.EXOPLAYER, startPositionMs = from)
+        }
+    }
+
     fun saveProgress(c: VideoController, req: PlaybackRequest) {
         val s = c.state.value
         if (s.durationMs <= 0) return

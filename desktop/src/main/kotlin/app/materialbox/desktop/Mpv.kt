@@ -73,6 +73,8 @@ data class PlayerInfo(
     val hasPrev: Boolean,
     /** RRGGBB, the app's accent colour. */
     val accent: String,
+    /** The app window is full screen (only used when mpv draws inside it). */
+    val fullscreen: Boolean = false,
 )
 
 /** A connection to mpv's JSON IPC: a named pipe on Windows, a Unix socket elsewhere. */
@@ -124,6 +126,8 @@ class MpvSession(
         extraConfig: String,
         fullscreen: Boolean,
         info: PlayerInfo? = null,
+        /** Native window to draw into (the app window's video area); null for mpv's own window. */
+        wid: Long? = null,
         onEnd: (MpvState) -> Unit,
     ) {
         this.tracks = tracks
@@ -146,7 +150,10 @@ class MpvSession(
             "--cursor-autohide=2500",
         )
         controlsScript()?.let { args += "--script=${it.absolutePath}" }
-        if (fullscreen) args += "--fullscreen"
+        if (wid != null) {
+            args += "--wid=$wid"
+            args += "--script-opts=materialbox-embedded=yes"
+        } else if (fullscreen) args += "--fullscreen"
         if (startMs > 5_000) args += "--start=${startMs / 1000}"
         configFile(extraConfig)?.let { args += "--include=${it.absolutePath}" }
         subtitles.forEach { (subUrl, _) -> args += "--sub-file=$subUrl" }
@@ -187,11 +194,21 @@ class MpvSession(
     fun seekTo(ms: Long) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("seek"), JsonPrimitive((ms / 1000.0).toString()), JsonPrimitive("absolute"), JsonPrimitive("exact")))) }
     fun seekBy(ms: Long) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("seek"), JsonPrimitive((ms / 1000.0).toString()), JsonPrimitive("relative"), JsonPrimitive("exact")))) }
 
+    /** Presses a key in the player, so the app window's keyboard reaches the controls. */
+    fun keypress(key: String) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("keypress"), JsonPrimitive(key)))) }
+
+    /** Updates what the controls show (e.g. after the app window enters or leaves full screen). */
+    fun updateInfo(i: PlayerInfo) {
+        info = i
+        scope.launch(Dispatchers.IO) { sendInfo() }
+    }
+
     private suspend fun sendInfo() {
         val i = info ?: return
         val payload = JsonObject(mapOf(
             "title" to JsonPrimitive(i.title), "subtitle" to JsonPrimitive(i.subtitle),
             "hasNext" to JsonPrimitive(i.hasNext), "hasPrev" to JsonPrimitive(i.hasPrev), "accent" to JsonPrimitive(i.accent),
+            "fullscreen" to JsonPrimitive(i.fullscreen),
         ))
         command(JsonArray(listOf(JsonPrimitive("script-message"), JsonPrimitive("materialbox-info"), JsonPrimitive(payload.toString()))))
     }
@@ -228,6 +245,7 @@ class MpvSession(
                         when (args.firstOrNull()) {
                             "materialbox-next" -> onAction("next")
                             "materialbox-prev" -> onAction("prev")
+                            "materialbox-fullscreen" -> onAction("fullscreen")
                         }
                     }
                 }

@@ -135,7 +135,8 @@ fun LiveBridge(
             live.publish(
                 NowPlaying(
                     item = request.item, videoId = request.videoId, episodeLabel = request.episodeLabel,
-                    positionMs = s.positionMs, durationMs = s.durationMs, playing = s.isPlaying || s.isBuffering && !s.ended,
+                    positionMs = s.positionMs, durationMs = s.durationMs, playing = s.isPlaying && !s.isBuffering && !s.ended,
+                    loading = s.isBuffering && !s.ended,
                     atMs = System.currentTimeMillis(), skipLabel = currentSkip, hasNext = hasNext, hasPrevious = hasPrevious,
                 ),
             )

@@ -1,5 +1,8 @@
 package app.materialbox.player
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -175,7 +179,7 @@ internal fun SwitchDeviceDialog(
  * and fully when something is sent to the TV from this phone.
  */
 @Composable
-fun BoxScope.RemotePlayerOverlay(miniBottom: Dp) {
+fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp) {
     val container = LocalAppContainer.current
     val live = container.live
     val devices by live.devices.collectAsStateWithLifecycle()
@@ -196,6 +200,8 @@ fun BoxScope.RemotePlayerOverlay(miniBottom: Dp) {
     LaunchedEffect(device?.now == null, RemoteSession.expanded) {
         if (device?.now == null && !RemoteSession.expanded) { delay(4_000); RemoteSession.close() }
     }
+    val bottomAnimated by animateDpAsState(miniBottom, spring(stiffness = Spring.StiffnessMediumLow), label = "remoteBottom")
+    val sideAnimated by animateDpAsState(miniSide, spring(stiffness = Spring.StiffnessMediumLow), label = "remoteSide")
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(500); tick = System.currentTimeMillis() } }
 
@@ -205,12 +211,12 @@ fun BoxScope.RemotePlayerOverlay(miniBottom: Dp) {
         label = "remote",
         modifier = if (RemoteSession.expanded) Modifier.fillMaxSize() else Modifier.align(Alignment.BottomCenter),
     ) { full ->
-        if (full) RemotePage(device, tick) else RemoteBar(device, tick, Modifier.padding(bottom = miniBottom))
+        if (full) RemotePage(device, tick) else RemoteBar(device, tick, miniSide > 40.dp, Modifier.padding(bottom = bottomAnimated, start = sideAnimated, end = sideAnimated))
     }
 }
 
 @Composable
-private fun RemoteBar(device: LiveDevice?, tick: Long, modifier: Modifier) {
+private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, modifier: Modifier) {
     val live = LocalAppContainer.current.live
     val now = device?.now
     Surface(
@@ -219,11 +225,11 @@ private fun RemoteBar(device: LiveDevice?, tick: Long, modifier: Modifier) {
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
         shadowElevation = 8.dp,
-        modifier = modifier.padding(horizontal = 12.dp).fillMaxWidth().height(68.dp),
+        modifier = modifier.fillMaxWidth().height(64.dp),
     ) {
         Box {
             Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AsyncImage(
+                if (!compact) AsyncImage(
                     now?.item?.background ?: now?.item?.poster, null, contentScale = ContentScale.Crop,
                     modifier = Modifier.height(48.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color.Black),
                 )
@@ -237,7 +243,7 @@ private fun RemoteBar(device: LiveDevice?, tick: Long, modifier: Modifier) {
                 if (now != null) IconButton(onClick = { live.send(device.id, RemoteCommand("toggle")) }) {
                     Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play")
                 }
-                IconButton(onClick = { RemoteSession.close() }) { Icon(Icons.Rounded.Close, "Hide remote") }
+                if (!compact) IconButton(onClick = { RemoteSession.close() }) { Icon(Icons.Rounded.Close, "Hide remote") }
             }
             if (now != null && now.durationMs > 0) LinearProgressIndicator(
                 progress = { (now.positionAt(tick).toFloat() / now.durationMs).coerceIn(0f, 1f) },
@@ -272,7 +278,11 @@ private fun RemotePage(device: LiveDevice?, tick: Long) {
                     Icon(device?.let { deviceIcon(it) } ?: Icons.Rounded.CastConnected, null, Modifier.size(40.dp))
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        if (device == null) "Device offline" else "Playing on ${device.name}",
+                        when {
+                            device == null -> "Device offline"
+                            now?.loading == true -> "Starting on ${device.name}…"
+                            else -> "Playing on ${device.name}"
+                        },
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -357,7 +367,8 @@ private fun RemoteControls(now: NowPlaying, tick: Long, send: (RemoteCommand) ->
         }
         Surface(onClick = { send(RemoteCommand("toggle")) }, shape = CircleShape, color = Color.White.copy(alpha = 0.14f), modifier = Modifier.size(84.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(44.dp), tint = Color.White)
+                if (now.loading) CircularProgressIndicator(Modifier.size(44.dp), color = Color.White, strokeWidth = 3.dp)
+                else Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(44.dp), tint = Color.White)
             }
         }
         IconButton(onClick = { send(RemoteCommand("seekBy", deltaMs = 10_000)) }, modifier = Modifier.size(56.dp)) {

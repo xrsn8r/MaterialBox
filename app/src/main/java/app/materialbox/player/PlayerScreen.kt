@@ -223,6 +223,8 @@ fun PlayerScreen(
     onOpen: (MediaItem) -> Unit = {},
     /** Space to keep under the mini-player (the floating nav bar, when shown). */
     miniBottom: Dp = 16.dp,
+    /** Space at each side of the mini-player (wider when it sits beside the compact nav bar). */
+    miniSide: Dp = 12.dp,
     /** The app's content, blurred behind the mini-player card (Android 16+). */
     appHaze: HazeState? = null,
     /** Opens in the portrait watch view; turning the phone (or the fullscreen button) goes landscape. */
@@ -231,6 +233,7 @@ fun PlayerScreen(
     // The space under the mini-player changes when the nav bar comes and goes: glide, don't jump.
     val pipHint = remember { arrayOfNulls<android.graphics.Rect>(1).let { a -> object { var value: android.graphics.Rect? get() = a[0]; set(v) { a[0] = v } } } }
     val miniBottomAnimated by animateDpAsState(miniBottom, spring(stiffness = Spring.StiffnessMediumLow), label = "miniBottom")
+    val miniSideAnimated by animateDpAsState(miniSide, spring(stiffness = Spring.StiffnessMediumLow), label = "miniSide")
     val initial = PlaybackHandoff.current
     if (initial == null) {
         // Process was recreated and the in-memory request is gone; go back rather than show a blank player.
@@ -820,9 +823,9 @@ fun PlayerScreen(
         val miniH = 64.dp
         val miniY = screenH - miniBottomAnimated - miniH
         fun lerpDp(a: Dp, b: Dp): Dp = a + (b - a) * m
-        val boxX = if (layoutFull) 0.dp else lerpDp(0.dp, 12.dp)
+        val boxX = if (layoutFull) 0.dp else lerpDp(0.dp, miniSideAnimated)
         val boxY = if (layoutFull) 0.dp else lerpDp(statusTop, miniY)
-        val boxW = if (layoutFull) screenW else lerpDp(screenW, screenW - 24.dp)
+        val boxW = if (layoutFull) screenW else lerpDp(screenW, screenW - miniSideAnimated * 2)
         val boxH = if (layoutFull) screenH else lerpDp(watchH, miniH)
         val videoW = if (layoutFull) boxW else lerpDp(boxW, miniH * 16f / 9f)
         val miniRangePx = with(density) { (miniY - statusTop).toPx() }.coerceAtLeast(1f)
@@ -1233,7 +1236,8 @@ fun PlayerScreen(
                         IconButton(onClick = { controller.togglePlay() }) {
                             Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Pause" else "Play", tint = MaterialTheme.colorScheme.onSurface)
                         }
-                        IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, "Close player", tint = MaterialTheme.colorScheme.onSurface) }
+                        // Beside the compact nav bar there's only room for play/pause (swipe it away to close).
+                        if (boxW >= 280.dp) IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, "Close player", tint = MaterialTheme.colorScheme.onSurface) }
                     }
                     val fraction = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(2.dp).graphicsLayer { alpha = m }.background(MaterialTheme.colorScheme.primary))

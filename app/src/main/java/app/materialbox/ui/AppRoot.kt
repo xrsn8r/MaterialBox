@@ -1,5 +1,9 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import app.materialbox.player.RemotePlayerOverlay
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
@@ -140,6 +144,26 @@ fun AppRoot(
     // Screens scroll under the floating bar; this keeps their last items reachable.
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val padding = PaddingValues(bottom = navInset + NavBarControlHeight + 32.dp)
+    // Apple Music style: scrolling down shrinks the tabs to one button, and a mini-player moves
+    // into the same row; scrolling up (or tapping that button) brings the tabs back.
+    var navCompact by remember { mutableStateOf(false) }
+    LaunchedEffect(tabIndex, onSearch) { navCompact = false }
+    val compactScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -6f) navCompact = true
+                else if (available.y > 6f) navCompact = false
+                return Offset.Zero
+            }
+        }
+    }
+    val compactNow = navCompact && showBar
+    val miniBottom = when {
+        compactNow -> navInset + 12.dp
+        showBar -> navInset + NavBarControlHeight + 24.dp
+        else -> navInset + 12.dp
+    }
+    val miniSide = if (compactNow) NavBarCompactInset else 12.dp
 
     val openDetails: (MediaItem) -> Unit = { nav.navigate(DetailsRoute.of(it)) { launchSingleTop = true } }
     // Standard tab behavior: keep each tab's state, don't stack tabs.
@@ -162,7 +186,7 @@ fun AppRoot(
     ArtworkTheme(if (onHome) homeSeed else null) {
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().nestedScroll(compactScroll)) {
         SharedTransitionLayout(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalSharedScope provides this) {
         NavHost(
@@ -245,6 +269,8 @@ fun AppRoot(
                 searchSelected = onSearch,
                 onSearch = { openTab(SearchRoute) },
                 hazeState = hazeState,
+                compact = compactNow,
+                onExpand = { navCompact = false },
             )
         }
 
@@ -264,14 +290,15 @@ fun AppRoot(
                 PlayerScreen(
                     onExit = { PlayerSession.close() },
                     onOpen = openDetails,
-                    miniBottom = if (showBar) navInset + NavBarControlHeight + 24.dp else navInset + 12.dp,
+                    miniBottom = miniBottom,
+                    miniSide = miniSide,
                     appHaze = hazeState,
                 )
             }
         }
 
         // Controlling another device (Play on TV): the remote page, or its bar above the navigation.
-        RemotePlayerOverlay(miniBottom = if (showBar) navInset + NavBarControlHeight + 24.dp else navInset + 12.dp)
+        RemotePlayerOverlay(miniBottom = miniBottom, miniSide = miniSide)
 
         // New version found: a banner slides down from the top (hidden while the player fills the screen).
         UpdateBanner(container.updates, visible = !(PlayerSession.active && PlayerSession.covering), modifier = Modifier.align(Alignment.TopCenter))

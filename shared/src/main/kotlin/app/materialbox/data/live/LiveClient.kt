@@ -48,6 +48,8 @@ data class NowPlaying(
     val skipLabel: String? = null,
     val hasNext: Boolean = false,
     val hasPrevious: Boolean = false,
+    /** Still opening or buffering: the time isn't moving yet. */
+    val loading: Boolean = false,
 ) {
     fun positionAt(now: Long): Long =
         if (playing) (positionMs + (now - atMs)).coerceAtMost(durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) else positionMs
@@ -251,7 +253,7 @@ class LiveClient(
         val prev = lastSentNow
         val t = System.currentTimeMillis()
         val changed = (prev == null) != (now == null) || prev == null || now == null ||
-            prev.videoId != now.videoId || prev.playing != now.playing || prev.skipLabel != now.skipLabel ||
+            prev.videoId != now.videoId || prev.playing != now.playing || prev.loading != now.loading || prev.skipLabel != now.skipLabel ||
             prev.durationMs != now.durationMs || kotlin.math.abs(prev.positionAt(t) - now.positionMs) > 3_000 ||
             t - lastSentAt > 30_000
         if (changed) sendNow(ws, now)
