@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.rounded.Lock
 import app.materialbox.data.sync.SyncManager
 import androidx.compose.material3.Switch
@@ -124,6 +125,9 @@ fun AccountSettings() {
                 FilledTonalButton(onClick = { scope.launch { runCatching { sync.syncNow() }; reload() } }, enabled = !state.syncing) { Text("Sync now") }
                 OutlinedButton(onClick = { scope.launch { sync.signOut() } }) { Text("Sign out") }
             }
+            var pairing by remember { mutableStateOf(false) }
+            FilledTonalButton(onClick = { pairing = true }) { Text("Sign in a device") }
+            if (pairing) ApproveDeviceDialog(onDismiss = { pairing = false }, onApproved = { scope.launch { reload() } })
 
             Text("Profiles", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             profiles.forEach { p ->
@@ -259,4 +263,57 @@ private fun ago(at: Long): String {
     val now = System.currentTimeMillis()
     return if (now - at < 60_000) "just now"
     else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
+}
+
+/** Enter the code a TV or computer shows, check which device it is, then sign it in. */
+@Composable
+private fun ApproveDeviceDialog(onDismiss: () -> Unit, onApproved: () -> Unit) {
+    val sync = LocalAppContainer.current.sync
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var deviceName by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(deviceName?.let { "Sign in $it?" } ?: "Sign in a device") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (deviceName == null) {
+                    Text("On the TV or computer, choose Sign in with a code, then enter the code it shows.", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { v -> code = v.uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(9); error = null },
+                        label = { Text("Code") }, placeholder = { Text("ABCD-EFGH") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text("It will get your profiles, addons and progress. Only approve devices you own.", style = MaterialTheme.typography.bodyMedium)
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && code.count { it.isLetterOrDigit() } >= 8,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        if (deviceName == null) {
+                            runCatching { sync.lookupDeviceCode(code) }
+                                .onSuccess { deviceName = it }
+                                .onFailure { error = it.message ?: "Couldn't find that device" }
+                        } else {
+                            runCatching { sync.approveDeviceCode(code) }
+                                .onSuccess { onApproved(); onDismiss() }
+                                .onFailure { error = it.message ?: "Couldn't sign it in"; deviceName = null }
+                        }
+                        busy = false
+                    }
+                },
+            ) { Text(if (deviceName == null) "Find device" else "Sign in") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

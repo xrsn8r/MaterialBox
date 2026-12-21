@@ -67,4 +67,24 @@ class SyncE2ETest {
         val after = post("/api/sync", token, """{"profile":"$profile","since":0,"changes":[]}""")
         assertEquals(Regex("\"seq\":(\\d+)").find(before)!!.value, Regex("\"seq\":(\\d+)").find(after)!!.value)
     }
+
+    /** A TV shows a code; the signed-in phone approves it; the TV ends up signed in. */
+    @Test fun codeSignInIsApprovedByASignedInDevice() = runBlocking {
+        val server = System.getenv("MB_E2E_SERVER")
+        assumeTrue(server != null)
+        val password = System.getenv("MB_E2E_PASSWORD")!!
+        val c = (ApplicationProvider.getApplicationContext<MaterialBoxApp>()).container
+        c.sync.signIn(server, password)
+
+        val code = c.sync.startCodeSignIn(server)
+        assertTrue(code.code, Regex("[A-Z2-9]{4}-[A-Z2-9]{4}").matches(code.code))
+        assertEquals(null, c.sync.pollCodeSignIn(code))
+        assertTrue(c.sync.lookupDeviceCode(code.code.lowercase()).isNotBlank())
+        c.sync.approveDeviceCode(code.code)
+        assertTrue(c.sync.pollCodeSignIn(code)!!.isNotEmpty())
+        assertTrue(c.sync.state.value.signedIn)
+        // Used once: asking again says it's gone.
+        val again = runCatching { c.sync.pollCodeSignIn(code) }
+        assertEquals(SyncManager.CODE_EXPIRED, again.exceptionOrNull()?.message)
+    }
 }

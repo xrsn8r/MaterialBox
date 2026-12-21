@@ -491,8 +491,46 @@ function accountCard() {
     } finally { backupBtn.disabled = false; }
   }));
 
+  // Code sign-in: a TV or computer shows a code; entering it here signs that device in.
+  const code = el("input", { id: "pair-code", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", maxlength: "12", placeholder: "ABCD-EFGH", required: true,
+    oninput: () => { code.value = code.value.toUpperCase(); } });
+  const pairErr = el("p", { class: "error" });
+  const pairBtn = el("button", { class: "filled", type: "submit", text: "Find device" });
+  let found = null;
+  const pairForm = el("form", {
+    class: "stack",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      pairErr.textContent = "";
+      pairBtn.disabled = true;
+      try {
+        if (!found) {
+          const info = await api("POST", "/pair/lookup", { code: code.value });
+          found = code.value;
+          code.disabled = true;
+          pairBtn.textContent = `Sign in “${info.deviceName}”`;
+        } else {
+          await api("POST", "/pair/approve", { code: found });
+          toast("Device signed in");
+          pairForm.reset(); found = null; code.disabled = false; pairBtn.textContent = "Find device";
+          await loadAll();
+        }
+      } catch (e2) {
+        if (e2 instanceof Unauthorized) return guarded(() => { throw e2; });
+        pairErr.textContent = e2.message;
+        found = null; code.disabled = false; pairBtn.textContent = "Find device";
+      }
+      pairBtn.disabled = false;
+    },
+  },
+  el("label", { class: "field", for: "pair-code" }, "Code shown on the device", code),
+  pairErr, el("div", { class: "row" }, pairBtn));
+
   return el("section", { class: "card" },
-    el("h3", { text: "Password" }),
+    el("h3", { text: "Sign in a device" }),
+    el("p", { class: "small muted", style: "margin:4px 0 16px", text: "On a TV or computer, choose “Sign in with a code”, then enter the code it shows. Only approve devices you own." }),
+    pairForm,
+    el("h3", { style: "margin-top:28px", text: "Password" }),
     el("p", { class: "small muted", style: "margin:4px 0 16px", text: "Once changed here, the password in the server's .env file no longer works (see the server guide to reset it)." }),
     form,
     el("h3", { style: "margin-top:28px", text: "Backup" }),

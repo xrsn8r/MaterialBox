@@ -81,9 +81,14 @@ Open `https://<your domain>` in any browser and sign in with the account passwor
 - **Settings:** theme, pure black, trailer previews, autoplay, skipping, ambient mode, and which
   player (mpv or ExoPlayer) to use for anime, shows and movies.
 
-Under **Account** you can change the password and download a backup, and under **Signed-in
+Under **Account** you can sign in a device with a code, change the password and download a backup,
+and under **Signed-in
 devices** sign any device out. Devices pick up changes the next time the app opens; a phone using a
 deleted profile moves to another one by itself.
+
+**Signing in a TV or computer without typing the password:** on the device choose **Sign in with a
+code**. It shows a code like `ABCD-EFGH` for 10 minutes. Enter it on a signed-in phone (Settings →
+Accounts → **Sign in a device**) or under **Account → Sign in a device** on this page.
 
 **Forgot a password you changed on the web page?** Add `MB_PASSWORD_RESET=1` to `.env`, run
 `docker compose up -d`, sign in with the `.env` password, then remove that line and run

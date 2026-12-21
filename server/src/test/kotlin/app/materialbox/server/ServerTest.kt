@@ -267,4 +267,39 @@ class ServerTest {
         Store(File(backups, names.last())).use { assertEquals(listOf("Me"), it.profiles().map { p -> p.name }) }
         store.close()
     }
+
+    @Test fun codeSignInWorksOnceApprovedFromASignedInDevice() = withServer { client, _ ->
+        val phone = client.login().body<LoginResponse>()
+        val start = client.post("/api/pair/start") { contentType(ContentType.Application.Json); setBody(PairStart("onn 4K")) }.body<PairCode>()
+        assertTrue(Regex("[A-Z2-9]{4}-[A-Z2-9]{4}").matches(start.code))
+        suspend fun poll() = client.post("/api/pair/poll") { contentType(ContentType.Application.Json); setBody(PairPoll(start.secret)) }
+        assertEquals(HttpStatusCode.Accepted, poll().status)
+
+        // Approving needs a signed-in device.
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/api/pair/approve") { contentType(ContentType.Application.Json); setBody(PairApprove(start.code)) }.status)
+        // Typed loosely: lower case, no dash.
+        val typed = start.code.replace("-", "").lowercase()
+        val info = client.post("/api/pair/lookup") { bearerAuth(phone.token); contentType(ContentType.Application.Json); setBody(PairApprove(typed)) }.body<PairInfo>()
+        assertEquals("onn 4K", info.deviceName)
+        assertEquals(HttpStatusCode.NoContent, client.post("/api/pair/approve") { bearerAuth(phone.token); contentType(ContentType.Application.Json); setBody(PairApprove(typed)) }.status)
+
+        val tv = poll().body<LoginResponse>()
+        assertTrue(tv.profiles.isNotEmpty())
+        assertEquals(HttpStatusCode.OK, client.get("/api/profiles") { bearerAuth(tv.token) }.status)
+        val devices = client.get("/api/devices") { bearerAuth(phone.token) }.bodyAsText()
+        assertTrue("onn 4K" in devices)
+        // The approval is handed out once; the code can't be reused.
+        assertEquals(HttpStatusCode.Gone, poll().status)
+        assertEquals(HttpStatusCode.NotFound, client.post("/api/pair/approve") { bearerAuth(phone.token); contentType(ContentType.Application.Json); setBody(PairApprove(start.code)) }.status)
+    }
+
+    @Test fun signInCodesExpire() {
+        var now = 1_000L
+        val pairing = Pairing { now }
+        val p = pairing.start("TV")
+        assertTrue(pairing.find(p.code) != null)
+        now += Pairing.TTL_MS
+        assertNull(pairing.find(p.code))
+        assertEquals(Pairing.Poll.Gone, pairing.poll(p.secret))
+    }
 }

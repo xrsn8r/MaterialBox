@@ -1,5 +1,8 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.unit.sp
+import app.materialbox.data.sync.SyncManager
+import app.materialbox.data.sync.SignInCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -261,6 +264,44 @@ fun SignInForm(onDone: () -> Unit = {}) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val passwordFocus = remember { FocusRequester() }
+    // Signing in with a code (approved on the phone) is the default: no password typing on a remote.
+    var usePassword by rememberSaveable { mutableStateOf(false) }
+    var code by remember { mutableStateOf<SignInCode?>(null) }
+    LaunchedEffect(code) {
+        val c = code ?: return@LaunchedEffect
+        while (true) {
+            delay(c.intervalMs)
+            val result = runCatching { sync.pollCodeSignIn(c) }
+            result.onFailure { if (it.message == SyncManager.CODE_EXPIRED) { error = it.message; code = null; return@LaunchedEffect } }
+            if (result.getOrNull() != null) { code = null; onDone(); return@LaunchedEffect }
+        }
+    }
+    fun getCode() {
+        if (busy || server.isBlank()) return
+        busy = true
+        error = null
+        scope.launch {
+            runCatching { sync.startCodeSignIn(server) }
+                .onSuccess { code = it }
+                .onFailure { error = it.message ?: "Couldn't reach the server" }
+            busy = false
+        }
+    }
+    code?.let { c ->
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("On your phone, open Settings → Accounts → Sign in a device and enter:", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                c.code, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold,
+                letterSpacing = 6.sp, color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                "You can also enter it on your server's web page. Waiting for approval…",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TvButton("Cancel") { code = null }
+        }
+        return
+    }
     fun submit() {
         if (busy || server.isBlank() || password.isBlank()) return
         busy = true
@@ -279,9 +320,17 @@ fun SignInForm(onDone: () -> Unit = {}) {
             placeholder = { Text("sync.example.com") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { runCatching { passwordFocus.requestFocus() } }),
+            keyboardActions = KeyboardActions(onNext = { if (usePassword) runCatching { passwordFocus.requestFocus() } else getCode() }),
             modifier = Modifier.width(460.dp),
         )
+        if (!usePassword) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvButton(if (busy) "Getting a code…" else "Sign in with a code", primary = true) { getCode() }
+                TvButton("Use password") { error = null; usePassword = true }
+            }
+            return@Column
+        }
         OutlinedTextField(
             password, { password = it },
             label = { Text("Account password") },
@@ -292,7 +341,10 @@ fun SignInForm(onDone: () -> Unit = {}) {
             modifier = Modifier.width(460.dp).focusRequester(passwordFocus),
         )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        TvButton(if (busy) "Signing in…" else "Sign in", primary = true) { submit() }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TvButton(if (busy) "Signing in…" else "Sign in", primary = true) { submit() }
+            TvButton("Use a code instead") { error = null; usePassword = false }
+        }
     }
 }
 

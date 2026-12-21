@@ -58,9 +58,14 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class PinChange(val password: String, val pin: String? = null)
 @Serializable data class PinCheck(val pin: String)
 @Serializable data class PasswordChange(val current: String, val new: String, val signOutOthers: Boolean = true)
+@Serializable data class PairStart(val deviceName: String = "Device")
+@Serializable data class PairCode(val code: String, val secret: String, val expiresInSeconds: Long, val intervalSeconds: Int)
+@Serializable data class PairPoll(val secret: String)
+@Serializable data class PairApprove(val code: String)
+@Serializable data class PairInfo(val deviceName: String)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.3.0"
+const val SERVER_VERSION = "1.4.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -74,7 +79,7 @@ object Limits {
  * The HTTP API. Everything except /api/health and /api/login needs `Authorization: Bearer <token>`,
  * where the token comes from signing in with the account password.
  */
-fun Application.module(store: Store, password: String) {
+fun Application.module(store: Store, password: String, pairing: Pairing = Pairing()) {
     // Compare hashes so the check takes the same time whatever was typed. A password changed on the
     // web page (stored hashed in the database) replaces the one in .env.
     val envHash = sha256(password)
@@ -94,6 +99,11 @@ fun Application.module(store: Store, password: String) {
             requestKey { call -> call.request.origin.remoteAddress }
         }
         // Profile PIN guesses: 10 a minute per address.
+        // Asking for sign-in codes, and checking on one: generous, since a waiting TV checks every few seconds.
+        register(RateLimitName("pair")) {
+            rateLimiter(limit = 40, refillPeriod = 1.minutes)
+            requestKey { call -> call.request.origin.remoteAddress }
+        }
         register(RateLimitName("pin")) {
             rateLimiter(limit = 10, refillPeriod = 1.minutes)
             requestKey { call -> call.request.origin.remoteAddress }
@@ -122,6 +132,38 @@ fun Application.module(store: Store, password: String) {
         staticResources("/", "web")
         route("/api") {
             get("/health") { call.respond(Health(true, SERVER_VERSION)) }
+
+            rateLimit(RateLimitName("pair")) {
+                post("/pair/start") {
+                    val p = pairing.start(call.receive<PairStart>().deviceName)
+                    call.respond(PairCode(Pairing.display(p.code), p.secret, Pairing.TTL_MS / 1000, 3))
+                }
+                post("/pair/poll") {
+                    when (val r = pairing.poll(call.receive<PairPoll>().secret)) {
+                        Pairing.Poll.Waiting -> call.respond(HttpStatusCode.Accepted, ApiError("Waiting for approval"))
+                        Pairing.Poll.Gone -> call.respond(HttpStatusCode.Gone, ApiError("This code has expired"))
+                        is Pairing.Poll.Approved -> call.respond(r.login)
+                    }
+                }
+            }
+            rateLimit(RateLimitName("pin")) {
+                authenticate("device") {
+                    // Look a code up first so the approving screen can say which device it is.
+                    post("/pair/lookup") {
+                        val p = pairing.find(call.receive<PairApprove>().code)
+                        if (p == null) call.respond(HttpStatusCode.NotFound, ApiError("No device is waiting with that code"))
+                        else call.respond(PairInfo(p.deviceName))
+                    }
+                    post("/pair/approve") {
+                        val ok = pairing.approve(call.receive<PairApprove>().code) { p ->
+                            val (device, token) = store.addDevice(p.deviceName)
+                            LoginResponse(token, device.id, store.profiles())
+                        }
+                        if (ok) call.respond(HttpStatusCode.NoContent)
+                        else call.respond(HttpStatusCode.NotFound, ApiError("No device is waiting with that code"))
+                    }
+                }
+            }
 
             rateLimit(RateLimitName("login")) {
                 post("/login") {

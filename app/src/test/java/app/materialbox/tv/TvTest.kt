@@ -88,7 +88,8 @@ class TvTest {
     @Test fun firstLaunchAsksToSignIn() {
         tv { TvRoot() }
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Welcome to MaterialBox").assertExists() }.isSuccess }
-        compose.onNodeWithText("Sign in").assertExists()
+        compose.onNodeWithText("Sign in with a code").assertExists()
+        compose.onNodeWithText("Use password").assertExists()
         shot("tv-welcome")
     }
 

@@ -43,6 +43,15 @@ import java.io.IOException
 @Serializable private data class PinBody(val pin: String)
 @Serializable data class SyncDevice(val id: String, val name: String, val createdAt: Long, val lastSeen: Long, val current: Boolean = false)
 @Serializable private data class LoginBody(val password: String, val deviceName: String)
+@Serializable private data class PairStartBody(val deviceName: String)
+@Serializable private data class PairCodeReply(val code: String, val secret: String, val expiresInSeconds: Long, val intervalSeconds: Int)
+@Serializable private data class PairSecretBody(val secret: String)
+@Serializable private data class PairCodeBody(val code: String)
+@Serializable private data class PairInfoReply(val deviceName: String)
+
+/** A code this device is showing, waiting for a signed-in device to approve it. */
+data class SignInCode(val server: String, val code: String, val secret: String, val expiresAt: Long, val intervalMs: Long)
+
 @Serializable private data class LoginReply(val token: String, val deviceId: String, val profiles: List<SyncProfile>)
 @Serializable private data class SyncBody(val profile: String, val since: Long, val changes: List<SyncRecord>)
 @Serializable private data class SyncReply(val seq: Long, val changes: List<SyncRecord>, val more: Boolean)
@@ -124,6 +133,45 @@ class SyncManager(
         val server = normalizeServer(serverInput)
         val reply = call("POST", server, "/api/login", null, json.encodeToString(LoginBody.serializer(), LoginBody(password, deviceName())))
             .let { json.decodeFromString(LoginReply.serializer(), it) }
+        return finishSignIn(server, reply)
+    }
+
+    /** Asks the server for a sign-in code to show; approve it from a signed-in device. */
+    suspend fun startCodeSignIn(serverInput: String): SignInCode {
+        val server = normalizeServer(serverInput)
+        val reply = call("POST", server, "/api/pair/start", null, json.encodeToString(PairStartBody.serializer(), PairStartBody(deviceName())))
+            .let { json.decodeFromString(PairCodeReply.serializer(), it) }
+        return SignInCode(server, reply.code, reply.secret, System.currentTimeMillis() + reply.expiresInSeconds * 1000, reply.intervalSeconds * 1000L)
+    }
+
+    /**
+     * Checks on [code]: null while it waits for approval, the profiles once approved (this device
+     * is then signed in). Throws when the code has expired.
+     */
+    suspend fun pollCodeSignIn(code: SignInCode): List<SyncProfile>? {
+        val (status, text) = withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(code.server + "/api/pair/poll")
+                .post(json.encodeToString(PairSecretBody.serializer(), PairSecretBody(code.secret)).toRequestBody(JSON)).build()
+            http.newCall(request).execute().use { it.code to it.body.string() }
+        }
+        return when (status) {
+            200 -> finishSignIn(code.server, json.decodeFromString(LoginReply.serializer(), text))
+            202, 429 -> null
+            410 -> throw SyncException(CODE_EXPIRED)
+            else -> throw SyncException(runCatching { json.decodeFromString(ErrorReply.serializer(), text).error }.getOrNull() ?: "Server error $status")
+        }
+    }
+
+    /** The name of the device waiting with [code] (approve it with [approveDeviceCode]). */
+    suspend fun lookupDeviceCode(code: String): String =
+        json.decodeFromString(PairInfoReply.serializer(), authed("POST", "/api/pair/lookup", json.encodeToString(PairCodeBody.serializer(), PairCodeBody(code)))).deviceName
+
+    /** Signs in the device waiting with [code]. */
+    suspend fun approveDeviceCode(code: String) {
+        authed("POST", "/api/pair/approve", json.encodeToString(PairCodeBody.serializer(), PairCodeBody(code)))
+    }
+
+    private suspend fun finishSignIn(server: String, reply: LoginReply): List<SyncProfile> {
         context.dataStore.edit {
             it[serverKey] = server
             it[tokenKey] = reply.token
@@ -345,6 +393,7 @@ class SyncManager(
 
     companion object {
         const val NO_SUCH_PROFILE = "No such profile"
+        const val CODE_EXPIRED = "This code has expired. Get a new one."
         const val UNAUTHORIZED = "Signed out of the sync server. Sign in again."
         private const val SEP = "\u0001"
         private val JSON = "application/json".toMediaType()
