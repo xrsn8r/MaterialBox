@@ -67,6 +67,8 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0  # full history, for the release notes
 
       - name: Check signing secrets
         env:
