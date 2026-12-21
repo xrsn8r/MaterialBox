@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -24,8 +26,10 @@ class TvActivity : ComponentActivity() {
         val container = (application as MaterialBoxApp).container
         setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
-                // TVs are dark rooms: always dark, pure black backgrounds (cheaper and no glow on OLED TVs).
-                MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) { TvRoot() }
+                // TVs are dark rooms: always the dark theme; pure black follows the (synced) setting.
+                val pureBlack by container.settings.pureBlack.collectAsStateWithLifecycle(initialValue = null)
+                val black = pureBlack ?: return@CompositionLocalProvider
+                MaterialBoxTheme(ThemeMode.DARK, pureBlack = black) { TvRoot() }
             }
         }
     }

@@ -114,7 +114,9 @@ fun TvRoot() {
             }
         }
         ProfilePickerAtLaunch()
+        app.materialbox.ui.WhatsNewSheet(container.updates)
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { container.updates.checkWhatsNew(app.materialbox.BuildConfig.VERSION_NAME) }
 }
 
 @Composable

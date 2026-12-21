@@ -132,128 +132,6 @@ fun TvLibrary(onOpen: (MediaItem) -> Unit) {
     }
 }
 
-// ---------- Settings ----------
-
-@Composable
-fun TvSettings() {
-    val container = LocalAppContainer.current
-    val account by container.sync.state.collectAsStateWithLifecycle()
-    val engines by container.settings.engines.collectAsStateWithLifecycle(initialValue = emptyMap())
-    val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
-    val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
-    val addons by container.addons.addons.collectAsStateWithLifecycle(initialValue = emptyList())
-    val update by container.updates.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = TvSideMargin, end = TvSideMargin, top = 16.dp, bottom = 60.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
-    ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-
-        Section("Account") {
-            if (account.signedIn) {
-                Line("Signed in to ${account.server?.removePrefix("https://")}", "Profile: ${account.profileName ?: "—"}")
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TvButton("Sync now") { container.sync.requestSync() }
-                    TvButton("Switch profile") { app.materialbox.ui.ProfilePickerTrigger.request() }
-                    TvButton("Sign out") { scope.launch { container.sync.signOut() } }
-                }
-            } else {
-                SignInForm()
-            }
-        }
-
-        if (account.signedIn) Section("Watch Together") { TvWatchTogether() }
-
-        Section("Addons") {
-            if (addons.isEmpty()) Line("No addons", "Addons come from your profile once you sign in. Manage them on your server's web page.")
-            else addons.forEach { Line(it.manifest.name, it.manifestUrl.substringAfter("://").substringBefore('/')) }
-        }
-
-        Section("Playback") {
-            for (kind in listOf(MediaKind.ANIME, MediaKind.SERIES, MediaKind.MOVIE)) {
-                val engine = engines[kind] ?: container.settings.defaultEngine(kind)
-                val label = when (kind) { MediaKind.ANIME -> "Anime player"; MediaKind.SERIES -> "Shows player"; MediaKind.MOVIE -> "Movies player" }
-                Choice(label, PlayerEngine.entries.map { it.label }, PlayerEngine.entries.indexOf(engine)) { i ->
-                    scope.launch { container.settings.setEngine(kind, PlayerEngine.entries[i]) }
-                }
-            }
-            Choice("Autoplay next episode", listOf("On", "Off"), if (autoplay) 0 else 1) { i -> scope.launch { container.settings.setAutoplayNext(i == 0) } }
-            Choice("Skip openings (anime)", SkipMode.entries.map { it.label }, SkipMode.entries.indexOf(skipMode)) { i ->
-                scope.launch { container.settings.setSkipMode(SkipMode.entries[i]) }
-            }
-            val langs by container.settings.defaultLanguages.collectAsStateWithLifecycle(initialValue = app.materialbox.player.DefaultLanguages())
-            val lo = app.materialbox.player.LanguageOptions
-            Choice("Anime audio", lo.audio.map(lo::name), lo.audio.indexOf(langs.animeAudio).coerceAtLeast(0)) { i ->
-                scope.launch { container.settings.setDefaultLanguages(langs.copy(animeAudio = lo.audio[i])) }
-            }
-            Choice("Anime subtitles", lo.subtitles.map(lo::name), lo.subtitles.indexOf(langs.animeSubs).coerceAtLeast(0)) { i ->
-                scope.launch { container.settings.setDefaultLanguages(langs.copy(animeSubs = lo.subtitles[i])) }
-            }
-            Choice("Shows & movies audio", lo.audio.map(lo::name), lo.audio.indexOf(langs.otherAudio).coerceAtLeast(0)) { i ->
-                scope.launch { container.settings.setDefaultLanguages(langs.copy(otherAudio = lo.audio[i])) }
-            }
-            Choice("Shows & movies subtitles", lo.subtitles.map(lo::name), lo.subtitles.indexOf(langs.otherSubs).coerceAtLeast(0)) { i ->
-                scope.launch { container.settings.setDefaultLanguages(langs.copy(otherSubs = lo.subtitles[i])) }
-            }
-        }
-
-        Section("Updates") {
-            val text = when (val u = update) {
-                is UpdateState.Checking -> "Checking…"
-                is UpdateState.UpToDate -> "You're up to date"
-                is UpdateState.Available -> "Version ${u.info.version} is available"
-                is UpdateState.Downloading -> "Downloading… ${(u.progress * 100).toInt()}%"
-                is UpdateState.NeedsPermission -> "Allow MaterialBox to install apps, then come back"
-                is UpdateState.Installing -> "Installing…"
-                is UpdateState.Failed -> u.message
-                else -> "Version ${BuildConfig.VERSION_NAME}"
-            }
-            Line(text, null)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val u = update
-                // One button whose label changes, so focus stays on it when an update turns up.
-                TvButton(
-                    if (u is UpdateState.Available) "Install ${u.info.version}" else "Check for updates",
-                    primary = u is UpdateState.Available,
-                ) {
-                    if (u is UpdateState.Available) container.updates.install(u.info) else container.updates.check(manual = true)
-                }
-            }
-        }
-        Line("MaterialBox ${BuildConfig.VERSION_NAME} for TV", null)
-    }
-}
-
-@Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-        content()
-    }
-}
-
-@Composable
-private fun Line(title: String, subtitle: String?) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** A label with segmented options; the selected one is filled. */
-@Composable
-private fun Choice(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(260.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            options.forEachIndexed { i, o -> TvButton(o, primary = i == selected) { onSelect(i) } }
-        }
-    }
-}
-
 // ---------- Sign in ----------
 
 @Composable
@@ -370,7 +248,7 @@ fun TvWelcome(onSkip: () -> Unit) {
 
 /** Start or join a Watch Together room from the TV. The phone remote can join with the code shown. */
 @Composable
-private fun TvWatchTogether() {
+internal fun TvWatchTogether() {
     val live = LocalAppContainer.current.live
     val room by live.room.collectAsStateWithLifecycle()
     val status by live.status.collectAsStateWithLifecycle()

@@ -1,5 +1,7 @@
 package app.materialbox
 
+import kotlinx.coroutines.flow.first
+import app.materialbox.BuildConfig
 import app.materialbox.data.DetailsCache
 import app.materialbox.data.NetworkMonitor
 import app.materialbox.data.dataStore
@@ -97,10 +99,10 @@ class AppContainer(app: Application) {
     val settings = SettingsRepository(app)
     val library = LibraryRepository(app, stremio)
     val tmdb = TmdbRepository(app, http)
-    val mdblist = MdbListRepository(app, http)
+    val mdblist = MdbListRepository(DataStorePrefStore(app.dataStore), http)
     val anime = AnimeMapping(http)
-    val simkl = SimklRepository(app, http, anime)
-    val skips = SkipTimesRepository(http, anime, settings)
+    val simkl = SimklRepository(DataStorePrefStore(app.dataStore), http, anime, BuildConfig.SIMKL_CLIENT_ID)
+    val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
     val calendar = CalendarRepository(content, library)
     val downloads = DownloadRepository(app)
     /** Kept loaded so players can read it synchronously when they start. */

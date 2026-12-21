@@ -3,6 +3,9 @@ package app.materialbox.desktop
 import app.materialbox.data.AddonSource
 import app.materialbox.data.InstalledAddon
 import app.materialbox.data.WatchEntry
+import app.materialbox.data.StreamPrefs
+import app.materialbox.data.SkipMode
+import app.materialbox.data.SubtitleStyle
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.stremio.StremioClient
@@ -167,6 +170,55 @@ class SettingsStore(private val store: JsonPrefStore, private val json: Json) {
     suspend fun addRecentSearch(q: String) = store.edit { p ->
         val list = (p["recent_searches"] as? String)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
         p["recent_searches"] = (listOf(q.trim()) + list.filterNot { it.equals(q.trim(), true) }).take(12).joinToString("\n")
+    }
+
+    suspend fun setMpvConfig(text: String) = store.edit { it["mpv_config"] = text }
+
+    // The rest share their keys (and sync) with the phone and TV.
+    val rowOrder: Flow<List<String>> = store.data.map { p -> (p["home_row_order"] as? String)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }
+    suspend fun setRowOrder(keys: List<String>) = store.edit { it["home_row_order"] = keys.joinToString("\n") }
+    val rowsHidden: Flow<Set<String>> = store.data.map { strings(it["home_rows_hidden"]) }
+    suspend fun setRowShown(key: String, shown: Boolean) = store.edit { p ->
+        val now = strings(p["home_rows_hidden"]); p["home_rows_hidden"] = if (shown) now - key else now + key
+    }
+    val heroHidden: Flow<Set<String>> = store.data.map { strings(it["hero_hidden_catalogs"]) }
+    suspend fun setInHero(key: String, shown: Boolean) = store.edit { p ->
+        val now = strings(p["hero_hidden_catalogs"]); p["hero_hidden_catalogs"] = if (shown) now - key else now + key
+    }
+
+    val streamPrefs: Flow<StreamPrefs> = store.data.map { p ->
+        (p["stream_prefs"] as? String)?.let { runCatching { json.decodeFromString(StreamPrefs.serializer(), it) }.getOrNull() } ?: StreamPrefs()
+    }
+    suspend fun setStreamPrefs(v: StreamPrefs) = store.edit { it["stream_prefs"] = json.encodeToString(StreamPrefs.serializer(), v) }
+    val streamHabit: Flow<app.materialbox.data.StreamHabit?> = store.data.map { p ->
+        (p["stream_habit"] as? String)?.let { runCatching { json.decodeFromString(app.materialbox.data.StreamHabit.serializer(), it) }.getOrNull() }
+    }
+    suspend fun setStreamHabit(h: app.materialbox.data.StreamHabit) = store.edit { it["stream_habit"] = json.encodeToString(app.materialbox.data.StreamHabit.serializer(), h) }
+    val askResume: Flow<Boolean> = store.data.map { it["ask_resume"] as? Boolean ?: true }
+    suspend fun setAskResume(on: Boolean) = store.edit { it["ask_resume"] = on }
+
+    val autoplayNext: Flow<Boolean> = store.data.map { it["autoplay_next"] as? Boolean ?: true }
+    suspend fun setAutoplayNext(on: Boolean) = store.edit { it["autoplay_next"] = on }
+    val skipMode: Flow<SkipMode> = store.data.map { p -> (p["skip_mode"] as? String)?.let { runCatching { SkipMode.valueOf(it) }.getOrNull() } ?: SkipMode.BUTTON }
+    suspend fun setSkipMode(m: SkipMode) = store.edit { it["skip_mode"] = m.name }
+    val animeSkipClientId: Flow<String> = store.data.map { it["anime_skip_client_id"] as? String ?: "" }
+    suspend fun setAnimeSkipClientId(id: String) = store.edit { it["anime_skip_client_id"] = id.trim() }
+
+    val subtitleStyle: Flow<SubtitleStyle> = store.data.map { p ->
+        (p["subtitle_style"] as? String)?.let { runCatching { json.decodeFromString(SubtitleStyle.serializer(), it) }.getOrNull() } ?: SubtitleStyle()
+    }
+    suspend fun setSubtitleStyle(v: SubtitleStyle) = store.edit { it["subtitle_style"] = json.encodeToString(SubtitleStyle.serializer(), v) }
+
+    val tmdbKey: Flow<String> = store.data.map { it["tmdb_key"] as? String ?: "" }
+    suspend fun setTmdbKey(key: String) = store.edit { if (key.isBlank()) it.remove("tmdb_key") else it["tmdb_key"] = key.trim() }
+    val tmdbLogos: Flow<Boolean> = store.data.map { it["tmdb_logos"] as? Boolean ?: true }
+    suspend fun setTmdbLogos(on: Boolean) = store.edit { it["tmdb_logos"] = on }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun strings(v: Any?): Set<String> = when (v) {
+        is Set<*> -> v as Set<String>
+        is Collection<*> -> v.filterIsInstance<String>().toSet()
+        else -> emptySet()
     }
 
     companion object { const val MPV_PATH = "desktop_mpv_path" }

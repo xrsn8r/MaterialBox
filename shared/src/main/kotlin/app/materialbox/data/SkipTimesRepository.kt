@@ -32,7 +32,8 @@ data class SkipSegment(val kind: Kind, val startMs: Long, val endMs: Long) {
 class SkipTimesRepository(
     private val http: OkHttpClient,
     private val anime: AnimeMapping,
-    private val settings: SettingsRepository,
+    /** The anime-skip.com client ID entered in Settings, or blank for the shared one. */
+    private val clientId: suspend () -> String,
 ) {
     private val cache = ConcurrentHashMap<String, List<SkipSegment>>()
     private val animeSkipShows = ConcurrentHashMap<String, String>()
@@ -48,7 +49,7 @@ class SkipTimesRepository(
 
     private suspend fun animeSkip(title: String, season: Int, episode: Int): List<SkipSegment> = withContext(Dispatchers.IO) {
         runCatching {
-            val clientId = settings.animeSkipClientId.first().ifBlank { ANIME_SKIP_SHARED_CLIENT_ID }
+            val clientId = clientId().ifBlank { ANIME_SKIP_SHARED_CLIENT_ID }
             val showId = animeSkipShows[title] ?: run {
                 val data = graphql(clientId, "query(\$q:String!){searchShows(search:\$q,limit:5){id name}}", "q", title)
                 pickShow((data?.get("searchShows") as? JsonArray).orEmpty(), title)?.also { animeSkipShows[title] = it }

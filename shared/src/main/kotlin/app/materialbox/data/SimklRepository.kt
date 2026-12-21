@@ -1,9 +1,5 @@
 package app.materialbox.data
 
-import android.content.Context
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import app.materialbox.BuildConfig
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import kotlinx.coroutines.Dispatchers
@@ -41,35 +37,37 @@ private class SimklUnauthorized : IOException("Simkl sign-in expired")
  * Writes are best-effort: a Simkl failure never blocks playback or the local library.
  */
 class SimklRepository(
-    private val context: Context,
+    private val store: PrefStore,
     private val http: OkHttpClient,
     private val anime: AnimeMapping,
+    /** A client ID built into the app (a repository secret), or blank to use one entered in Settings. */
+    private val buildClientId: String = "",
 ) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-    private val tokenKey = stringPreferencesKey("simkl_token")
-    private val userClientIdKey = stringPreferencesKey("simkl_client_id")
-    private val refreshKey = stringPreferencesKey("simkl_refresh_token")
+    private val tokenKey = stringKey("simkl_token")
+    private val userClientIdKey = stringKey("simkl_client_id")
+    private val refreshKey = stringKey("simkl_refresh_token")
 
     data class Account(val clientId: String, val token: String) {
         val signedIn: Boolean get() = token.isNotBlank() && clientId.isNotBlank()
     }
 
     /** Client ID from the build (a repository secret), or one entered in Settings. */
-    val account: Flow<Account> = context.dataStore.data.map { prefs ->
+    val account: Flow<Account> = store.data.map { prefs ->
         Account(
-            clientId = BuildConfig.SIMKL_CLIENT_ID.ifBlank { prefs[userClientIdKey].orEmpty() },
+            clientId = buildClientId.ifBlank { prefs[userClientIdKey].orEmpty() },
             token = prefs[tokenKey].orEmpty(),
         )
     }
 
-    val builtInClientId: Boolean get() = BuildConfig.SIMKL_CLIENT_ID.isNotBlank()
+    val builtInClientId: Boolean get() = buildClientId.isNotBlank()
 
     suspend fun setClientId(id: String) {
-        context.dataStore.edit { it[userClientIdKey] = id.trim() }
+        store.edit { it[userClientIdKey] = id.trim() }
     }
 
     suspend fun signOut() {
-        context.dataStore.edit { it.remove(tokenKey); it.remove(refreshKey) }
+        store.edit { it.remove(tokenKey); it.remove(refreshKey) }
     }
 
     data class Pin(
@@ -101,7 +99,7 @@ class SimklRepository(
     }
 
     private suspend fun saveTokens(access: String, refresh: String?) {
-        context.dataStore.edit {
+        store.edit {
             it[tokenKey] = access
             if (refresh != null) it[refreshKey] = refresh
         }
@@ -109,7 +107,7 @@ class SimklRepository(
 
     /** Swaps the refresh token for a new access token; false if there is none or Simkl refuses. */
     private suspend fun refresh(acc: Account): Account? = withContext(Dispatchers.IO) {
-        val refresh = context.dataStore.data.first()[refreshKey] ?: return@withContext null
+        val refresh = store.data.first()[refreshKey] ?: return@withContext null
         val o = runCatching {
             postForm("$API/oauth2/token", buildJsonObject {
                 put("grant_type", "refresh_token")

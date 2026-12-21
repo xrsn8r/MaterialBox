@@ -92,22 +92,6 @@ class AddonRepository(private val context: Context, private val client: StremioC
 }
 
 /** How plain-text subtitles look. Styled (ASS) anime subtitles keep their own look in mpv. */
-@Serializable
-data class SubtitleStyle(
-    /** Percent of the default size. */
-    val sizePercent: Int = 100,
-    val color: SubColor = SubColor.WHITE,
-    val edge: SubEdge = SubEdge.OUTLINE,
-    /** Lift from the bottom, percent of the screen height. */
-    val bottomPercent: Int = 6,
-)
-
-enum class SubColor(val label: String, val argb: Long) {
-    WHITE("White", 0xFFFFFFFF), YELLOW("Yellow", 0xFFFFEB3B), CYAN("Cyan", 0xFF80DEEA), GREEN("Green", 0xFFA5D6A7)
-}
-
-enum class SubEdge(val label: String) { OUTLINE("Outline"), SHADOW("Shadow"), BOX("Box"), NONE("None") }
-
 /** Everything a player needs from settings when it starts. */
 data class PlayerPrefs(
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
@@ -116,8 +100,6 @@ data class PlayerPrefs(
     val ambient: Boolean = true,
 )
 
-/** Anime openings/endings: don't show, offer a Skip button, or skip automatically. */
-enum class SkipMode(val label: String) { OFF("Off"), BUTTON("Button"), AUTO("Automatic") }
 
 /** App appearance: follow the system, or force light or dark. */
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
@@ -461,9 +443,3 @@ object CrashThemePrefs {
     }
 }
 
-/** Sorts [items] by their position in [order] (by [key]); ones not in it keep their order, after the rest. */
-fun <T> arrangeByOrder(items: List<T>, order: List<String>, key: (T) -> String): List<T> {
-    if (order.isEmpty()) return items
-    val index = order.withIndex().associate { it.value to it.index }
-    return items.withIndex().sortedWith(compareBy({ index[key(it.value)] ?: Int.MAX_VALUE }, { it.index })).map { it.value }
-}

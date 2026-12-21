@@ -1,8 +1,5 @@
 package app.materialbox.data
 
-import android.content.Context
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.ScoreRating
@@ -27,14 +24,14 @@ import java.util.concurrent.ConcurrentHashMap
  * Scores from other sites (Rotten Tomatoes, Metacritic, Letterboxd, MyAnimeList…) through
  * MDBList, with the user's own free API key. The key is only stored on the device.
  */
-class MdbListRepository(private val context: Context, private val http: OkHttpClient) {
-    private val keyPref = stringPreferencesKey("mdblist_key")
+class MdbListRepository(private val store: PrefStore, private val http: OkHttpClient) {
+    private val keyPref = stringKey("mdblist_key")
     private val cache = ConcurrentHashMap<String, List<ScoreRating>>()
 
-    val key: Flow<String> = context.dataStore.data.map { it[keyPref].orEmpty() }
+    val key: Flow<String> = store.data.map { it[keyPref].orEmpty() }
 
     suspend fun saveKey(key: String) {
-        context.dataStore.edit { it[keyPref] = key.trim() }
+        store.edit { it[keyPref] = key.trim() }
         cache.clear()
     }
 

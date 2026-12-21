@@ -200,6 +200,11 @@ class MpvSession(
     fun seekTo(ms: Long) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("seek"), JsonPrimitive((ms / 1000.0).toString()), JsonPrimitive("absolute"), JsonPrimitive("exact")))) }
     fun seekBy(ms: Long) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("seek"), JsonPrimitive((ms / 1000.0).toString()), JsonPrimitive("relative"), JsonPrimitive("exact")))) }
 
+    /** Skip buttons for the controls: a JSON list of {start, end, label}, in seconds. */
+    fun setSegments(json: String) = scope.launch(Dispatchers.IO) {
+        command(JsonArray(listOf(JsonPrimitive("script-message"), JsonPrimitive("materialbox-segments"), JsonPrimitive(json))))
+    }
+
     /** Presses a key in the player, so the app window's keyboard reaches the controls. */
     fun keypress(key: String) = input("keypress", key)
 

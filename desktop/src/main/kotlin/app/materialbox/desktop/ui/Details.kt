@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.StreamRanking
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -154,10 +155,32 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     }
 
     val ep = picking
-    if (d != null && ep != null) StreamPicker(d, ep, onDismiss = { picking = null }) { option ->
+    var resumeAsk by remember(item.id) { mutableStateOf<Triple<EpisodeItem, StreamOption, Long>?>(null) }
+
+    if (d != null && ep != null) StreamPicker(d, ep, onDismiss = { picking = null }) { option, byHand ->
         picking = null
-        c.player.play(d, ep, option)
+        scope.launch {
+            if (byHand) { val f = app.materialbox.data.StreamFacts.of(option); c.settings.setStreamHabit(app.materialbox.data.StreamHabit(option.addonName, f.quality, f.source)) }
+            // Settings → Playback → Ask before resuming.
+            val resume = c.library.resumePosition(d.item.id, ep.videoId)
+            if (resume > 30_000 && c.settings.askResume.first()) resumeAsk = Triple(ep, option, resume)
+            else c.player.play(d, ep, option)
+        }
     }
+    resumeAsk?.let { (e, o, at) ->
+        AlertDialog(
+            onDismissRequest = { resumeAsk = null },
+            title = { Text("Resume ${PlaybackController.label(d!!, e).takeIf { d.movie == null } ?: d.item.title}?") },
+            text = { Text("You stopped at ${clock(at)}.") },
+            confirmButton = { Button(onClick = { resumeAsk = null; c.player.play(d!!, e, o, startMs = at) }) { Text("Resume from ${clock(at)}") } },
+            dismissButton = { TextButton(onClick = { resumeAsk = null; c.player.play(d!!, e, o, startMs = 0) }) { Text("Start over") } },
+        )
+    }
+}
+
+private fun clock(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
 /** What the Play button plays: the episode in progress, else the first unwatched one. */
@@ -190,10 +213,22 @@ private fun EpisodeCard(ep: EpisodeItem, d: Details, done: Boolean, progress: Fl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onPick: (StreamOption) -> Unit) {
+private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onPick: (StreamOption, byHand: Boolean) -> Unit) {
     val c = LocalContainer.current
+    val prefs by c.settings.streamPrefs.collectAsState(null)
     var result by remember(ep.videoId) { mutableStateOf<StreamRepository.Result?>(null) }
+    var showAll by remember(ep.videoId) { mutableStateOf(false) }
+    // One-tap play: when on, start the best match straight away; the list only shows if nothing fits.
+    var oneTapTried by remember(ep.videoId) { mutableStateOf(false) }
     LaunchedEffect(ep.videoId) { result = c.streams.streams(c.addons.addons.first(), d, ep) }
+    LaunchedEffect(result, prefs) {
+        val r = result ?: return@LaunchedEffect
+        val p = prefs ?: return@LaunchedEffect
+        if (oneTapTried) return@LaunchedEffect
+        oneTapTried = true
+        if (p.oneTap) StreamRanking.pick(r.options, p, c.settings.streamHabit.first())?.let { onPick(it, false) }
+    }
+    if (prefs?.oneTap == true && !oneTapTried) return
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(max = 760.dp),
@@ -207,10 +242,15 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 else -> LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Settings → Playback → Streams: filters and sort order.
+                    val p = prefs ?: app.materialbox.data.StreamPrefs()
+                    val shown = if (showAll) r.options else StreamRanking.apply(r.options, p)
+                    val hidden = if (showAll) 0 else StreamRanking.hiddenCount(r.options, p)
                     val many = r.options.map { it.addonName }.distinct().size > 1
-                    items(r.options) { o ->
+                    if (shown.isEmpty()) item { Text("Your stream filters hide all ${r.options.size} streams.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    items(shown) { o ->
                         val info = StreamInfo.of(o)
-                        Surface(onClick = { onPick(o) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Surface(onClick = { onPick(o, true) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 info.quality?.let {
                                     Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primaryContainer) {
@@ -235,5 +275,11 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = {
+            val r = result
+            val p = prefs
+            val hidden = if (r == null || p == null || showAll) 0 else StreamRanking.hiddenCount(r.options, p)
+            if (hidden > 0) TextButton(onClick = { showAll = true }) { Text("Show all ($hidden hidden)") }
+        },
     )
 }

@@ -65,7 +65,7 @@ import app.materialbox.data.model.MediaKind
 import kotlinx.coroutines.launch
 
 /** Home rows survive switching tabs; reloaded by the refresh button or after a sync. */
-private object HomeState {
+internal object HomeState {
     var rows by mutableStateOf<List<HomeRow>?>(null)
     var error by mutableStateOf<String?>(null)
     var loading by mutableStateOf(false)
@@ -91,15 +91,20 @@ fun HomeScreen(nav: Nav) {
     LaunchedEffect(addons.map { it.manifestUrl }) { if (addons.isNotEmpty() || HomeState.rows == null) load() }
 
     val cont = history.filter { it.progress <= 0.95f && it.item.id !in hidden }.take(20)
-    val rows = HomeState.rows.orEmpty()
-    val hero = rows.firstOrNull()?.items?.firstOrNull { it.background != null }
+    val rowOrder by c.settings.rowOrder.collectAsState(emptyList())
+    val rowsHidden by c.settings.rowsHidden.collectAsState(emptySet())
+    val heroHidden by c.settings.heroHidden.collectAsState(emptySet())
+    val allRows = HomeState.rows.orEmpty()
+    // Settings → Home screen: row order and hidden rows; the banner takes from its own chosen catalogs.
+    val rows = app.materialbox.data.arrangeByOrder(allRows, rowOrder) { it.key }.filter { it.key !in rowsHidden }
+    val hero = allRows.filter { it.key !in heroHidden }.flatMap { it.items }.firstOrNull { it.background != null }
 
     when {
         HomeState.error == "NO_ADDONS" -> Empty("Add an addon to get started", "MaterialBox shows catalogs, details and streams from your Stremio addons, such as AIOStreams. Add one in Settings, or sign in to your server to bring your addons across.") {
             Button(onClick = { nav.go(Tab.SETTINGS) }) { Text("Open Settings") }
         }
-        rows.isEmpty() && HomeState.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        rows.isEmpty() && HomeState.error != null -> Empty("Couldn't load Home", HomeState.error!!) { Button(onClick = ::load) { Text("Try again") } }
+        allRows.isEmpty() && HomeState.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+        allRows.isEmpty() && HomeState.error != null -> Empty("Couldn't load Home", HomeState.error!!) { Button(onClick = ::load) { Text("Try again") } }
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (hero == null) TopBarHeight else 0.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
             hero?.let { h ->
                 item(key = "hero") {

@@ -1,5 +1,25 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.arrangeByOrder
+import app.materialbox.data.SubEdge
+import app.materialbox.data.SubColor
+import app.materialbox.data.SubtitleStyle
+import app.materialbox.data.SkipMode
+import app.materialbox.data.StreamSort
+import app.materialbox.data.StreamPrefs
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Check
@@ -65,14 +85,214 @@ import kotlinx.coroutines.launch
 import java.awt.FileDialog
 import java.awt.Frame
 
+/** Settings → categories, matching the phone (without ambient mode, which is phone-only). */
+internal enum class SettingsCategory(val title: String, val hint: String) {
+    APPEARANCE("Appearance", "Theme, colour, pure black"),
+    HOME("Home screen", "Rows and banner"),
+    PLAYBACK("Playback", "mpv, streams, skipping, languages"),
+    SUBTITLES("Subtitles", "Size, colour, edge"),
+    ADDONS("Addons", "Catalogs and streams"),
+    ACCOUNTS("Accounts", "Sync, profiles, TMDB"),
+    ADVANCED("Advanced", "mpv.conf"),
+    ABOUT("About & updates", "Version and updates"),
+}
+
 @Composable
-fun SettingsScreen() {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = TopBarHeight, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-        item { Card("Account") { AccountSection() } }
-        item { Card("Addons") { AddonsSection() } }
-        item { Card("Appearance") { AppearanceSection() } }
-        item { Card("Playback") { PlaybackSection() } }
-        item { Card("Updates") { UpdatesSection() } }
+internal fun SettingsScreen(initial: SettingsCategory = SettingsCategory.APPEARANCE) {
+    var selected by remember { mutableStateOf(initial) }
+    Row(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = TopBarHeight), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.width(260.dp).verticalScroll(rememberScrollState()).padding(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, bottom = 12.dp))
+            SettingsCategory.entries.forEach { cat ->
+                val on = cat == selected
+                Surface(
+                    onClick = { selected = cat },
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(cat.title, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
+                        Text(cat.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        key(selected) {
+            LazyColumn(Modifier.weight(1f).fillMaxSize(), contentPadding = PaddingValues(bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                when (selected) {
+                    SettingsCategory.APPEARANCE -> item { Card("Appearance") { AppearanceSection() } }
+                    SettingsCategory.HOME -> item { Card("Home screen") { HomeSection() } }
+                    SettingsCategory.PLAYBACK -> {
+                        item { Card("Player") { PlaybackSection() } }
+                        item { Card("Streams") { StreamsSection() } }
+                        item { Card("Anime openings") { SkipSection() } }
+                    }
+                    SettingsCategory.SUBTITLES -> item { Card("Subtitles") { SubtitlesSection() } }
+                    SettingsCategory.ADDONS -> item { Card("Addons") { AddonsSection() } }
+                    SettingsCategory.ACCOUNTS -> {
+                        item { Card("Account") { AccountSection() } }
+                        item { Card("TMDB") { TmdbSection() } }
+                    }
+                    SettingsCategory.ADVANCED -> item { Card("mpv.conf") { MpvConfigSection() } }
+                    SettingsCategory.ABOUT -> item { Card("About & updates") { UpdatesSection() } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, hint: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title); if (hint != null) Hint(hint) }
+        Switch(on, onChange)
+    }
+}
+
+@Composable
+private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o -> FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) }) }
+    }
+}
+
+@Composable
+private fun HomeSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val order by c.settings.rowOrder.collectAsState(emptyList())
+    val hidden by c.settings.rowsHidden.collectAsState(emptySet())
+    val heroHidden by c.settings.heroHidden.collectAsState(emptySet())
+    val rows = arrangeByOrder(HomeState.rows.orEmpty(), order) { it.key }
+    if (rows.isEmpty()) { Hint("Open Home once to load your catalogs, then arrange them here."); return }
+    Text("Rows", fontWeight = FontWeight.SemiBold)
+    Hint("Move rows up or down, and hide ones you don't want. Synced with your other devices.")
+    rows.forEachIndexed { i, row ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(row.title, Modifier.weight(1f), color = if (row.key in hidden) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            fun move(to: Int) = scope.launch {
+                val keys = rows.map { it.key }.toMutableList(); keys.add(to, keys.removeAt(i)); c.settings.setRowOrder(keys)
+            }
+            IconButton(onClick = { move(i - 1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Move up") }
+            IconButton(onClick = { move(i + 1) }, enabled = i < rows.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, "Move down") }
+            Switch(row.key !in hidden, { on -> scope.launch { c.settings.setRowShown(row.key, on) } })
+        }
+    }
+    Text("Banner", fontWeight = FontWeight.SemiBold)
+    Hint("Which catalogs feed the big banner at the top of Home.")
+    rows.forEach { row ->
+        SwitchRow(row.title, null, row.key !in heroHidden) { on -> scope.launch { c.settings.setInHero(row.key, on) } }
+    }
+}
+
+@Composable
+private fun StreamsSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val prefs by c.settings.streamPrefs.collectAsState(StreamPrefs())
+    val askResume by c.settings.askResume.collectAsState(true)
+    fun set(p: StreamPrefs) = scope.launch { c.settings.setStreamPrefs(p) }
+    SwitchRow("One-tap play", "Play the best match straight away instead of showing the stream list.", prefs.oneTap) { set(prefs.copy(oneTap = it)) }
+    if (prefs.oneTap) {
+        Text("Preferred quality")
+        Chips(listOf(null, 2160, 1080, 720), prefs.preferredQuality, { it?.let { q -> if (q == 2160) "4K" else "${q}p" } ?: "Best" }) { set(prefs.copy(preferredQuality = it)) }
+    }
+    Text("Sort streams by")
+    Chips(StreamSort.entries, prefs.sort, { it.label }) { set(prefs.copy(sort = it)) }
+    Text("Lowest quality")
+    Chips(listOf(null, 480, 720, 1080), prefs.minQuality, { it?.let { q -> "${q}p" } ?: "Any" }) { set(prefs.copy(minQuality = it)) }
+    Text("Highest quality")
+    Chips(listOf(null, 720, 1080, 2160), prefs.maxQuality, { it?.let { q -> if (q == 2160) "4K" else "${q}p" } ?: "Any" }) { set(prefs.copy(maxQuality = it)) }
+    Text("Largest file")
+    Chips(listOf(null, 2f, 5f, 10f, 20f), prefs.maxSizeGb, { it?.let { g -> "${g.toInt()} GB" } ?: "No limit" }) { set(prefs.copy(maxSizeGb = it)) }
+    Text("Hide codecs")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("AV1", "HEVC", "AVC", "VP9").forEach { codec ->
+            val hide = codec in prefs.hiddenCodecs
+            FilterChip(selected = hide, onClick = { set(prefs.copy(hiddenCodecs = if (hide) prefs.hiddenCodecs - codec else prefs.hiddenCodecs + codec)) }, label = { Text(codec) })
+        }
+    }
+    SwitchRow("Cached only", "Hide streams your debrid service hasn't cached.", prefs.cachedOnly) { set(prefs.copy(cachedOnly = it)) }
+    SwitchRow("Ask before resuming", "Offer to resume or start over when you've watched part of it.", askResume) { scope.launch { c.settings.setAskResume(it) } }
+}
+
+@Composable
+private fun SkipSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val autoplay by c.settings.autoplayNext.collectAsState(true)
+    val mode by c.settings.skipMode.collectAsState(SkipMode.BUTTON)
+    val clientId by c.settings.animeSkipClientId.collectAsState("")
+    SwitchRow("Autoplay next episode", "Start the next episode when one ends.", autoplay) { scope.launch { c.settings.setAutoplayNext(it) } }
+    Text("Skip openings and endings")
+    Chips(SkipMode.entries, mode, { it.label }) { scope.launch { c.settings.setSkipMode(it) } }
+    Hint("Times come from anime-skip.com, then AniSkip.")
+    var id by remember(clientId) { mutableStateOf(clientId) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(id, { id = it }, Modifier.weight(1f), label = { Text("anime-skip client ID (optional)") }, singleLine = true)
+        TextButton(onClick = { scope.launch { c.settings.setAnimeSkipClientId(id) } }, enabled = id.trim() != clientId) { Text("Save") }
+    }
+}
+
+@Composable
+private fun SubtitlesSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val style by c.settings.subtitleStyle.collectAsState(SubtitleStyle())
+    fun set(s: SubtitleStyle) = scope.launch { c.settings.setSubtitleStyle(s) }
+    Surface(Modifier.fillMaxWidth().height(120.dp), shape = RoundedCornerShape(16.dp), color = Color(0xFF2A2A2E)) {
+        Box(Modifier.fillMaxSize().padding(bottom = (style.bottomPercent * 1.2f).dp + 4.dp), Alignment.BottomCenter) {
+            val text = "The quick brown fox"
+            val size = (20 * style.sizePercent / 100f).sp
+            val color = Color(style.color.argb)
+            when (style.edge) {
+                SubEdge.BOX -> Text(text, Modifier.background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 6.dp), color = color, fontSize = size)
+                SubEdge.SHADOW -> Text(text, color = color, fontSize = size, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset(2f, 2f), 4f)))
+                SubEdge.OUTLINE -> Text(text, color = color, fontSize = size, style = MaterialTheme.typography.bodyLarge.copy(shadow = Shadow(Color.Black, Offset.Zero, 6f)))
+                SubEdge.NONE -> Text(text, color = color, fontSize = size)
+            }
+        }
+    }
+    Text("Size")
+    Chips(listOf(75, 100, 125, 150, 200), style.sizePercent, { "$it%" }) { set(style.copy(sizePercent = it)) }
+    Text("Colour")
+    Chips(SubColor.entries, style.color, { it.label }) { set(style.copy(color = it)) }
+    Text("Edge")
+    Chips(SubEdge.entries, style.edge, { it.label }) { set(style.copy(edge = it)) }
+    Text("Position")
+    Chips(listOf(2, 6, 10, 15), style.bottomPercent, { when (it) { 2 -> "Lowest"; 6 -> "Default"; 10 -> "Higher"; else -> "Highest" } }) { set(style.copy(bottomPercent = it)) }
+    Hint("Styled anime subtitles keep their own look. Applies the next time a video starts.")
+}
+
+@Composable
+private fun TmdbSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val key by c.settings.tmdbKey.collectAsState("")
+    val logos by c.settings.tmdbLogos.collectAsState(true)
+    Hint("Optional. With your own TMDB API key, MaterialBox shows title logos and sharper artwork. The key stays on this computer.")
+    var text by remember(key) { mutableStateOf(key) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text("TMDB API key") }, singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+        TextButton(onClick = { scope.launch { c.settings.setTmdbKey(text) } }, enabled = text.trim() != key) { Text("Save") }
+    }
+    SwitchRow("Title logos", "Show the title's logo instead of plain text.", logos) { scope.launch { c.settings.setTmdbLogos(it) } }
+}
+
+@Composable
+private fun MpvConfigSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val saved by c.settings.mpvConfig.collectAsState("")
+    var text by remember(saved) { mutableStateOf(saved) }
+    Hint("Extra mpv options, one per line, like deband=yes. They override MaterialBox's own defaults and apply the next time a video starts. If playback breaks, clear this.")
+    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 200.dp),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), placeholder = { Text("deband=yes") })
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { scope.launch { c.settings.setMpvConfig(text) } }, enabled = text != saved) { Text("Save") }
+        TextButton(onClick = { text = ""; scope.launch { c.settings.setMpvConfig("") } }, enabled = saved.isNotEmpty()) { Text("Clear") }
     }
 }
 

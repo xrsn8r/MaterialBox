@@ -605,7 +605,7 @@ private fun BackupSettings() {
 }
 
 @Composable
-private fun MdbListSettings() {
+internal fun MdbListSettings() {
     val mdblist = LocalAppContainer.current.mdblist
     val saved by mdblist.key.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
@@ -641,7 +641,7 @@ private fun MdbListSettings() {
 }
 
 @Composable
-private fun TmdbSettings() {
+internal fun TmdbSettings() {
     val tmdb = LocalAppContainer.current.tmdb
     val saved by tmdb.settings.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()

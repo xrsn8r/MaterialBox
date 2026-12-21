@@ -1,5 +1,13 @@
 package app.materialbox.desktop
 
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.coroutines.Job
+import app.materialbox.data.SkipMode
+import app.materialbox.data.SkipSegment
+import app.materialbox.data.SkipTimesRepository
+import app.materialbox.data.AnimeMapping
 import kotlinx.coroutines.withTimeoutOrNull
 import app.materialbox.data.live.LiveClient
 import app.materialbox.data.StreamFacts
@@ -17,6 +25,7 @@ import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.StreamOption
+import app.materialbox.data.mpvOptions
 import app.materialbox.data.stremio.StremioClient
 import app.materialbox.data.sync.SyncManager
 import app.materialbox.player.withDefaults
@@ -55,6 +64,8 @@ class AppContainer(dir: File = dataDir()) {
     val settings = SettingsStore(prefs, stremio.json)
     val sync = SyncManager(prefs, dir, deviceName = ::deviceName, http, stremio.json, scope, onAddonsChanged = { addons.syncManifests() })
     val player = PlaybackController(this)
+    val anime = AnimeMapping(http)
+    val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
     val updates = DesktopUpdater(http, scope)
     val live = LiveClient(http, stremio.json, scope, "desktop") { sync.liveCredentials() }
     val liveDesktop = LiveDesktop(this, live).also { it.start() }
@@ -148,9 +159,12 @@ class PlaybackController(private val c: AppContainer) {
             val open = session?.takeIf { it.state.value.running }
             if (open != null) {
                 open.load(url, title, start, option.subtitles.map { it.url }, tracks, headers.replace("\"", ""), info)
+                loadSkips(open, details, episode)
                 return@launch
             }
             val config = buildString {
+                // Settings → Subtitles first, so the account's own mpv.conf can still override it.
+                c.settings.subtitleStyle.first().mpvOptions().forEach { (k, v) -> append(k).append('=').append(v).append('\n') }
                 append(c.settings.mpvConfig.first())
                 if (headers.isNotBlank()) append("\nhttp-header-fields=\"").append(headers.replace("\"", "")).append("\"\n")
             }
@@ -182,6 +196,7 @@ class PlaybackController(private val c: AppContainer) {
                     if (session === s) { session = null; current = null; currentInfo = null }
                 }
             }
+            loadSkips(s, details, episode)
             // Save progress every 15 seconds while it plays.
             s.state.collect { st ->
                 if (!st.running) return@collect
@@ -201,10 +216,15 @@ class PlaybackController(private val c: AppContainer) {
         val target = (if (step > 0) nextEpisode(details, episode) else previousEpisode(details, episode))
             ?: return if (step > 0) "This is the last episode" else "This is the first episode"
         session?.state?.value?.let { st -> if (st.durationMs > 0) save(details, episode, st.positionMs, st.durationMs) }
+        return playLike(details, target, option)
+    }
+
+    /** Plays [target] with the stream most like [like] (same addon and resolution), within the stream filters. */
+    private suspend fun playLike(details: Details, target: EpisodeItem, like: StreamOption): String? {
         val options = runCatching { c.streams.streams(c.addons.addons.first(), details, target).options }.getOrNull()
             ?: return "Couldn't find streams for that episode"
-        val facts = StreamFacts.of(option)
-        val pick = StreamRanking.pick(options, StreamPrefs(), StreamHabit(option.addonName, facts.quality, facts.source))
+        val facts = StreamFacts.of(like)
+        val pick = StreamRanking.pick(options, c.settings.streamPrefs.first(), StreamHabit(like.addonName, facts.quality, facts.source))
             ?: return "No playable stream for that episode"
         play(details, target, pick, startMs = 0)
         return null
@@ -220,9 +240,39 @@ class PlaybackController(private val c: AppContainer) {
         val addons = c.addons.addons.first()
         if (addons.isEmpty()) return "Add an addon on this computer first"
         val options = runCatching { c.streams.streams(addons, details, episode).options }.getOrNull() ?: return "Couldn't find streams for ${item.title}"
-        val pick = StreamRanking.pick(options, StreamPrefs(), hint) ?: return "No playable stream for ${item.title}"
+        val pick = StreamRanking.pick(options, c.settings.streamPrefs.first(), hint) ?: return "No playable stream for ${item.title}"
         play(details, episode, pick, startMs = positionMs.coerceAtLeast(0))
         return null
+    }
+
+    private var skipJob: Job? = null
+
+    /**
+     * Anime skip times (anime-skip.com, then AniSkip) for Settings → Playback → Skip intros:
+     * a Skip button in the controls, or skipped automatically.
+     */
+    private fun loadSkips(s: MpvSession, details: Details, episode: EpisodeItem) {
+        skipJob?.cancel()
+        s.setSegments("[]")
+        skipJob = c.scope.launch {
+            val mode = c.settings.skipMode.first()
+            if (mode == SkipMode.OFF || details.item.kind != MediaKind.ANIME || details.movie != null) return@launch
+            val segs = runCatching { c.skips.segments(details.item.id, details.item.title, episode.season, episode.number) }.getOrDefault(emptyList())
+            if (segs.isEmpty() || session !== s) return@launch
+            if (mode == SkipMode.AUTO) {
+                val done = mutableSetOf<SkipSegment>()
+                s.state.collect { st ->
+                    if (!st.running) return@collect
+                    val seg = segs.firstOrNull { it !in done && st.positionMs >= it.startMs && st.positionMs < it.endMs - 1_000 } ?: return@collect
+                    done += seg
+                    s.seekTo(seg.endMs)
+                }
+            } else {
+                s.setSegments(JsonArray(segs.map { seg ->
+                    JsonObject(mapOf("start" to JsonPrimitive(seg.startMs / 1000.0), "end" to JsonPrimitive(seg.endMs / 1000.0), "label" to JsonPrimitive(seg.kind.label)))
+                }).toString())
+            }
+        }
     }
 
     private suspend fun finish(details: Details, episode: EpisodeItem, end: MpvState) {
@@ -231,7 +281,13 @@ class PlaybackController(private val c: AppContainer) {
             save(details, episode, pos, end.durationMs)
         }
         val done = end.ended || (end.durationMs > 0 && end.positionMs.toFloat() / end.durationMs >= LibraryStore.WATCHED_AT)
-        _now.value = _now.value?.copy(finished = true, next = if (done) nextEpisode(details, episode) else null)
+        val next = if (done) nextEpisode(details, episode) else null
+        _now.value = _now.value?.copy(finished = true, next = next)
+        // Settings → Playback → Autoplay next episode: when an episode plays to the end, the next one starts.
+        val like = current?.third
+        if (end.ended && next != null && like != null && c.settings.autoplayNext.first()) {
+            c.scope.launch { playLike(details, next, like)?.let { _error.value = it } }
+        }
         c.sync.requestSync(0)
     }
 

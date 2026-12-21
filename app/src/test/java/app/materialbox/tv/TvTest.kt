@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.test.onFirst
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.assertIsNotDisplayed
 import app.materialbox.data.model.HomeRow
@@ -79,6 +81,9 @@ class TvTest {
             }
         }
     }
+
+    /** A settings category in the left column (its page repeats the name as a heading). */
+    private fun cat(name: String) = compose.onNode(androidx.compose.ui.test.hasClickAction() and hasText(name, substring = true) and androidx.compose.ui.test.hasText(name))
 
     private fun item(i: Int) = MediaItem("tt$i", "series", MediaKind.SERIES, "Show $i", year = "2024", genres = listOf("Drama", "Comedy"),
         description = "A long description of show $i that runs on for a while to see how the hero wraps text on a television.")
@@ -160,6 +165,10 @@ class TvTest {
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Server").assertExists() }.isSuccess }
         compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
         compose.waitForIdle()
+        // Down from the tab bar lands in the page, and Right reaches the account form.
+        cat("Accounts").requestFocus()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
         compose.onNode(hasSetTextAction() and hasText("Server")).assertIsFocused()
         shot("tv-settings")
         // Focus landing on the bar from the page (e.g. a focused button vanishing) keeps you on Settings.
@@ -231,5 +240,39 @@ class TvTest {
         // Nothing of the row above is left peeking out.
         compose.onNode(hasText("Row 3 title 3") and androidx.compose.ui.test.isFocusable()).assertIsNotDisplayed()
         shot("tv-home")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun settingsCategoriesWorkWithTheRemote() {
+        val container = ApplicationProvider.getApplicationContext<MaterialBoxApp>().container
+        tv { androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) { TvSettings() } }
+        compose.waitForIdle()
+        // Every phone category except what a TV doesn't use is here.
+        for (c in listOf("Appearance", "Home screen", "Playback", "Subtitles", "Addons", "Accounts", "Advanced", "About & updates")) {
+            cat(c).assertExists()
+        }
+        // Moving onto a category shows it; OK moves into it.
+        cat("Playback").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithText("One-tap play").assertExists()
+        compose.onNodeWithText("Ambient mode").assertDoesNotExist()
+        // The phone's own switches answer the remote's OK button.
+        val before = kotlinx.coroutines.runBlocking { container.settings.streamPrefs.first().oneTap }
+        compose.onAllNodes(androidx.compose.ui.test.isToggleable()).onFirst().requestFocus()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5_000) { kotlinx.coroutines.runBlocking { container.settings.streamPrefs.first().oneTap } != before }
+        shot("tv-settings-playback")
+        // Back to the category list with Left, then Down to the next category.
+        cat("Playback").requestFocus()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Size, colour, edge and position").assertExists()
+        compose.onNodeWithText("Edge").assertExists()
+        shot("tv-settings-subtitles")
+        cat("Accounts").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithText("Simkl").assertExists()
+        compose.onNodeWithText("TMDB enrichment").assertExists()
+        shot("tv-settings-accounts")
     }
 }
