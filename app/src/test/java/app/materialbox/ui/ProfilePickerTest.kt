@@ -32,7 +32,7 @@ class ProfilePickerTest {
     @get:Rule val compose = createComposeRule()
 
     private val profiles = listOf(
-        SyncProfile("a", "Christian", 0xFF0B8A6B),
+        SyncProfile("a", "Alex", 0xFF0B8A6B),
         SyncProfile("b", "Kids", 0xFFC2410C, locked = true),
     )
 

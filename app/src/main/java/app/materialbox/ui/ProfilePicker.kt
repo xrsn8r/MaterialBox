@@ -436,7 +436,7 @@ private fun grainBrush(): ShaderBrush {
     return ShaderBrush(ImageShader(bitmap, TileMode.Repeated, TileMode.Repeated))
 }
 
-/** "Kids' PIN", "Christian's PIN". */
+/** "Kids' PIN", "Alex's PIN". */
 internal fun possessive(name: String) = if (name.endsWith('s', ignoreCase = true)) "$name'" else "$name's"
 
 private fun lerpColor(a: Color, b: Color, f: Float) = androidx.compose.ui.graphics.lerp(a, b, f)

@@ -174,7 +174,7 @@ class TvTest {
         tv {
             Box(Modifier.fillMaxSize()) {
                 app.materialbox.ui.PinEntry(
-                    app.materialbox.data.sync.SyncProfile("a", "Christian", 0xFF3B82F6, locked = true), isCurrent = false,
+                    app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFF3B82F6, locked = true), isCurrent = false,
                     check = { pin -> tried += pin; app.materialbox.data.sync.SyncManager.PinResult.WRONG },
                     onUnlocked = {}, onCancel = {},
                 )

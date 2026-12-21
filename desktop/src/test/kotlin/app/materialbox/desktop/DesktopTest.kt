@@ -109,7 +109,7 @@ class DesktopTest {
     @Test fun profilePickerHasItsColourBackground() {
         val container = AppContainer(tmp())
         val profiles = listOf(
-            app.materialbox.data.sync.SyncProfile("a", "Christian", 0xFFE57373),
+            app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFFE57373),
             app.materialbox.data.sync.SyncProfile("b", "Guest", 0xFF64B5F6),
         )
         val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {

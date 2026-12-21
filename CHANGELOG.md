@@ -1,0 +1,72 @@
+# Changelog
+
+Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
+app's "What's new" sheet.
+
+## 1.0.0
+
+The first stable release: the Android phone app, the Android TV interface, the Windows app and the sync server.
+
+- Everything from the 0.x releases below, with version numbers following the usual pattern from here on
+  (fixes 1.0.x, features 1.x.0).
+- New README with screenshots and install instructions, and this changelog.
+
+## 0.22.0: Polish
+
+- An update banner slides down from the top when a new version is out, with download progress.
+- A "What's new" sheet shows each version's notes once after updating, and from Settings → About & updates.
+- Proper empty screens for Library, Downloads, History, Calendar and search; placeholder rows while Home and search load.
+- Snackbars sit above the mini-player; player buttons announce properly in TalkBack.
+
+## 0.21.0: Reliability
+
+- Plain-language errors with Try again everywhere, including the stream list and search.
+- Details pages work offline from a saved copy; Home and details reload when the connection returns.
+- The player resumes by itself after a dropped connection, and has a Try again button.
+- Saved lists are read entry by entry, so one damaged entry can't wipe a list.
+- The screen stays awake only while playing; startup code is precompiled on install.
+
+## 0.20.x: Windows app
+
+- A Windows app (MSI installer, mpv bundled) sharing the phone's addon, sync and library code.
+- A frameless title bar with drag-to-snap, accent colours, sharper artwork and TMDB backdrops.
+- Larger TV catalog titles and artwork kept above the rows; a soft status-bar gradient on the phone.
+
+## 0.19.0: Code sign-in
+
+- TVs and PCs sign in with a short code approved on your phone or the server's web page.
+
+## 0.17.x–0.18.x: Android TV
+
+- A remote-friendly TV interface in the same APK, tuned for the onn 4K: top tab bar, D-pad rows, details with
+  episodes, a full-screen player and a light mpv mode.
+- Default audio and subtitle languages per content type, a refresh button, and per-processor APKs.
+- Updates stream straight into the installer, so they need far less free space.
+
+## 0.14.0–0.16.0: Accounts
+
+- A self-hosted sync server with one account, profiles and PINs; progress, watchlist, watched episodes, addons and
+  settings sync between devices.
+- A web page for profiles, addons, library, settings, devices, password changes and backups.
+- A "Who's watching?" screen at launch. Simkl became tracker only.
+
+## 0.11.0–0.13.x: The player
+
+- A YouTube-style player: fullscreen, a portrait watch view, and a frosted mini-player.
+- Up Next in the watch view, picture-in-picture from anywhere, watched marking for episodes and seasons,
+  voice search, and reorderable Home rows.
+- A battery and performance pass.
+
+## 0.5.0–0.10.x: Watching and library
+
+- Downloads, the calendar, subtitle styling, an `mpv.conf` editor, anime-skip.com and Simkl on Home.
+- Ambient mode, a hero focus-pull animation, Settings categories, predictive back, a pure black theme.
+- Remembered audio and subtitle choices, playback speed, a sleep timer and lock-screen controls.
+- Search filters and recent searches, "More like this", collections and MDBList ratings.
+- Poster-to-details animations, a Continue watching widget, settings backup and trailer previews.
+
+## 0.1.0–0.4.x: Foundations
+
+- Stremio addon catalogs, search, details and streams; mpv for anime and ExoPlayer for everything else.
+- Signed releases with an in-app updater, a crash screen, TMDB logos, a full-screen hero, a floating nav bar,
+  player gestures and track menus, the Library tab, Up Next and skip intro.
