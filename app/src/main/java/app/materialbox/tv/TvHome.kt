@@ -60,7 +60,7 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
 
     val continueWatching = remember(history, hiddenContinue) {
-        history.filter { it.progress in 0.02f..0.95f && it.item.id !in hiddenContinue }.take(20)
+        history.filter { it.progress <= 0.95f && it.item.id !in hiddenContinue }.take(20) // anything started, like the phone
     }
     val catalogRows = when (val s = rows) {
         is UiState.Ready -> {

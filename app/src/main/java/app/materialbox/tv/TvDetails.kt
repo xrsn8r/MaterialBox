@@ -135,7 +135,7 @@ private fun DetailsBody(
     // What Play does: resume, else the next episode after a finished one, else the first unwatched.
     val target: Pair<EpisodeItem, String>? = remember(details, resume, watched) {
         details.movie?.let { movie ->
-            val r = resume?.takeIf { it.videoId == movie.videoId && it.progress in 0.02f..0.95f }
+            val r = resume?.takeIf { it.videoId == movie.videoId && it.progress > 0f && it.progress <= 0.95f }
             return@remember movie to (if (r != null) "Resume" else "Play")
         }
         val all = seasons.filter { it.number > 0 }.ifEmpty { seasons }.flatMap { it.episodes.sortedBy { e -> e.number } }

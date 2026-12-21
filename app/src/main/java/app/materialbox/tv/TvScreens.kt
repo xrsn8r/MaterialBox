@@ -107,7 +107,7 @@ fun TvLibrary(onOpen: (MediaItem) -> Unit) {
     val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val hidden by container.library.continueHidden.collectAsStateWithLifecycle(initialValue = emptySet())
     val watchlist by container.library.watchlist.collectAsStateWithLifecycle(initialValue = emptyList())
-    val continueWatching = history.filter { it.progress in 0.02f..0.95f && it.item.id !in hidden }
+    val continueWatching = history.filter { it.progress <= 0.95f && it.item.id !in hidden }
     if (continueWatching.isEmpty() && watchlist.isEmpty()) {
         TvMessage("Your library is empty", "Titles you watch and add to your watchlist show up here.")
         return
