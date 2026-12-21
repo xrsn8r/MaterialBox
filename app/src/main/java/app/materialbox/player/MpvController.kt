@@ -69,9 +69,10 @@ class MpvController(
         }
 
         override fun eventEndFile(reason: Int, error: Int) {
-            if (error != 0 && !fileLoaded) {
-                _state.update { it.copy(error = "mpv could not open this stream (error $error)") }
-            }
+            if (error == 0) return
+            val message = if (fileLoaded) "Lost the connection to the stream."
+            else "mpv couldn't open this stream. The link may have expired, or the connection dropped."
+            _state.update { it.copy(error = message, isBuffering = false) }
         }
     }
 

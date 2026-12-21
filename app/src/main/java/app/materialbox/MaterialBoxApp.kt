@@ -1,5 +1,7 @@
 package app.materialbox
 
+import app.materialbox.data.DetailsCache
+import app.materialbox.data.NetworkMonitor
 import app.materialbox.data.dataStore
 import app.materialbox.data.DataStorePrefStore
 import app.materialbox.data.sync.SyncManager
@@ -78,6 +80,8 @@ class AppContainer(app: Application) {
     val addons = AddonRepository(app, stremio)
     val content = ContentRepository(stremio, addons)
     val homeCache = HomeCache(app, stremio.json)
+    val detailsCache = DetailsCache(app, stremio.json)
+    val network = NetworkMonitor(app)
     val sync = SyncManager(
         DataStorePrefStore(app.dataStore), app.filesDir,
         deviceName = { "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}".trim() },

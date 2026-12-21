@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import kotlinx.coroutines.flow.combine
+import app.materialbox.ui.components.ErrorBox
+import app.materialbox.ui.components.toUi
+import app.materialbox.data.explain
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.Mic
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,6 +73,8 @@ import kotlinx.coroutines.launch
 
 class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
+    private val retries = MutableStateFlow(0)
+    fun retry() { retries.value++ }
     val kindFilter = MutableStateFlow<MediaKind?>(null)
     val genreFilter = MutableStateFlow<String?>(null)
     val recent: StateFlow<List<String>> = container.settings.recentSearches
@@ -88,7 +94,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     init {
         @OptIn(FlowPreview::class)
         viewModelScope.launch {
-            query.debounce(400).distinctUntilChanged().collectLatest { q ->
+            combine(query.debounce(400).distinctUntilChanged(), retries) { q, _ -> q }.collectLatest { q ->
                 val text = q.trim()
                 if (text.length < 2) {
                     _results.value = null
@@ -99,12 +105,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                 _results.value = UiState.Loading
                 _results.value = runCatching { container.content.search(text) }.fold(
                     { UiState.Ready(it) },
-                    {
-                        UiState.Error(
-                            if (it is NoAddonsException) "Add an addon in Settings to search."
-                            else it.message ?: "Search failed"
-                        )
-                    },
+                    { explain(it, container.network.online.value, "search results").toUi() },
                 )
             }
         }
@@ -172,7 +173,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
                 onClear = vm::clearRecent,
             )
             UiState.Loading -> LoadingBox()
-            is UiState.Error -> Hint(r.message)
+            is UiState.Error -> ErrorBox(r, onRetry = vm::retry)
             is UiState.Ready -> if (r.data.isEmpty()) {
                 Hint("No results for \"${query.trim()}\".")
             } else {

@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
+import app.materialbox.ui.components.toUi
+import app.materialbox.data.explain
 import app.materialbox.data.arrangeByOrder
 import kotlinx.coroutines.flow.first
 import app.materialbox.ui.SharedOrigin
@@ -98,6 +102,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 .distinctUntilChanged()
                 .collect { load() }
         }
+        // Coming back online after a failed load: try again without waiting for a tap.
+        viewModelScope.launch {
+            container.network.online.drop(1).filter { it }.collect {
+                if (_rows.value is UiState.Error && !needsAddon.value) load()
+            }
+        }
     }
 
     fun load(pullToRefresh: Boolean = false) {
@@ -116,7 +126,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                 container.homeCache.write(addonUrls, rows)
             }.onFailure { e ->
                 // Keep showing cached rows if the refresh fails (offline); otherwise show the error.
-                if (!showing || needsAddon.value) _rows.value = UiState.Error(e.message ?: "Unknown error")
+                if (!showing || needsAddon.value) _rows.value = explain(e, container.network.online.value, "Home").toUi()
             }
             refreshing.value = false
         }
@@ -155,7 +165,7 @@ fun HomeScreen(
     }
     when (val s = state) {
         UiState.Loading -> LoadingBox()
-        is UiState.Error -> ErrorBox(s.message, onRetry = { vm.load() })
+        is UiState.Error -> ErrorBox(s, onRetry = { vm.load() })
         is UiState.Ready -> PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { vm.load(pullToRefresh = true) },

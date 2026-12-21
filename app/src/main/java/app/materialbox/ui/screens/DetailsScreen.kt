@@ -1,5 +1,10 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.CloudOff
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
+import app.materialbox.ui.components.toUi
+import app.materialbox.data.explain
 import app.materialbox.ui.components.episodeMarks
 import app.materialbox.ui.components.EpisodeMark
 import app.materialbox.ui.components.EpisodeActionsSheet
@@ -171,15 +176,38 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
 
     init {
         load()
+        // Refresh a saved copy or a failed load once the connection comes back.
+        viewModelScope.launch {
+            container.network.online.drop(1).filter { it }.collect {
+                if (savedCopy.value || _details.value is UiState.Error) load()
+            }
+        }
         viewModelScope.launch { tmdb.value = container.tmdb.info(initial) }
         viewModelScope.launch { ratings.value = container.mdblist.ratings(initial) }
     }
 
+    /** True while the page shows the saved copy because the addon couldn't be reached. */
+    val savedCopy = MutableStateFlow(false)
+
     fun load() {
         viewModelScope.launch {
-            _details.value = UiState.Loading
-            _details.value = runCatching { container.content.details(initial) }
-                .fold({ UiState.Ready(it) }, { UiState.Error(it.message ?: "Couldn't load details") })
+            if (_details.value !is UiState.Ready) _details.value = UiState.Loading
+            runCatching { container.content.details(initial) }
+                .onSuccess {
+                    _details.value = UiState.Ready(it)
+                    savedCopy.value = false
+                    container.detailsCache.write(it)
+                }
+                .onFailure { e ->
+                    if (_details.value is UiState.Ready) return@onFailure
+                    val saved = container.detailsCache.read(initial.id)
+                    if (saved != null) {
+                        _details.value = UiState.Ready(saved)
+                        savedCopy.value = true
+                    } else {
+                        _details.value = explain(e, container.network.online.value, "this title").toUi()
+                    }
+                }
         }
     }
 
@@ -235,7 +263,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
             if (streams.value?.episode == episode) {
                 streams.value = StreamSheet(
                     episode,
-                    result.fold({ UiState.Ready(it) }, { UiState.Error(it.message ?: "Couldn't load streams") }),
+                    result.fold({ UiState.Ready(it) }, { explain(it, container.network.online.value, "streams for this").toUi() }),
                 )
             }
         }
@@ -270,6 +298,7 @@ fun DetailsScreen(
     val watched by vm.watched.collectAsStateWithLifecycle()
     var episodeActions by remember { mutableStateOf<EpisodeItem?>(null) }
     val onWatchlist by vm.onWatchlist.collectAsStateWithLifecycle()
+    val savedCopy by vm.savedCopy.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -294,7 +323,7 @@ fun DetailsScreen(
                         Backdrop(initial, backdrop, logo = initial.logo ?: art?.logo, genres = initial.genres)
                         LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp))
                     }
-                    is UiState.Error -> ErrorBox(s.message, onRetry = vm::load)
+                    is UiState.Error -> ErrorBox(s, onRetry = vm::load)
                     is UiState.Ready -> DetailsContent(
                         details = s.data,
                         extra = tmdb?.orElse(s.data.extra) ?: s.data.extra,
@@ -321,6 +350,22 @@ fun DetailsScreen(
                     onClick = onBack,
                     modifier = Modifier.statusBarsPadding().padding(8.dp),
                 ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                if (savedCopy && ready != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 14.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.CloudOff, null, Modifier.size(16.dp))
+                            Text("Offline · showing saved details", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
             }
 
             val actionsFor = episodeActions
@@ -338,6 +383,7 @@ fun DetailsScreen(
             if (current != null && ready != null) {
                 StreamPickerSheet(
                     sheet = current,
+                    onRetry = { vm.openStreams(ready, current.episode) },
                     title = DetailsViewModel.episodeLabel(ready, current.episode) +
                         if (ready.movie == null) " · ${current.episode.title}" else "",
                     onDismiss = vm::closeStreams,
@@ -935,6 +981,7 @@ private fun StreamPickerSheet(
     onOpenSettings: () -> Unit,
     onDownload: (StreamOption) -> Unit,
     onChoose: (StreamOption) -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -945,7 +992,11 @@ private fun StreamPickerSheet(
             UiState.Loading -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
                 LoadingIndicator(Modifier.size(48.dp))
             }
-            is UiState.Error -> Text(s.message, modifier = Modifier.padding(24.dp))
+            is UiState.Error -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(s.title, style = MaterialTheme.typography.titleMedium)
+                Text(s.message, style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = onRetry, modifier = Modifier.padding(top = 8.dp)) { Text("Try again") }
+            }
             is UiState.Ready -> {
                 val result = s.data
                 when {

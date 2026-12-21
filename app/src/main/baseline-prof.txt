@@ -1,0 +1,16 @@
+# MaterialBox's own startup and browsing paths, compiled ahead of time on install (the libraries
+# ship their own rules). Profileinstaller applies these on sideloaded installs too.
+HSPLapp/materialbox/MainActivity;->**(**)**
+HSPLapp/materialbox/MaterialBoxApp;->**(**)**
+HSPLapp/materialbox/AppContainer;->**(**)**
+HSPLapp/materialbox/CrashReporter;->**(**)**
+HSPLapp/materialbox/ui/**;->**(**)**
+HSPLapp/materialbox/data/**;->**(**)**
+HSPLapp/materialbox/player/**;->**(**)**
+HSPLapp/materialbox/tv/**;->**(**)**
+Lapp/materialbox/MainActivity;
+Lapp/materialbox/MaterialBoxApp;
+Lapp/materialbox/AppContainer;
+Lapp/materialbox/ui/**;
+Lapp/materialbox/data/**;
+Lapp/materialbox/player/**;

@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import androidx.compose.foundation.layout.FlowRow
 import kotlinx.coroutines.flow.first
 import app.materialbox.player.withDefaults
 import androidx.compose.runtime.collectAsState
@@ -233,7 +234,9 @@ fun PlayerScreen(
     val container = LocalAppContainer.current
 
     var toast by remember { mutableStateOf<String?>(null) }
-    val controller: VideoController = remember(request) {
+    // Bumped by "Try again" to rebuild the player on the same stream.
+    var attempt by remember { mutableIntStateOf(0) }
+    val controller: VideoController = remember(request, attempt) {
         when (request.engine) {
             PlayerEngine.EXOPLAYER -> ExoController(context, container.http, request)
             // If libmpv can't initialise on this device, fall back instead of crashing.
@@ -272,6 +275,21 @@ fun PlayerScreen(
     // The app's own orientation and status bar icons, restored for the mini-player and on close.
     val windowBase = remember {
         activity.requestedOrientation to WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars
+    }
+
+    fun retry() {
+        val pos = controller.state.value.positionMs
+        if (pos > 0) request = request.copy(startPositionMs = pos)
+        attempt++
+    }
+
+    // A stream that failed because the connection dropped resumes by itself once it's back.
+    LaunchedEffect(state.error, controller) {
+        if (state.error != null && !container.network.online.value) {
+            container.network.online.first { it }
+            delay(1_000)
+            retry()
+        }
     }
 
     fun switchEngine(engine: PlayerEngine) {
@@ -443,11 +461,10 @@ fun PlayerScreen(
         playNext()
     }
 
-    // Window: screen on and auto picture-in-picture (Android 12+) for the whole session.
+    // Window: auto picture-in-picture (Android 12+) for the whole session.
     DisposableEffect(Unit) {
         val window = activity.window
         val previousOrientation = windowBase.first
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val insets = WindowCompat.getInsetsController(window, window.decorView)
         val lightStatusBefore = windowBase.second
         activity.setPictureInPictureParams(
@@ -516,6 +533,16 @@ fun PlayerScreen(
             // Turned sideways in the watch view: fullscreen.
             mode = PlayerMode.FULL
         }
+    }
+
+    // Keep the screen on only while it's playing: paused (or in the mini-player while you browse)
+    // the phone can sleep as usual.
+    val keepAwake = state.isPlaying || (state.isBuffering && state.error == null && !state.ended)
+    DisposableEffect(keepAwake) {
+        val window = activity.window
+        if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     DisposableEffect(controller) {
@@ -1064,6 +1091,7 @@ fun PlayerScreen(
                         message = error,
                         otherEngine = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV,
                         onSwitch = ::switchEngine,
+                        onRetry = ::retry,
                         onExit = onExit,
                         modifier = Modifier.align(Alignment.Center),
                     )
@@ -1851,6 +1879,7 @@ private fun ErrorPanel(
     message: String,
     otherEngine: PlayerEngine,
     onSwitch: (PlayerEngine) -> Unit,
+    onRetry: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1864,9 +1893,13 @@ private fun ErrorPanel(
     ) {
         Text("This stream didn't play", style = MaterialTheme.typography.titleLarge)
         Text(message, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(onClick = onRetry) { Text("Try again") }
+            OutlinedButton(onClick = { onSwitch(otherEngine) }) { Text("Use ${otherEngine.label}") }
             OutlinedButton(onClick = onExit) { Text("Choose another stream") }
-            Button(onClick = { onSwitch(otherEngine) }) { Text("Try ${otherEngine.label}") }
         }
     }
 }

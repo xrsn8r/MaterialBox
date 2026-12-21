@@ -292,7 +292,7 @@ class LibraryRepository(private val context: Context, private val client: Stremi
     val history: Flow<List<WatchEntry>> = context.dataStore.data.map { decode(it[key]) }
 
     private fun decode(raw: String?): List<WatchEntry> =
-        raw?.let { runCatching { client.json.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
+        client.json.decodeListSafely(WatchEntry.serializer(), raw)
 
     /**
      * Saves progress. Returns true the first time this video passes [WATCHED_AT] (so the caller
@@ -364,12 +364,12 @@ class LibraryRepository(private val context: Context, private val client: Stremi
 
     /** Titles saved for later, newest first. Kept on the device; Simkl's Plan to Watch is synced on top. */
     val watchlist: Flow<List<MediaItem>> = context.dataStore.data.map { prefs ->
-        prefs[watchlistKey]?.let { runCatching { client.json.decodeFromString(itemsSerializer, it) }.getOrNull() }.orEmpty()
+        client.json.decodeListSafely(MediaItem.serializer(), prefs[watchlistKey])
     }
 
     suspend fun setWatchlisted(item: MediaItem, on: Boolean) {
         context.dataStore.edit { prefs ->
-            val list = prefs[watchlistKey]?.let { runCatching { client.json.decodeFromString(itemsSerializer, it) }.getOrNull() }.orEmpty()
+            val list = client.json.decodeListSafely(MediaItem.serializer(), prefs[watchlistKey])
                 .filterNot { it.id == item.id }
             prefs[watchlistKey] = client.json.encodeToString(itemsSerializer, if (on) listOf(item.copy(description = null)) + list else list)
         }
@@ -379,7 +379,7 @@ class LibraryRepository(private val context: Context, private val client: Stremi
     suspend fun toggleWatchlist(item: MediaItem): Boolean {
         var added = false
         context.dataStore.edit { prefs ->
-            val list = prefs[watchlistKey]?.let { runCatching { client.json.decodeFromString(itemsSerializer, it) }.getOrNull() }.orEmpty()
+            val list = client.json.decodeListSafely(MediaItem.serializer(), prefs[watchlistKey])
             val updated = if (list.any { it.id == item.id }) list.filterNot { it.id == item.id }
             else listOf(item.copy(description = null)).also { added = true } + list
             prefs[watchlistKey] = client.json.encodeToString(itemsSerializer, updated)

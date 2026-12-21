@@ -26,6 +26,7 @@ data class MediaItem(
     val rating: String? = null,
 )
 
+@Serializable
 data class Details(
     val item: MediaItem,
     /** Stremio type of the resolved meta ("movie" or "series"); used for stream requests. */
@@ -44,16 +45,20 @@ data class Details(
     val extra: ExtraInfo = ExtraInfo(),
 )
 
+@Serializable
 data class Person(val name: String, val role: String? = null, val photo: String? = null)
 
+@Serializable
 data class Trailer(val youtubeId: String, val name: String, val year: String? = null) {
     val thumbnail: String get() = "https://img.youtube.com/vi/$youtubeId/hqdefault.jpg"
     val url: String get() = "https://www.youtube.com/watch?v=$youtubeId"
 }
 
+@Serializable
 data class Company(val name: String, val logo: String?)
 
 /** Everything beyond the basics shown on the details page. Empty fields are simply not shown. */
+@Serializable
 data class ExtraInfo(
     val tagline: String? = null,
     val overview: String? = null,
@@ -94,6 +99,7 @@ data class ExtraInfo(
 }
 
 /** A title from TMDB, resolved to a Stremio ID only when opened. */
+@Serializable
 data class RelatedTitle(
     val tmdbId: Int,
     val isMovie: Boolean,
@@ -117,10 +123,13 @@ data class RelatedTitle(
 }
 
 /** A score from one ratings site, as shown on the details page. */
+@Serializable
 data class ScoreRating(val source: String, val value: String, val accent: Long)
 
+@Serializable
 data class Season(val number: Int, val label: String, val episodes: List<EpisodeItem>)
 
+@Serializable
 data class EpisodeItem(
     /** Stremio video ID used to request streams, e.g. kitsu:7442:1 or tt2560140:1:1. */
     val videoId: String,

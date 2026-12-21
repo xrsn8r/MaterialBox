@@ -1,5 +1,9 @@
 package app.materialbox.ui.components
 
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.Icons
 import app.materialbox.ui.sharedArtwork
 import app.materialbox.ui.SharedOrigin
 import androidx.compose.foundation.combinedClickable
@@ -38,7 +42,7 @@ import coil3.compose.AsyncImage
 /** Loading / error / content for screens backed by one request. */
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
-    data class Error(val message: String) : UiState<Nothing>
+    data class Error(val message: String, val title: String = "Something went wrong", val offline: Boolean = false) : UiState<Nothing>
     data class Ready<T>(val data: T) : UiState<T>
 }
 
@@ -51,17 +55,36 @@ fun LoadingBox(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ErrorBox(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun ErrorBox(
+    message: String,
+    onRetry: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    title: String = "Something went wrong",
+    offline: Boolean = false,
+) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Something went wrong", style = MaterialTheme.typography.titleLarge)
+        Icon(
+            if (offline) Icons.Rounded.CloudOff else Icons.Rounded.ErrorOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(48.dp),
+        )
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         if (onRetry != null) Button(onClick = onRetry) { Text("Try again") }
     }
 }
+
+/** [ErrorBox] for a failed [UiState]. */
+@Composable
+fun ErrorBox(error: UiState.Error, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) =
+    ErrorBox(error.message, onRetry, modifier, error.title, error.offline)
+
+fun app.materialbox.data.Failure.toUi() = UiState.Error(message, title, offline)
 
 @Composable
 fun PosterCard(

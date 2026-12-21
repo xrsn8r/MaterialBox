@@ -41,13 +41,13 @@ data class DownloadStatus(val state: State, val bytes: Long, val total: Long) {
 class DownloadRepository(private val context: Context) {
     private val dm = context.getSystemService(DownloadManager::class.java)
     private val key = stringPreferencesKey("downloads")
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val serializer = ListSerializer(DownloadRecord.serializer())
 
     val records: Flow<List<DownloadRecord>> = context.dataStore.data.map { decode(it[key]) }
 
     private fun decode(raw: String?): List<DownloadRecord> =
-        raw?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
+        json.decodeListSafely(DownloadRecord.serializer(), raw)
 
     private val folder: File get() = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "MaterialBox")
 

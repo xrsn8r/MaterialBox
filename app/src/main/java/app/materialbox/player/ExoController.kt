@@ -64,7 +64,7 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
             override fun onIsPlayingChanged(isPlaying: Boolean) = refresh()
             override fun onPlaybackStateChanged(playbackState: Int) = refresh()
             override fun onPlayerError(error: PlaybackException) {
-                _state.update { it.copy(error = error.errorCodeName + ": " + (error.message ?: "")) }
+                _state.update { it.copy(error = describe(error)) }
             }
         })
         player.setMediaItem(item, request.startPositionMs)
@@ -158,5 +158,25 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
     override fun videoAspect(): Float? {
         val v = player.videoSize
         return if (v.width > 0 && v.height > 0) v.width * v.pixelWidthHeightRatio / v.height else null
+    }
+
+    private fun describe(error: PlaybackException): String {
+        val http = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                "Lost the connection to the stream."
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                "The stream link was refused${http?.let { " ($it)" } ?: ""}. It may have expired; choose the stream again for a fresh link."
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED, PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                "ExoPlayer can't read this file's format."
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                "This device can't decode this video with ExoPlayer."
+            else -> error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+                .replaceFirstChar { it.uppercase() } + "."
+        }
     }
 }

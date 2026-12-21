@@ -1,5 +1,6 @@
 package app.materialbox.data.sync
 
+import app.materialbox.data.decodeListSafely
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.MediaItem
 import kotlinx.serialization.Serializable
@@ -167,8 +168,8 @@ object SyncCodec {
     }.getOrNull()
 
     private fun decodeEntries(raw: Any?, json: Json): List<WatchEntry> =
-        (raw as? String)?.let { runCatching { json.decodeFromString(ListSerializer(WatchEntry.serializer()), it) }.getOrNull() }.orEmpty()
+        json.decodeListSafely(WatchEntry.serializer(), raw as? String)
 
     private fun decodeItems(raw: Any?, json: Json): List<MediaItem> =
-        (raw as? String)?.let { runCatching { json.decodeFromString(ListSerializer(MediaItem.serializer()), it) }.getOrNull() }.orEmpty()
+        json.decodeListSafely(MediaItem.serializer(), raw as? String)
 }
