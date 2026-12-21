@@ -185,6 +185,37 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[defaultLanguagesKey] = prefsJson.encodeToString(app.materialbox.player.DefaultLanguages.serializer(), value) }
     }
 
+    private val streamPrefsKey = stringPreferencesKey("stream_prefs")
+    /** Stream list filters and one-tap play. */
+    val streamPrefs: Flow<StreamPrefs> = context.dataStore.data.map { prefs ->
+        prefs[streamPrefsKey]?.let { runCatching { prefsJson.decodeFromString(StreamPrefs.serializer(), it) }.getOrNull() } ?: StreamPrefs()
+    }
+    suspend fun setStreamPrefs(value: StreamPrefs) {
+        context.dataStore.edit { it[streamPrefsKey] = prefsJson.encodeToString(StreamPrefs.serializer(), value) }
+    }
+
+    private val streamHabitKey = stringPreferencesKey("stream_habit")
+    /** The kind of stream last picked by hand (one-tap play leans towards it). */
+    val streamHabit: Flow<StreamHabit?> = context.dataStore.data.map { prefs ->
+        prefs[streamHabitKey]?.let { runCatching { prefsJson.decodeFromString(StreamHabit.serializer(), it) }.getOrNull() }
+    }
+    suspend fun rememberStreamChoice(option: app.materialbox.data.model.StreamOption) {
+        if (option.addonName == "Downloaded") return
+        val f = StreamFacts.of(option)
+        val habit = StreamHabit(option.addonName, f.quality, f.source)
+        context.dataStore.edit { it[streamHabitKey] = prefsJson.encodeToString(StreamHabit.serializer(), habit) }
+    }
+
+    private val askResumeKey = booleanPreferencesKey("ask_resume")
+    /** Ask "Resume or start over" when opening something part-watched. */
+    val askResume: Flow<Boolean> = context.dataStore.data.map { it[askResumeKey] ?: true }
+    suspend fun setAskResume(on: Boolean) { context.dataStore.edit { it[askResumeKey] = on } }
+
+    private val biometricKey = booleanPreferencesKey("biometric_unlock")
+    /** This phone only: locked profiles can be opened with a fingerprint instead of the PIN. */
+    val biometricUnlock: Flow<Boolean> = context.dataStore.data.map { it[biometricKey] ?: false }
+    suspend fun setBiometricUnlock(on: Boolean) { context.dataStore.edit { it[biometricKey] = on } }
+
     private val showTracksKey = stringPreferencesKey("show_tracks")
     private val showTracksSerializer = kotlinx.serialization.builtins.MapSerializer(
         kotlinx.serialization.serializer<String>(), app.materialbox.player.ShowTracks.serializer(),

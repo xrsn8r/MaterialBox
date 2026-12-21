@@ -129,6 +129,7 @@ fun AccountSettings() {
             FilledTonalButton(onClick = { pairing = true }) { Text("Sign in a device") }
             if (pairing) ApproveDeviceDialog(onDismiss = { pairing = false }, onApproved = { scope.launch { reload() } })
 
+            FingerprintUnlockSetting()
             Text("Profiles", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             profiles.forEach { p ->
                 val active = p.id == state.profileId
@@ -316,4 +317,30 @@ private fun ApproveDeviceDialog(onDismiss: () -> Unit, onApproved: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Device-only switch: unlock PIN-locked profiles with this phone's fingerprint. Hidden when none is enrolled. */
+@Composable
+private fun FingerprintUnlockSetting() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    if (!remember { app.materialbox.ui.Biometrics.available(context) }) return
+    val settings = LocalAppContainer.current.settings
+    val scope = rememberCoroutineScope()
+    val on by settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Unlock profiles with fingerprint", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Locked profiles open with this phone's fingerprint instead of the PIN. Only affects this phone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = on, onCheckedChange = { want ->
+            if (!want) scope.launch { settings.setBiometricUnlock(false) }
+            else app.materialbox.ui.Biometrics.prompt(context, title = "Turn on fingerprint unlock", cancelLabel = "Cancel") {
+                scope.launch { settings.setBiometricUnlock(true) }
+            }
+        })
+    }
 }

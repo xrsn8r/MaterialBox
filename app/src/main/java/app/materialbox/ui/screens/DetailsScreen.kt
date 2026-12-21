@@ -1,5 +1,11 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.rounded.List
+import app.materialbox.data.StreamPrefs
+import app.materialbox.data.StreamRanking
 import androidx.compose.material.icons.rounded.CloudOff
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.drop
@@ -172,7 +178,44 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
     val tmdb = MutableStateFlow<ExtraInfo?>(null)
     val ratings = MutableStateFlow<List<ScoreRating>>(emptyList())
 
-    data class StreamSheet(val episode: EpisodeItem, val state: UiState<StreamRepository.Result>, val noAddons: Boolean = false)
+    data class StreamSheet(
+        val episode: EpisodeItem,
+        val state: UiState<StreamRepository.Result>,
+        val noAddons: Boolean = false,
+        /** Every stream, when the filters hid some (for "Show all"). */
+        val all: List<StreamOption>? = null,
+        val hidden: Int = 0,
+        /** One-tap play is looking for a stream; the sheet only opens if it can't pick one. */
+        val auto: Boolean = false,
+        /** One-tap play found nothing within the filters. */
+        val noMatch: Boolean = false,
+    )
+
+    /** A stream one-tap play picked; the screen starts it. */
+    val autoPlay = kotlinx.coroutines.flow.MutableSharedFlow<Pair<EpisodeItem, StreamOption>>(extraBufferCapacity = 1)
+
+    /** Start position chosen in the resume prompt: null resumes as usual, 0 starts over. */
+    var startOverride: Long? = null
+
+    /** The saved spot in [episode], when it's worth asking whether to resume. */
+    suspend fun resumePoint(details: Details, episode: EpisodeItem): Long? {
+        if (!container.settings.askResume.first()) return null
+        val e = container.library.history.first()
+            .firstOrNull { it.item.id == details.item.id && it.videoId == episode.videoId } ?: return null
+        if (e.positionMs < 30_000 || e.durationMs <= 0 || e.positionMs > e.durationMs * 0.92) return null
+        return e.positionMs
+    }
+
+    fun showAllStreams() {
+        val s = streams.value ?: return
+        val all = s.all ?: return
+        val result = (s.state as? UiState.Ready)?.data ?: return
+        streams.value = s.copy(state = UiState.Ready(result.copy(options = all)), all = null, hidden = 0, noMatch = false)
+    }
+
+    fun rememberChoice(option: StreamOption) {
+        viewModelScope.launch { container.settings.rememberStreamChoice(option) }
+    }
 
     init {
         load()
@@ -240,10 +283,14 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         )
     }
 
-    fun openStreams(details: Details, episode: EpisodeItem) {
+    fun openStreams(details: Details, episode: EpisodeItem, auto: Boolean = false) {
         viewModelScope.launch {
             val addons = container.addons.addons.first()
             val offline = offlineOption(details, episode)
+            if (offline != null && auto) {
+                autoPlay.tryEmit(episode to offline)
+                return@launch
+            }
             if (offline != null) {
                 // Offer the download straight away; online streams follow if the addons answer.
                 streams.value = StreamSheet(episode, UiState.Ready(StreamRepository.Result(listOf(offline), emptyList())))
@@ -257,22 +304,43 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
                 streams.value = StreamSheet(episode, UiState.Ready(StreamRepository.Result(emptyList(), emptyList())), noAddons = true)
                 return@launch
             }
-            streams.value = StreamSheet(episode, UiState.Loading)
+            streams.value = StreamSheet(episode, UiState.Loading, auto = auto)
             val result = runCatching { container.streams.streams(addons, details, episode) }
             // Ignore the result if the user closed or switched the sheet meanwhile.
-            if (streams.value?.episode == episode) {
-                streams.value = StreamSheet(
-                    episode,
-                    result.fold({ UiState.Ready(it) }, { explain(it, container.network.online.value, "streams for this").toUi() }),
-                )
+            if (streams.value?.episode != episode) return@launch
+            val found = result.getOrElse {
+                streams.value = StreamSheet(episode, explain(it, container.network.online.value, "streams for this").toUi())
+                return@launch
             }
+            val prefs = container.settings.streamPrefs.first()
+            if (auto) {
+                val pick = StreamRanking.pick(found.options, prefs, container.settings.streamHabit.first())
+                if (pick != null) {
+                    streams.value = null
+                    autoPlay.tryEmit(episode to pick)
+                    return@launch
+                }
+            }
+            val shown = StreamRanking.apply(found.options, prefs)
+            val hidden = found.options.size - shown.size
+            streams.value = StreamSheet(
+                episode,
+                UiState.Ready(found.copy(options = shown)),
+                all = found.options.takeIf { hidden > 0 },
+                hidden = hidden,
+                noMatch = auto,
+            )
         }
     }
 
     fun closeStreams() { streams.value = null }
 
-    suspend fun prepare(details: Details, episode: EpisodeItem, option: StreamOption): PlaybackRequest =
-        PlaybackPlanner.request(container, details, episode, option)
+    suspend fun prepare(details: Details, episode: EpisodeItem, option: StreamOption): PlaybackRequest {
+        val request = PlaybackPlanner.request(container, details, episode, option)
+        val start = startOverride
+        startOverride = null
+        return if (start != null) request.copy(startPositionMs = start) else request
+    }
 
     companion object {
         fun episodeLabel(details: Details, episode: EpisodeItem): String = PlaybackPlanner.episodeLabel(details, episode)
@@ -302,8 +370,47 @@ fun DetailsScreen(
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val streamPrefs by container.settings.streamPrefs.collectAsStateWithLifecycle(StreamPrefs())
+    var resumeAsk by remember { mutableStateOf<Pair<EpisodeItem, Long>?>(null) }
+    var manualPick by remember { mutableStateOf(false) }
 
     val ready = (state as? UiState.Ready)?.data
+
+    // Opening an episode: ask about the saved spot first (if any), then play the best stream
+    // (one-tap) or show the stream list.
+    fun go(details: Details, episode: EpisodeItem, start: Long?, manual: Boolean) {
+        vm.startOverride = start
+        vm.openStreams(details, episode, auto = streamPrefs.oneTap && !manual)
+    }
+    fun startEpisode(details: Details, episode: EpisodeItem, manual: Boolean = false) {
+        scope.launch {
+            val point = vm.resumePoint(details, episode)
+            if (point != null) { manualPick = manual; resumeAsk = episode to point } else go(details, episode, null, manual)
+        }
+    }
+    LaunchedEffect(vm) {
+        vm.autoPlay.collect { (episode, option) ->
+            val d = (vm.details.value as? UiState.Ready)?.data ?: return@collect
+            PlaybackHandoff.current = vm.prepare(d, episode, option)
+            onPlay()
+        }
+    }
+    resumeAsk?.let { (episode, point) ->
+        val d = ready
+        if (d != null) {
+            AlertDialog(
+                onDismissRequest = { resumeAsk = null },
+                title = { Text("Resume watching?") },
+                text = { Text(DetailsViewModel.episodeLabel(d, episode) + " · stopped at " + formatClock(point)) },
+                confirmButton = {
+                    TextButton(onClick = { resumeAsk = null; go(d, episode, null, manualPick) }) { Text("Resume from ${formatClock(point)}") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { resumeAsk = null; go(d, episode, 0L, manualPick) }) { Text("Start over") }
+                },
+            )
+        }
+    }
     val art = rememberTmdbArt(initial)
     val backdrop = ready?.background ?: initial.background ?: art?.backdrop ?: initial.poster
     // The page takes its colours from the artwork, like the Home hero.
@@ -335,7 +442,8 @@ fun DetailsScreen(
                         onWatchlist = onWatchlist,
                         onToggleWatchlist = { vm.toggleWatchlist(s.data.item) },
                         onToggleWatched = { episodeActions = it },
-                        onEpisode = { vm.openStreams(s.data, it) },
+                        onEpisode = { startEpisode(s.data, it) },
+                        onChooseStream = if (streamPrefs.oneTap) { ep -> startEpisode(s.data, ep, manual = true) } else null,
                         ratings = ratings,
                         onRelated = { title ->
                             scope.launch {
@@ -384,6 +492,7 @@ fun DetailsScreen(
                 StreamPickerSheet(
                     sheet = current,
                     onRetry = { vm.openStreams(ready, current.episode) },
+                    onShowAll = vm::showAllStreams,
                     title = DetailsViewModel.episodeLabel(ready, current.episode) +
                         if (ready.movie == null) " · ${current.episode.title}" else "",
                     onDismiss = vm::closeStreams,
@@ -394,6 +503,7 @@ fun DetailsScreen(
                         }
                     },
                     onChoose = { option ->
+                        vm.rememberChoice(option)
                         scope.launch {
                             PlaybackHandoff.current = vm.prepare(ready, current.episode, option)
                             vm.closeStreams()
@@ -479,6 +589,8 @@ private fun DetailsContent(
     onRelated: (RelatedTitle) -> Unit,
     onToggleWatched: (EpisodeItem) -> Unit,
     onEpisode: (EpisodeItem) -> Unit,
+    /** With one-tap play on: open the stream list instead of playing straight away. */
+    onChooseStream: ((EpisodeItem) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val allEpisodes = remember(details) { details.seasons.flatMap { it.episodes } }
@@ -526,6 +638,11 @@ private fun DetailsContent(
                         Icon(Icons.Rounded.PlayArrow, null)
                         Spacer(Modifier.width(8.dp))
                         Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (onChooseStream != null) {
+                        FilledTonalIconButton(onClick = { onChooseStream(target) }, modifier = Modifier.size(56.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.List, "Choose a stream")
+                        }
                     }
                 } else {
                     Spacer(Modifier.weight(1f))
@@ -982,6 +1099,7 @@ private fun StreamPickerSheet(
     onDownload: (StreamOption) -> Unit,
     onChoose: (StreamOption) -> Unit,
     onRetry: () -> Unit = {},
+    onShowAll: () -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -989,8 +1107,13 @@ private fun StreamPickerSheet(
         )) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         when (val s = sheet.state) {
-            UiState.Loading -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+            UiState.Loading -> Column(
+                Modifier.fillMaxWidth().height(200.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 LoadingIndicator(Modifier.size(48.dp))
+                if (sheet.auto) Text("Finding the best stream…", style = MaterialTheme.typography.bodyMedium)
             }
             is UiState.Error -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(s.title, style = MaterialTheme.typography.titleMedium)
@@ -1004,13 +1127,31 @@ private fun StreamPickerSheet(
                         Text("Add an addon that provides streams in Settings to watch this.")
                         Button(onClick = onOpenSettings) { Text("Open settings") }
                     }
-                    result.options.isEmpty() -> Text(
+                    result.options.isEmpty() && sheet.hidden == 0 -> Text(
                         "No playable streams found. MaterialBox plays direct links, so make sure your addon has a debrid " +
                             "service or other direct source configured." +
                             if (result.failedAddons.isNotEmpty()) "\n\nNot reachable: ${result.failedAddons.joinToString()}." else "",
                         modifier = Modifier.padding(24.dp),
                     )
                     else -> {
+                        if (sheet.noMatch || sheet.hidden > 0) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    when {
+                                        sheet.noMatch && sheet.hidden > 0 -> "No stream matched your filters for one-tap play. ${sheet.hidden} hidden."
+                                        sheet.noMatch -> "Couldn't pick a stream automatically. Choose one below."
+                                        else -> "${sheet.hidden} hidden by your filters"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (sheet.hidden > 0) TextButton(onClick = onShowAll) { Text("Show all") }
+                            }
+                        }
                         val manyAddons = result.options.map { it.addonName }.distinct().size > 1
                         LazyColumn(
                             Modifier.fillMaxWidth(),
@@ -1130,4 +1271,11 @@ internal fun nextUnwatched(details: Details, watched: Set<String>): EpisodeItem?
     val ordered = details.seasons.filter { it.number > 0 }.sortedBy { it.number }.flatMap { s -> s.episodes.sortedBy { it.number } }
     val last = ordered.indexOfLast { it.videoId in watched }
     return ordered.getOrNull(last + 1) ?: ordered.firstOrNull().takeIf { last < 0 }
+}
+
+/** 1:02:03 or 23:41. */
+private fun formatClock(ms: Long): String {
+    val t = ms / 1000
+    val h = t / 3600; val m = (t % 3600) / 60; val sec = t % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }

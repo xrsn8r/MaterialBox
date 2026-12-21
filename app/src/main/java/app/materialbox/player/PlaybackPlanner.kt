@@ -48,7 +48,9 @@ object PlaybackPlanner {
         val addons = container.addons.addons.first()
         if (addons.isEmpty()) return null
         val options = runCatching { container.streams.streams(addons, details, episode).options }.getOrNull() ?: return null
-        val pick = StreamMatcher.best(current.source, options) ?: return null
+        // Stay within the stream filters when switching episodes, unless nothing passes them.
+        val filtered = app.materialbox.data.StreamRanking.apply(options, container.settings.streamPrefs.first()).ifEmpty { options }
+        val pick = StreamMatcher.best(current.source, filtered) ?: return null
         return request(container, details, episode, pick).copy(engine = current.engine)
     }
 

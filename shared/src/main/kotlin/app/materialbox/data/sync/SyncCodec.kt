@@ -73,6 +73,9 @@ object SyncCodec {
         "show_tracks" to Type.STRING,
         "default_languages" to Type.STRING,
         "recent_searches" to Type.STRING,
+        "stream_prefs" to Type.STRING,
+        "stream_habit" to Type.STRING,
+        "ask_resume" to Type.BOOLEAN,
     )
 
     /** Settings shared by every profile: service keys and the mpv config. */

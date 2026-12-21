@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
@@ -161,6 +163,7 @@ fun ProfilePickerAtLaunch() {
           CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             GradientGrainBackground(profiles.map { Color(it.color) })
             val pinProfile = profiles.firstOrNull { it.id == pinFor }
+            val biometricOn by LocalAppContainer.current.settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
             AnimatedContent(
                 pinProfile,
                 transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f)) togetherWith fadeOut(tween(150)) },
@@ -178,6 +181,7 @@ fun ProfilePickerAtLaunch() {
                         check = { pin -> sync.checkPin(target.id, pin) },
                         onUnlocked = { pinFor = null; open(target) },
                         onCancel = { pinFor = null },
+                        biometric = biometricOn,
                     )
                 }
             }
@@ -271,6 +275,8 @@ internal fun PinEntry(
     check: suspend (String) -> PinResult,
     onUnlocked: () -> Unit,
     onCancel: () -> Unit,
+    /** Offer fingerprint unlock (the device-only setting is on). */
+    biometric: Boolean = false,
 ) {
     var pin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -278,6 +284,16 @@ internal fun PinEntry(
     val shake = remember { Animatable(0f) }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val useBiometric = biometric && remember { Biometrics.available(context) }
+    fun askBiometric() {
+        Biometrics.prompt(
+            context,
+            title = "Unlock ${possessive(profile.name)} profile",
+            onFailed = { err -> if (err != null) message = err },
+        ) { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onUnlocked() }
+    }
+    LaunchedEffect(useBiometric) { if (useBiometric) askBiometric() }
 
     fun press(d: String) {
         if (checking || pin.length >= 4) return
@@ -350,7 +366,10 @@ internal fun PinEntry(
                     Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 22.dp)) {
                         row.forEach { key ->
                             when (key) {
-                                "" -> Spacer(Modifier.size(keySize))
+                                "" -> if (useBiometric) Box(
+                                    Modifier.size(keySize).clip(CircleShape).clickable(role = Role.Button) { askBiometric() },
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.Rounded.Fingerprint, "Unlock with fingerprint") } else Spacer(Modifier.size(keySize))
                                 "⌫" -> Box(
                                     Modifier.size(keySize).clip(CircleShape)
                                         .clickable(role = Role.Button) { if (pin.isNotEmpty() && !checking) pin = pin.dropLast(1) },
