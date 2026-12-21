@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.BatteryTip
 import app.materialbox.ui.components.PosterRowsPlaceholder
 import app.materialbox.ui.components.Placeholder
 import kotlinx.coroutines.flow.filter
@@ -150,6 +151,7 @@ fun HomeScreen(
     val heroTrailers by LocalAppContainer.current.settings.heroTrailers.collectAsStateWithLifecycle(initialValue = false)
     val history by vm.history.collectAsStateWithLifecycle()
     var removing by remember { mutableStateOf<MediaItem?>(null) }
+    BatteryTip()
     val context = LocalContext.current
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
     val heroHidden by vm.heroHidden.collectAsStateWithLifecycle()

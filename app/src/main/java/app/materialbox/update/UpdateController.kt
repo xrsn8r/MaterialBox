@@ -64,12 +64,16 @@ class UpdateController(
         }
     }
 
-    /** Release builds check on launch, at most every 12 hours. Debug builds have their own app ID and never update. */
-    fun checkOnLaunch() {
+    /**
+     * Release builds check each time the app opens: on a cold start, and when coming back after
+     * 30 minutes or more away. Debug builds have their own app ID and never update.
+     */
+    fun checkOnLaunch(minGapMs: Long = 0) {
         if (BuildConfig.DEBUG) return
+        if (_state.value is UpdateState.Available) return
         scope.launch {
             val last = context.dataStore.data.first()[lastCheckKey] ?: 0L
-            if (System.currentTimeMillis() - last < 12 * 60 * 60 * 1000L) return@launch
+            if (System.currentTimeMillis() - last < minGapMs) return@launch
             check(manual = false)
         }
     }

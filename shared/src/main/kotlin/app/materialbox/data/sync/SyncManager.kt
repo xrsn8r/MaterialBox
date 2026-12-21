@@ -114,7 +114,7 @@ class SyncManager(
                 .distinctUntilChanged()
                 .drop(1)
                 .debounce(3_000)
-                .collect { if (_state.value.signedIn) requestSync() }
+                .collect { if (_state.value.signedIn) requestChangeSync() }
         }
     }
 
@@ -261,11 +261,30 @@ class SyncManager(
     }
 
     /** Syncs soon (changes made in quick succession go together). */
+    private var lastAutoSyncAt = 0L
+
+    /**
+     * Sync after a change on this device, at most once a minute. While watching, progress is saved
+     * every few seconds; syncing each save kept the radio awake for the whole episode.
+     * [flush] sends anything still waiting when the app goes to the background.
+     */
+    private fun requestChangeSync() {
+        if (pending?.isActive == true) return
+        val wait = (lastAutoSyncAt + AUTO_SYNC_GAP_MS - System.currentTimeMillis()).coerceAtLeast(500)
+        requestSync(wait)
+    }
+
+    /** Sends waiting changes now, e.g. when the app leaves the screen. */
+    fun flush() {
+        if (pending?.isActive == true) requestSync(0)
+    }
+
     fun requestSync(delayMs: Long = 500) {
         if (!_state.value.signedIn) return
         pending?.cancel()
         pending = scope.launch {
             delay(delayMs)
+            lastAutoSyncAt = System.currentTimeMillis()
             runCatching { syncNow() }
         }
     }
@@ -388,6 +407,7 @@ class SyncManager(
     }
 
     companion object {
+        private const val AUTO_SYNC_GAP_MS = 60_000L
         const val NO_SUCH_PROFILE = "No such profile"
         const val CODE_EXPIRED = "This code has expired. Get a new one."
         const val UNAUTHORIZED = "Signed out of the sync server. Sign in again."

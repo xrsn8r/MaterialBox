@@ -625,8 +625,13 @@ fun PlayerScreen(
     // Periodic progress save so a crash or kill doesn't lose the resume point.
     LaunchedEffect(controller) {
         val req = request
+        var lastSaved = -1L
         while (true) {
             delay(10_000)
+            // Paused or stalled: nothing new to save (saves also trigger a sync).
+            val pos = controller.state.value.positionMs
+            if (pos == lastSaved) continue
+            lastSaved = pos
             saveProgress(controller, req)
         }
     }

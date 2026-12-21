@@ -34,6 +34,12 @@ class TvActivity : ComponentActivity() {
         super.onResume()
         val container = (application as MaterialBoxApp).container
         container.updates.onResume()
+        container.updates.checkOnLaunch(minGapMs = 30 * 60_000L)
         container.sync.requestSync()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as MaterialBoxApp).container.sync.flush()
     }
 }

@@ -1,5 +1,8 @@
 package app.materialbox.ui.components
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.materialbox.ui.SharedOrigin
 import app.materialbox.ui.sharedArtwork
 import androidx.compose.animation.core.tween
@@ -124,8 +127,10 @@ fun HeroPager(
     val pager = rememberPagerState(initialPage = if (size > 1) size * (LOOPS / 2) else 0) { size * loops }
 
     // Advance every 7 s; touching the pager restarts the timer (settledPage changes).
-    LaunchedEffect(pager.settledPage, size, trailerPlaying, app.materialbox.player.PlayerSession.covering) {
-        if (size < 2 || app.materialbox.player.PlayerSession.covering) return@LaunchedEffect
+    // Only while the app is on screen: no waking up in the background to turn pages nobody sees.
+    val onScreen = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(pager.settledPage, size, trailerPlaying, app.materialbox.player.PlayerSession.covering, onScreen) {
+        if (size < 2 || app.materialbox.player.PlayerSession.covering || !onScreen) return@LaunchedEffect
         delay(if (trailerPlaying) 45_000 else 7_000)
         pager.animateScrollToPage(pager.settledPage + 1)
     }

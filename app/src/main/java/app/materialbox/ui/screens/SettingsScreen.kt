@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.BatterySettings
 import app.materialbox.data.StreamSort
 import app.materialbox.data.StreamPrefs
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -383,6 +384,8 @@ fun SettingsScreen(
             item { MdbListSettings() }
             }
             SettingsCategory.ADVANCED -> {
+            item { SectionTitle("Battery") }
+            item { BatterySettings() }
             item { SectionTitle("Backup") }
             item { BackupSettings() }
             item { MpvConfigSettings() }

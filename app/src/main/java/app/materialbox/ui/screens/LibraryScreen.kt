@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -289,8 +292,10 @@ private fun DownloadsTab(contentPadding: PaddingValues, onPlay: () -> Unit) {
     val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     // DownloadManager has no change callback; poll while this tab is open.
-    val statuses by produceState(emptyMap<Long, DownloadStatus>(), records) {
+    val onScreen = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    val statuses by produceState(emptyMap<Long, DownloadStatus>(), records, onScreen) {
         while (true) {
+            if (!onScreen) { value = withContext(Dispatchers.IO) { container.downloads.statuses(records) }; break }
             value = withContext(Dispatchers.IO) { container.downloads.statuses(records) }
             // Fast while something is downloading, slow otherwise.
             delay(if (value.values.any { it.state == DownloadStatus.State.RUNNING || it.state == DownloadStatus.State.QUEUED }) 1_000 else 5_000)

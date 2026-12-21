@@ -1,5 +1,13 @@
 package app.materialbox.ui.components
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
@@ -60,6 +68,21 @@ internal fun trailerHtml(youtubeId: String): String {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun HeroTrailer(youtubeId: String, onPlaying: () -> Unit, onFailed: () -> Unit, modifier: Modifier = Modifier) {
+    // Pause the trailer (and its JavaScript) while the app is in the background.
+    var view by remember { mutableStateOf<WebView?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, view) {
+        val v = view
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> v?.onPause()
+                Lifecycle.Event.ON_RESUME -> v?.onResume()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -84,7 +107,7 @@ fun HeroTrailer(youtubeId: String, onPlaying: () -> Unit, onFailed: () -> Unit, 
                 }, "Bridge")
                 // A real origin: YouTube refuses embeds that don't identify where they're shown.
                 loadDataWithBaseURL("https://materialbox.app/", trailerHtml(youtubeId), "text/html", "utf-8", null)
-            }
+            }.also { view = it }
         },
         onRelease = { it.stopLoading(); it.destroy() },
     )
