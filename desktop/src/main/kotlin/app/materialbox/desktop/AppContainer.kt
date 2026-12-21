@@ -40,6 +40,7 @@ class AppContainer(dir: File = dataDir()) {
     val prefs = JsonPrefStore(File(dir, "prefs.json"))
     val addons = AddonStore(prefs, stremio)
     val content = ContentRepository(stremio, addons)
+    val tmdb = TmdbArt(prefs, http)
     val streams = StreamRepository(stremio)
     val library = LibraryStore(prefs, stremio.json)
     val settings = SettingsStore(prefs, stremio.json)

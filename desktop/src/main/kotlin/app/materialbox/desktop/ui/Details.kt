@@ -104,9 +104,10 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 140.dp)) {
             item {
                 Box(Modifier.fillMaxWidth().heightIn(min = 420.dp)) {
-                    Backdrop(bg, 520.dp)
+                    val art = rememberTmdbArt(item)
+                    Backdrop(art?.backdrop ?: bg, 520.dp)
                     Column(Modifier.padding(start = 40.dp, top = 150.dp, end = 40.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        val logo = d?.logo ?: item.logo
+                        val logo = d?.logo ?: item.logo ?: art?.logo
                         if (logo != null) AsyncImage(logo, item.title, Modifier.heightIn(max = 120.dp).widthIn(max = 460.dp), filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
                         else Text(item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                         val facts = listOfNotNull(d?.year ?: item.year, d?.runtime, (d?.rating ?: item.rating)?.let { "★ $it" }) + (d?.genres ?: item.genres).take(4)

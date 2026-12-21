@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import okhttp3.ResponseBody.Companion.toResponseBody
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
@@ -139,5 +140,33 @@ class DesktopTest {
         assertEquals("https://image.tmdb.org/t/p/original/abc.jpg",
             app.materialbox.data.HiResArt.backdrop("https://image.tmdb.org/t/p/w780/abc.jpg"))
         assertEquals("https://media.kitsu.app/x.jpg", app.materialbox.data.HiResArt.backdrop("https://media.kitsu.app/x.jpg"))
+    }
+
+    /** An anime with a Kitsu ID gets TMDB's full-size, text-free backdrop via ARM → IMDb → TMDB. */
+    @Test fun tmdbArtFindsFullSizeBackdropsForAnime() = runBlocking {
+        val seen = mutableListOf<String>()
+        val http = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url
+            seen += url.encodedPath
+            val body = when {
+                url.host == "arm.haglund.dev" -> """{"imdb":"tt9335498","thetvdb":348545,"themoviedb":85937,"media":"TV"}"""
+                url.encodedPath.endsWith("/find/tt9335498") -> """{"movie_results":[],"tv_results":[{"id":85937}]}"""
+                url.encodedPath.endsWith("/tv/85937/images") -> """{"backdrops":[
+                    {"file_path":"/titled.jpg","iso_639_1":"en","vote_average":9.0},
+                    {"file_path":"/clean.jpg","iso_639_1":null,"vote_average":5.0}],
+                    "logos":[{"file_path":"/logo.png","iso_639_1":"en","vote_average":5.0}]}"""
+                else -> error("unexpected $url")
+            }
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val prefs = JsonPrefStore(java.io.File(tmp(), "prefs.json"))
+        prefs.edit { it["tmdb_key"] = "abc123" }
+        val art = TmdbArt(prefs, http).art(MediaItem("kitsu:47635", "anime", MediaKind.ANIME, "Demon Slayer"))
+        assertEquals("https://image.tmdb.org/t/p/original/clean.jpg", art?.backdrop)
+        assertEquals("https://image.tmdb.org/t/p/w500/logo.png", art?.logo)
+        // Without a key nothing is fetched.
+        prefs.edit { it.remove("tmdb_key") }
+        assertEquals(null, TmdbArt(prefs, http).art(MediaItem("tt1", "movie", MediaKind.MOVIE, "X")))
     }
 }

@@ -104,7 +104,8 @@ fun HomeScreen(nav: Nav) {
             hero?.let { h ->
                 item(key = "hero") {
                     Box(Modifier.fillMaxWidth().height(540.dp)) {
-                        Backdrop(h.background, 540.dp)
+                        val art = rememberTmdbArt(h)
+                        Backdrop(art?.backdrop ?: h.background, 540.dp)
                         Column(Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 24.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             HeroTitle(h)
                             listOfNotNull(h.year, h.genres.take(3).joinToString(" · ").ifBlank { null }, h.rating?.let { "★ $it" }).joinToString("   ").takeIf { it.isNotBlank() }?.let {
@@ -263,7 +264,8 @@ private fun HeroTitle(item: MediaItem) {
     val c = LocalContainer.current
     val logo by androidx.compose.runtime.produceState(item.logo ?: heroLogos[item.id], item.id) {
         if (value == null) {
-            runCatching { c.content.details(item).logo }.getOrNull()?.let { heroLogos[item.id] = it; value = it }
+            (runCatching { c.content.details(item).logo }.getOrNull() ?: c.tmdb.art(item)?.logo)
+                ?.let { heroLogos[item.id] = it; value = it }
         }
     }
     var failed by remember(logo) { mutableStateOf(false) }
@@ -279,4 +281,13 @@ private fun HeroTitle(item: MediaItem) {
     } else {
         Text(item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 2)
     }
+}
+
+
+/** TMDB's full-size artwork for a title (null until loaded, or without a TMDB key). */
+@Composable
+fun rememberTmdbArt(item: MediaItem): app.materialbox.desktop.TmdbArt.Art? {
+    val c = LocalContainer.current
+    val art by androidx.compose.runtime.produceState<app.materialbox.desktop.TmdbArt.Art?>(null, item.id) { value = c.tmdb.art(item) }
+    return art
 }
