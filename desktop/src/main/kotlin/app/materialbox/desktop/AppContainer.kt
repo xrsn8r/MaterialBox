@@ -162,6 +162,7 @@ class PlaybackController(private val c: AppContainer) {
             }
             session = s
             VideoSurface.onKey = { k -> s.keypress(k) }
+            VideoSurface.onInput = { cmd -> s.input(*cmd.toTypedArray()) }
             // Play inside the app window; if the video area can't be had, fall back to mpv's own window.
             _showPlayer.value = true
             val wid = withTimeoutOrNull(5_000) { VideoSurface.awaitHandle() }

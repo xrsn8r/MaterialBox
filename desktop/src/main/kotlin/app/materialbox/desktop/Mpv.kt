@@ -153,6 +153,11 @@ class MpvSession(
         if (wid != null) {
             args += "--wid=$wid"
             args += "--script-opts=materialbox-embedded=yes"
+            // Embedded, mpv's own window gets no mouse input (on Windows it's disabled outright), so the
+            // app forwards the mouse itself (see input()). Ignore anything mpv might see natively so
+            // nothing arrives twice, and don't let a drag try to move the app window.
+            args += "--input-cursor=no"
+            args += "--window-dragging=no"
         } else if (fullscreen) args += "--fullscreen"
         if (startMs > 5_000) args += "--start=${startMs / 1000}"
         configFile(extraConfig)?.let { args += "--include=${it.absolutePath}" }
@@ -163,6 +168,7 @@ class MpvSession(
         process = p
         _state.value = MpvState(running = true, positionMs = startMs)
         scope.launch(Dispatchers.IO) { listen() }
+        scope.launch(Dispatchers.IO) { pumpInput() }
         scope.launch(Dispatchers.IO) {
             p.waitFor()
             val last = _state.value.copy(running = false)
@@ -195,7 +201,11 @@ class MpvSession(
     fun seekBy(ms: Long) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("seek"), JsonPrimitive((ms / 1000.0).toString()), JsonPrimitive("relative"), JsonPrimitive("exact")))) }
 
     /** Presses a key in the player, so the app window's keyboard reaches the controls. */
-    fun keypress(key: String) = scope.launch(Dispatchers.IO) { command(JsonArray(listOf(JsonPrimitive("keypress"), JsonPrimitive(key)))) }
+    fun keypress(key: String) = input("keypress", key)
+
+    /** Keyboard and mouse input from the app's video area, sent strictly in order (a click must follow its move). */
+    private val inputs = kotlinx.coroutines.channels.Channel<List<String>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    fun input(vararg cmd: String) { inputs.trySend(cmd.toList()) }
 
     /** Updates what the controls show (e.g. after the app window enters or leaves full screen). */
     fun updateInfo(i: PlayerInfo) {
@@ -211,6 +221,43 @@ class MpvSession(
             "fullscreen" to JsonPrimitive(i.fullscreen),
         ))
         command(JsonArray(listOf(JsonPrimitive("script-message"), JsonPrimitive("materialbox-info"), JsonPrimitive(payload.toString()))))
+    }
+
+    /**
+     * Sends keyboard and mouse input over one connection that stays open, in order. Opening a connection
+     * per command is far too slow for the mouse (moves lag, and two clicks never land close enough
+     * together to count as a double-click). Runs of mouse moves are collapsed to the latest one.
+     */
+    private suspend fun pumpInput() {
+        var conn: IpcConnection? = null
+        var reader: BufferedReader? = null
+        fun roundTrip(c: IpcConnection, r: BufferedReader, cmd: JsonArray, id: Int) {
+            send(c.output, cmd, requestId = id)
+            repeat(200) {
+                val line = r.readLine() ?: error("mpv closed the connection")
+                if ("\"request_id\":$id" in line) return
+            }
+        }
+        try {
+            for (first in inputs) {
+                val batch = mutableListOf(first)
+                while (true) batch += inputs.tryReceive().getOrNull() ?: break
+                val cmds = batch.filterIndexed { i, c -> !(c.first() == "mouse" && batch.getOrNull(i + 1)?.first() == "mouse") }
+                for (cmd in cmds) {
+                    if (conn == null) {
+                        conn = connect() ?: break
+                        reader = BufferedReader(InputStreamReader(conn.input, Charsets.UTF_8))
+                        // Only replies on this connection; events go to the listening one.
+                        runCatching { roundTrip(conn, reader, JsonArray(listOf(JsonPrimitive("disable_event"), JsonPrimitive("all"))), 1) }
+                    }
+                    val c = conn ?: break
+                    val ok = runCatching { roundTrip(c, reader!!, JsonArray(cmd.map { JsonPrimitive(it) }), 2) }.isSuccess
+                    if (!ok) { c.close(); conn = null; reader = null }
+                }
+            }
+        } finally {
+            conn?.close()
+        }
     }
 
     private suspend fun connect(): IpcConnection? {

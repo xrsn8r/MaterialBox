@@ -343,10 +343,16 @@ local function click()
 end
 
 mp.add_forced_key_binding("MBTN_LEFT", "mb-click", click)
-mp.add_forced_key_binding("MBTN_LEFT_DBL", "mb-dbl", function()
+local function double_click()
     for _, b in ipairs(buttons) do if inside(b, hover.x, hover.y) then return end end
     toggle_fs()
-end)
+end
+if opts.embedded then
+    -- Inside the app, mpv doesn't see the mouse itself; the app forwards it and reports double-clicks.
+    mp.register_script_message("materialbox-dblclick", double_click)
+else
+    mp.add_forced_key_binding("MBTN_LEFT_DBL", "mb-dbl", double_click)
+end
 mp.add_forced_key_binding("SPACE", "mb-space", function() mp.command("cycle pause"); show() end)
 mp.add_forced_key_binding("k", "mb-k", function() mp.command("cycle pause"); show() end)
 mp.add_forced_key_binding("LEFT", "mb-left", function() mp.commandv("seek", "-10", "relative", "exact"); show() end, { repeatable = true })

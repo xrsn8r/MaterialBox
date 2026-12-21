@@ -209,15 +209,17 @@ class LiveClient(
         cont.invokeOnCancellation { ws.cancel() }
     }
 
-    private fun handle(text: String) {
+    internal fun handle(text: String) {
         val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         when (o["t"]?.jsonPrimitive?.contentOrNull) {
             "presence" -> _devices.value = o["devices"]?.jsonArray.orEmpty().mapNotNull { el ->
                 runCatching {
                     val d = el.jsonObject
+                    val id = d.str("id")!!
+                    val now = d["now"]?.takeIf { it != JsonNull }?.let { runCatching { json.decodeFromJsonElement(NowPlaying.serializer(), it) }.getOrNull() }
                     LiveDevice(
-                        id = d.str("id")!!, name = d.str("name") ?: "Device", kind = d.str("kind") ?: "phone",
-                        now = d["now"]?.takeIf { it != JsonNull }?.let { runCatching { json.decodeFromJsonElement(NowPlaying.serializer(), it) }.getOrNull() },
+                        id = id, name = d.str("name") ?: "Device", kind = d.str("kind") ?: "phone",
+                        now = now?.let { localTime(id, it) },
                         self = d["self"]?.jsonPrimitive?.contentOrNull == "true",
                     )
                 }.getOrNull()
@@ -241,6 +243,21 @@ class LiveClient(
             }
             "error" -> o.str("message")?.let { _errors.tryEmit(it) }
         }
+    }
+
+    /** Sender's stamp → this device's clock when that update first arrived, per device. */
+    private val arrivals = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+
+    /**
+     * Devices' clocks can be seconds apart, so [NowPlaying.atMs] from another device can't be used
+     * with this device's clock (the remote would run ahead while playing and jump back on pause).
+     * Each update is re-stamped with when it arrived here; a repeat of the same update (presence is
+     * re-sent whenever any device changes) keeps its first arrival time.
+     */
+    private fun localTime(deviceId: String, now: NowPlaying): NowPlaying {
+        val prev = arrivals[deviceId]
+        val local = if (prev != null && prev.first == now.atMs) prev.second else System.currentTimeMillis().also { arrivals[deviceId] = now.atMs to it }
+        return now.copy(atMs = local)
     }
 
     /**
