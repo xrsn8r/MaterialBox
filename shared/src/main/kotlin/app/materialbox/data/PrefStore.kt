@@ -1,6 +1,8 @@
 package app.materialbox.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Key/value storage for preferences (String, Boolean, Long, Set<String>), so shared code such as
@@ -28,3 +30,10 @@ operator fun <T> Map<String, Any>.get(key: PrefKey<T>): T? = when (val v = this[
 operator fun <T : Any> MutableMap<String, Any>.set(key: PrefKey<T>, value: T) { this[key.name] = value }
 
 fun MutableMap<String, Any>.remove(key: PrefKey<*>) { remove(key.name) }
+
+/**
+ * One preference, emitted only when it changes. Stores publish every edit (playback progress is
+ * saved every few seconds), so without this each saved second would make every setting and list
+ * decode itself again.
+ */
+fun <T : Any> PrefStore.value(key: PrefKey<T>): Flow<T?> = data.map { it[key] }.distinctUntilChanged()

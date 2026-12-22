@@ -1,7 +1,6 @@
 package app.materialbox.desktop
 
 import app.materialbox.player.ShowTracks
-import app.materialbox.player.TrackChoice
 import app.materialbox.player.TrackInfo
 import app.materialbox.player.TrackMatcher
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +34,7 @@ import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.channels.Channel
 
 /** Where mpv.exe comes from: the user's choice, the copy bundled with the app, or mpv on PATH. */
 object MpvLocator {
@@ -209,7 +209,7 @@ class MpvSession(
     fun keypress(key: String) = input("keypress", key)
 
     /** Keyboard and mouse input from the app's video area, sent strictly in order (a click must follow its move). */
-    private val inputs = kotlinx.coroutines.channels.Channel<List<String>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private val inputs = Channel<List<String>>(Channel.UNLIMITED)
     fun input(vararg cmd: String) { inputs.trySend(cmd.toList()) }
 
     /** Updates what the controls show (e.g. after the app window enters or leaves full screen). */
@@ -383,9 +383,5 @@ class MpvSession(
                 .joinToString(" · ").ifBlank { "Track ${o["id"]}" }
             return TrackInfo(o["id"]?.jsonPrimitive?.contentOrNull ?: "", label, language, o["selected"]?.jsonPrimitive?.booleanOrNull == true)
         }
-
-        /** What to remember for a show after the user changed tracks in mpv. */
-        fun choices(s: MpvState): Pair<TrackChoice?, TrackChoice?> =
-            s.audio?.let(TrackMatcher::choiceFor) to (if (s.subtitlesOff) TrackChoice(off = true) else s.subtitle?.let(TrackMatcher::choiceFor))
     }
 }

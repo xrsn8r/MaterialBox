@@ -16,12 +16,18 @@ import androidx.compose.runtime.mutableStateOf
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.AppRoot
 import app.materialbox.ui.MaterialBoxTheme
+import android.app.UiModeManager
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import app.materialbox.data.model.MediaItem
+import app.materialbox.tv.TvActivity
+import app.materialbox.widget.ContinueWatchingWidget
 
 class MainActivity : ComponentActivity() {
 
     /** stremio:// link waiting for the user to confirm installing it. */
     private val pendingAddon = mutableStateOf<String?>(null)
-    private val pendingOpen = mutableStateOf<app.materialbox.data.model.MediaItem?>(null)
+    private val pendingOpen = mutableStateOf<MediaItem?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(0, 0))
@@ -35,7 +41,7 @@ class MainActivity : ComponentActivity() {
         // On a TV, always use the TV interface, however the app was opened (e.g. Downloader's
         // "Open" button or the Apps list start this activity, not the TV launcher entry).
         if (isTelevision()) {
-            startActivity(Intent(this, app.materialbox.tv.TvActivity::class.java))
+            startActivity(Intent(this, TvActivity::class.java))
             finish()
             return
         }
@@ -68,9 +74,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isTelevision(): Boolean =
-        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
-            (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
-            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+        (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION ||
+            (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
     override fun onStart() {
         super.onStart()
@@ -100,10 +106,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         // From the Continue watching widget: open that title's page.
-        intent?.getStringExtra(app.materialbox.widget.ContinueWatchingWidget.EXTRA_OPEN_ITEM)?.let { raw ->
-            runCatching { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(app.materialbox.data.model.MediaItem.serializer(), raw) }
+        intent?.getStringExtra(ContinueWatchingWidget.EXTRA_OPEN_ITEM)?.let { raw ->
+            runCatching { (application as MaterialBoxApp).container.stremio.json.decodeFromString(MediaItem.serializer(), raw) }
                 .getOrNull()?.let { pendingOpen.value = it }
-            intent.removeExtra(app.materialbox.widget.ContinueWatchingWidget.EXTRA_OPEN_ITEM)
+            intent.removeExtra(ContinueWatchingWidget.EXTRA_OPEN_ITEM)
             return
         }
         val data = intent?.data ?: return

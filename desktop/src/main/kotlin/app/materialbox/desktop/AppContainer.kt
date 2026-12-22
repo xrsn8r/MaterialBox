@@ -1,5 +1,8 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.TmdbRepository
+import app.materialbox.data.LibraryRepository
+import app.materialbox.data.AddonRepository
 import app.materialbox.data.MdbListRepository
 import app.materialbox.data.SimklRepository
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,7 +17,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import app.materialbox.data.live.LiveClient
 import app.materialbox.data.StreamFacts
 import app.materialbox.data.StreamHabit
-import app.materialbox.data.StreamPrefs
 import app.materialbox.data.StreamRanking
 import app.materialbox.desktop.ui.Accent
 import app.materialbox.desktop.ui.schemeFor
@@ -58,15 +60,15 @@ class AppContainer(dir: File = dataDir()) {
         .build()
     val stremio = StremioClient(http)
     val prefs = JsonPrefStore(File(dir, "prefs.json"))
-    val addons = AddonStore(prefs, stremio)
+    val addons = AddonRepository(prefs, stremio)
     val content = ContentRepository(stremio, addons)
-    val tmdb = TmdbArt(prefs, http)
     val streams = StreamRepository(stremio)
-    val library = LibraryStore(prefs, stremio.json)
-    val settings = SettingsStore(prefs, stremio.json)
+    val library = LibraryRepository(prefs, stremio.json)
+    val settings = DesktopSettings(prefs)
     val sync = SyncManager(prefs, dir, deviceName = ::deviceName, http, stremio.json, scope, onAddonsChanged = { addons.syncManifests() })
     val player = PlaybackController(this)
     val anime = AnimeMapping(http)
+    val tmdb = TmdbRepository(prefs, http, anime, backdropSize = "original")
     val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
     /** Simkl is a tracker only: watched episodes and watchlist additions are sent, nothing is read back. */
     val simkl = SimklRepository(prefs, http, anime, BuildInfo.SIMKL_CLIENT_ID)
@@ -285,7 +287,7 @@ class PlaybackController(private val c: AppContainer) {
             val pos = if (end.ended) end.durationMs else end.positionMs
             save(details, episode, pos, end.durationMs)
         }
-        val done = end.ended || (end.durationMs > 0 && end.positionMs.toFloat() / end.durationMs >= LibraryStore.WATCHED_AT)
+        val done = end.ended || (end.durationMs > 0 && end.positionMs.toFloat() / end.durationMs >= LibraryRepository.WATCHED_AT)
         val next = if (done) nextEpisode(details, episode) else null
         _now.value = _now.value?.copy(finished = true, next = next)
         // Settings → Playback → Autoplay next episode: when an episode plays to the end, the next one starts.

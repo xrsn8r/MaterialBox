@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -87,6 +85,13 @@ import app.materialbox.ui.deviceIcon
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import android.os.Build
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.materialbox.ui.ArtworkTheme
+import app.materialbox.ui.rememberArtworkSeed
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
 
 /**
  * The phone controlling another device's player (Play on TV). Shown as a full portrait page with
@@ -181,7 +186,7 @@ internal fun SwitchDeviceDialog(
  * and fully when something is sent to the TV from this phone.
  */
 @Composable
-fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp, hazeState: dev.chrisbanes.haze.HazeState? = null) {
+fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp, hazeState: HazeState? = null) {
     val container = LocalAppContainer.current
     val live = container.live
     val devices by live.devices.collectAsStateWithLifecycle()
@@ -208,8 +213,8 @@ fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp, hazeState
     LaunchedEffect(Unit) { while (true) { delay(500); tick = System.currentTimeMillis() } }
 
     // The show's own colours (like its details page), not whatever the Home hero shows.
-    val seed = app.materialbox.ui.rememberArtworkSeed(device?.now?.item?.let { it.background ?: it.poster })
-    app.materialbox.ui.ArtworkTheme(seed) {
+    val seed = rememberArtworkSeed(device?.now?.item?.let { it.background ?: it.poster })
+    ArtworkTheme(seed) {
         AnimatedContent(
         RemoteSession.expanded,
         transitionSpec = { (slideInVertically { it / 3 } + fadeIn()) togetherWith (slideOutVertically { it / 3 } + fadeOut()) },
@@ -222,12 +227,12 @@ fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp, hazeState
 }
 
 @Composable
-private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeState: dev.chrisbanes.haze.HazeState?, modifier: Modifier) {
+private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeState: HazeState?, modifier: Modifier) {
     val live = LocalAppContainer.current.live
     val now = device?.now
     // Frosted glass like the nav bar and the phone's own mini-player (Android 16+; solid elsewhere).
     val shape = RoundedCornerShape(20.dp)
-    val glass = hazeState != null && android.os.Build.VERSION.SDK_INT >= 36
+    val glass = hazeState != null && Build.VERSION.SDK_INT >= 36
     Surface(
         onClick = { RemoteSession.expanded = true },
         shape = shape,
@@ -236,7 +241,7 @@ private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeSta
         shadowElevation = if (glass) 0.dp else 8.dp,
         modifier = modifier.fillMaxWidth().height(64.dp).then(
             if (glass) Modifier.clip(shape)
-                .hazeBlur(dev.chrisbanes.haze.HazeInput.Sources(hazeState!!), dev.chrisbanes.haze.blur.materials.HazeMaterials.thin(MaterialTheme.colorScheme.surfaceContainer))
+                .hazeBlur(HazeInput.Sources(hazeState!!), HazeMaterials.thin(MaterialTheme.colorScheme.surfaceContainer))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
             else Modifier
         ),
@@ -395,7 +400,7 @@ private fun RemoteControls(now: NowPlaying, tick: Long, send: (RemoteCommand) ->
 }
 
 @Composable
-private fun BottomAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun BottomAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp).alpha(if (enabled) 1f else 0.35f),
         horizontalAlignment = Alignment.CenterHorizontally,

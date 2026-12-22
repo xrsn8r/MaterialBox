@@ -5,6 +5,8 @@ import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.StreamOption
 import kotlinx.coroutines.flow.first
+import android.net.Uri
+import app.materialbox.data.StreamRanking
 
 /** Builds player requests, for the details page and for Up Next. */
 object PlaybackPlanner {
@@ -49,14 +51,14 @@ object PlaybackPlanner {
      */
     suspend fun forEpisode(container: AppContainer, current: PlaybackRequest, details: Details, episode: EpisodeItem): PlaybackRequest? {
         container.downloads.completedFile(container.downloads.records.first(), details.item.id, episode.videoId)?.let { (record, file) ->
-            val local = StreamOption("Downloaded", "Play offline", record.fileName, android.net.Uri.fromFile(file).toString(), null, emptyMap(), record.subtitles, null)
+            val local = StreamOption("Downloaded", "Play offline", record.fileName, Uri.fromFile(file).toString(), null, emptyMap(), record.subtitles, null)
             return request(container, details, episode, local).copy(engine = current.engine)
         }
         val addons = container.addons.addons.first()
         if (addons.isEmpty()) return null
         val options = runCatching { container.streams.streams(addons, details, episode).options }.getOrNull() ?: return null
         // Stay within the stream filters when switching episodes, unless nothing passes them.
-        val filtered = app.materialbox.data.StreamRanking.apply(options, container.settings.streamPrefs.first()).ifEmpty { options }
+        val filtered = StreamRanking.apply(options, container.settings.streamPrefs.first()).ifEmpty { options }
         val pick = StreamMatcher.best(current.source, filtered) ?: return null
         return request(container, details, episode, pick).copy(engine = current.engine)
     }

@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import app.materialbox.ui.sharedArtwork
 import app.materialbox.ui.SharedOrigin
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +42,15 @@ import androidx.compose.ui.unit.dp
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import coil3.compose.AsyncImage
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.materialbox.data.Failure
 
 /** Loading / error / content for screens backed by one request. */
 sealed interface UiState<out T> {
@@ -89,7 +97,7 @@ fun ErrorBox(
 fun ErrorBox(error: UiState.Error, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) =
     ErrorBox(error.message, onRetry, modifier, error.title, error.offline)
 
-fun app.materialbox.data.Failure.toUi() = UiState.Error(message, title, offline)
+fun Failure.toUi() = UiState.Error(message, title, offline)
 
 @Composable
 fun PosterCard(
@@ -151,7 +159,7 @@ fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Mod
 /** A friendly empty screen: an icon in a soft circle, a title and a short explanation. */
 @Composable
 fun EmptyState(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     message: String,
     modifier: Modifier = Modifier,
@@ -165,7 +173,7 @@ fun EmptyState(
         Box(
             Modifier
                 .size(88.dp)
-                .background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.CircleShape),
+                .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(40.dp))
@@ -183,14 +191,14 @@ fun EmptyState(
 
 /** A softly pulsing placeholder block for content that's still loading. */
 @Composable
-fun Placeholder(modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.medium) {
-    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "placeholder")
+fun Placeholder(modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium) {
+    val pulse = rememberInfiniteTransition(label = "placeholder")
     val alpha by pulse.animateFloat(
         initialValue = 0.45f,
         targetValue = 0.9f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            androidx.compose.animation.core.tween(900),
-            androidx.compose.animation.core.RepeatMode.Reverse,
+        animationSpec = infiniteRepeatable(
+            tween(900),
+            RepeatMode.Reverse,
         ),
         label = "alpha",
     )
@@ -199,12 +207,12 @@ fun Placeholder(modifier: Modifier = Modifier, shape: androidx.compose.ui.graphi
 
 /** Rows of poster placeholders, for Home and search while they load. */
 @Composable
-fun PosterRowsPlaceholder(modifier: Modifier = Modifier, rows: Int = 3, posterWidth: androidx.compose.ui.unit.Dp = 120.dp) {
+fun PosterRowsPlaceholder(modifier: Modifier = Modifier, rows: Int = 3, posterWidth: Dp = 120.dp) {
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         repeat(rows) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Placeholder(Modifier.padding(start = 16.dp).width(140.dp).height(20.dp), MaterialTheme.shapes.small)
-                androidx.compose.foundation.layout.Row(
+                Row(
                     Modifier.padding(start = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

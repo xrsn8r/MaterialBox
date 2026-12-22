@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.TmdbArt
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -36,18 +37,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +72,16 @@ import app.materialbox.data.NoAddonsException
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaKind
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import app.materialbox.data.arrangeByOrder
+import app.materialbox.data.featuredItems
+import coil3.compose.AsyncImage
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.delay
 
 /** Home rows survive switching tabs; reloaded by the refresh button or after a sync. */
 internal object HomeState {
@@ -89,7 +97,7 @@ fun HomeScreen(nav: Nav) {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val history by c.library.history.collectAsState(emptyList())
-    val hidden by c.library.hidden.collectAsState(emptySet())
+    val hidden by c.library.continueHidden.collectAsState(emptySet())
     val addons by c.addons.addons.collectAsState(emptyList())
     fun load() {
         if (HomeState.loading) return
@@ -112,8 +120,8 @@ fun HomeScreen(nav: Nav) {
     val heroHidden = hiddenHeroes ?: return
     val allRows = HomeState.rows.orEmpty()
     // Settings → Home screen: row order and hidden rows; the banner takes from its own chosen catalogs.
-    val rows = app.materialbox.data.arrangeByOrder(allRows, rowOrder) { it.key }.filter { it.key !in rowsHidden }
-    val featured = app.materialbox.data.featuredItems(allRows.filter { it.key !in heroHidden })
+    val rows = arrangeByOrder(allRows, rowOrder) { it.key }.filter { it.key !in rowsHidden }
+    val featured = featuredItems(allRows.filter { it.key !in heroHidden })
 
     when {
         HomeState.error == "NO_ADDONS" -> Empty("Add an addon to get started", "MaterialBox shows catalogs, details and streams from your Stremio addons, such as AIOStreams. Add one in Settings, or sign in to your server to bring your addons across.") {
@@ -127,7 +135,7 @@ fun HomeScreen(nav: Nav) {
                 ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
                     ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
                         IconButton(onClick = { scope.launch { c.library.removeFromContinue(e.item.id) } }) {
-                            Icon(Icons.Rounded.Close, "Remove from Continue watching", tint = androidx.compose.ui.graphics.Color.White)
+                            Icon(Icons.Rounded.Close, "Remove from Continue watching", tint = Color.White)
                         }
                     }
                 }
@@ -153,7 +161,7 @@ internal fun HeroCarousel(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
     val playerOpen by LocalContainer.current.player.showPlayer.collectAsState()
     LaunchedEffect(items, index, hovered, minimised, playerOpen) {
         if (items.size < 2 || hovered || minimised || playerOpen) return@LaunchedEffect
-        kotlinx.coroutines.delay(7_000)
+        delay(7_000)
         show(index + 1)
     }
     Box(Modifier.fillMaxWidth().height(540.dp)) {
@@ -193,7 +201,7 @@ fun Empty(title: String, body: String, action: @Composable () -> Unit = {}) {
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Column(Modifier.widthIn(max = 520.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Spacer(Modifier.height(4.dp))
             action()
         }
@@ -264,7 +272,7 @@ fun SearchScreen(nav: Nav) {
 
 private object SearchState {
     var query = ""
-    var results by mutableStateOf<List<app.materialbox.data.model.MediaItem>?>(null)
+    var results by mutableStateOf<List<MediaItem>?>(null)
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 }
@@ -278,7 +286,7 @@ fun LibraryScreen(nav: Nav) {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val history by c.library.history.collectAsState(emptyList())
-    val hidden by c.library.hidden.collectAsState(emptySet())
+    val hidden by c.library.continueHidden.collectAsState(emptySet())
     val watchlist by c.library.watchlist.collectAsState(emptyList())
     val log by c.library.log.collectAsState(emptyList())
     val cont = history.filter { it.progress <= 0.95f && it.item.id !in hidden }
@@ -291,7 +299,7 @@ fun LibraryScreen(nav: Nav) {
             ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
                 ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
                     IconButton(onClick = { scope.launch { c.library.removeFromContinue(e.item.id) } }) {
-                        Icon(Icons.Rounded.Close, "Remove", tint = androidx.compose.ui.graphics.Color.White)
+                        Icon(Icons.Rounded.Close, "Remove", tint = Color.White)
                     }
                 }
             }
@@ -307,7 +315,7 @@ fun LibraryScreen(nav: Nav) {
 
 
 /** Logos the addon gives on a title's details page, kept so the banner doesn't fetch them twice. */
-private val heroLogos = java.util.concurrent.ConcurrentHashMap<String, String>()
+private val heroLogos = ConcurrentHashMap<String, String>()
 
 /**
  * The banner's title as the show's stylised logo, like the details page. Catalog entries rarely
@@ -320,10 +328,10 @@ private fun HeroTitle(item: MediaItem) {
     var failed by remember(logo) { mutableStateOf(false) }
     val url = logo
     if (url != null && !failed) {
-        coil3.compose.AsyncImage(
+        AsyncImage(
             url, item.title,
             Modifier.heightIn(max = 130.dp).widthIn(max = 480.dp),
-            filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            filterQuality = FilterQuality.High, contentScale = ContentScale.Fit,
             alignment = Alignment.CenterStart,
             onError = { failed = true },
         )
@@ -338,7 +346,7 @@ internal fun rememberHeroLogo(item: MediaItem): String? {
     val c = LocalContainer.current
     // produceState keeps its old value when its key changes, so start afresh for each title.
     return androidx.compose.runtime.key(item.id) {
-        val logo by androidx.compose.runtime.produceState(item.logo ?: heroLogos[item.id], item.id) {
+        val logo by produceState(item.logo ?: heroLogos[item.id], item.id) {
             if (value == null) {
                 (runCatching { c.content.details(item).logo }.getOrNull() ?: c.tmdb.art(item)?.logo)
                     ?.let { heroLogos[item.id] = it; value = it }
@@ -350,10 +358,10 @@ internal fun rememberHeroLogo(item: MediaItem): String? {
 
 /** TMDB's full-size artwork for a title (null until loaded, or without a TMDB key). */
 @Composable
-fun rememberTmdbArt(item: MediaItem): app.materialbox.desktop.TmdbArt.Art? {
+fun rememberTmdbArt(item: MediaItem): TmdbArt? {
     val c = LocalContainer.current
     return androidx.compose.runtime.key(item.id) {
-        val art by androidx.compose.runtime.produceState<app.materialbox.desktop.TmdbArt.Art?>(null, item.id) { value = c.tmdb.art(item) }
+        val art by produceState<TmdbArt?>(null, item.id) { value = c.tmdb.art(item) }
         art
     }
 }

@@ -374,7 +374,7 @@ private fun validate(req: SyncRequest, json: Json) {
         require(c.key.isNotEmpty() && c.key.length <= Limits.MAX_KEY) { "Bad key" }
         require(c.updatedAt > 0) { "Bad updatedAt" }
         c.value?.let { v ->
-            require(json.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), v).length <= Limits.MAX_VALUE_CHARS) { "Value too large" }
+            require(json.encodeToString(JsonElement.serializer(), v).length <= Limits.MAX_VALUE_CHARS) { "Value too large" }
         }
     }
 }

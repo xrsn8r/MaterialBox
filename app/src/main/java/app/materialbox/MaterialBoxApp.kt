@@ -1,5 +1,6 @@
 package app.materialbox
 
+import app.materialbox.data.PhoneSettings
 import kotlinx.coroutines.flow.first
 import app.materialbox.BuildConfig
 import app.materialbox.data.DetailsCache
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import app.materialbox.data.ContentRepository
 import app.materialbox.data.LibraryRepository
-import app.materialbox.data.SettingsRepository
 import app.materialbox.data.StreamRepository
 import app.materialbox.data.TmdbRepository
 import app.materialbox.data.SkipTimesRepository
@@ -43,6 +43,9 @@ import okhttp3.Cache
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
+import android.content.Context
+import android.content.pm.PackageManager
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
@@ -50,7 +53,7 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
 
     // Installed here rather than in onCreate so crashes in library start-up code (content
     // providers such as androidx.startup run between the two) still reach the crash screen.
-    override fun attachBaseContext(base: android.content.Context) {
+    override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         CrashReporter.install(this)
     }
@@ -82,26 +85,28 @@ class AppContainer(app: Application) {
         .build()
 
     val stremio = StremioClient(http)
-    val addons = AddonRepository(app, stremio)
+    /** Everything saved in preferences goes through this one store, as on Windows. */
+    private val prefs = DataStorePrefStore(app.dataStore)
+    val addons = AddonRepository(prefs, stremio)
     val content = ContentRepository(stremio, addons)
     val homeCache = HomeCache(app, stremio.json)
     val detailsCache = DetailsCache(app, stremio.json)
     val network = NetworkMonitor(app)
     val sync = SyncManager(
-        DataStorePrefStore(app.dataStore), app.filesDir,
+        prefs, app.filesDir,
         deviceName = { "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}".trim() },
         http, stremio.json, appScope, onAddonsChanged = { addons.syncManifests() },
     )
-    val isTv: Boolean = app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val isTv: Boolean = app.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     /** Live link to the account's other devices: the remote, Play on TV, Watch Together. */
     val live = LiveClient(http, stremio.json, appScope, if (isTv) "tv" else "phone") { sync.liveCredentials() }
     val streams = StreamRepository(stremio)
-    val settings = SettingsRepository(app)
-    val library = LibraryRepository(app, stremio)
-    val tmdb = TmdbRepository(app, http)
-    val mdblist = MdbListRepository(DataStorePrefStore(app.dataStore), http)
+    val settings = PhoneSettings(prefs)
+    val library = LibraryRepository(prefs, stremio.json)
+    val mdblist = MdbListRepository(prefs, http)
     val anime = AnimeMapping(http)
-    val simkl = SimklRepository(DataStorePrefStore(app.dataStore), http, anime, BuildConfig.SIMKL_CLIENT_ID)
+    val tmdb = TmdbRepository(prefs, http, anime)
+    val simkl = SimklRepository(prefs, http, anime, BuildConfig.SIMKL_CLIENT_ID)
     val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
     val calendar = CalendarRepository(content, library)
     val downloads = DownloadRepository(app)
@@ -110,7 +115,7 @@ class AppContainer(app: Application) {
     val updates = UpdateController(app, Updater(app, http), appScope)
 
     /** Short messages from the live features ("Playing on this TV", errors) for a snackbar or toast. */
-    val liveNotices = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val liveNotices = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     init {
         // "Play on TV" (or on this phone) from another device.

@@ -1,9 +1,5 @@
 package app.materialbox.data
 
-import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.Company
 import app.materialbox.data.model.ExtraInfo
@@ -19,7 +15,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -29,17 +25,23 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.io.IOException
 
 /**
  * Optional TMDB enrichment: stylized title logos (and backdrops when the addon has none).
  * Only used when the user saves their own TMDB key in Settings; the key stays on the device.
  * Addon-provided logos always win, so this only fills gaps.
  */
-class TmdbRepository(private val context: Context, private val http: OkHttpClient) {
-
+class TmdbRepository(
+    private val store: PrefStore,
+    private val http: OkHttpClient,
+    private val anime: AnimeMapping,
+    /** TMDB image size for backdrops; a monitor wants "original". */
+    private val backdropSize: String = "w1280",
+) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-    private val keyPref = stringPreferencesKey("tmdb_key")
-    private val enabledPref = booleanPreferencesKey("tmdb_logos")
+    private val keyPref = stringKey("tmdb_key")
+    private val enabledPref = booleanKey("tmdb_logos")
 
     /** Cached per item ID: the chosen artwork, or empty when TMDB has none. */
     private val cache = ConcurrentHashMap<String, TmdbArt>()
@@ -48,12 +50,12 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
         val active: Boolean get() = enabled && key.isNotBlank()
     }
 
-    val settings: Flow<Settings> = context.dataStore.data.map {
-        Settings(it[keyPref].orEmpty(), it[enabledPref] ?: true)
+    val settings: Flow<Settings> = combine(store.value(keyPref), store.value(enabledPref)) { key, on ->
+        Settings(key.orEmpty().trim(), on ?: true)
     }
 
     suspend fun save(key: String, enabled: Boolean) {
-        context.dataStore.edit {
+        store.edit {
             it[keyPref] = key.trim()
             it[enabledPref] = enabled
         }
@@ -62,15 +64,13 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
         resolved.clear()
     }
 
-    /** Logo (and fallback backdrop) for an item, or null if TMDB isn't set up or has none. */
+    /** Logo and backdrop for an item, or null if TMDB isn't set up or has none. */
     suspend fun art(item: MediaItem): TmdbArt? {
         val s = settings.first()
         if (!s.active) return null
-        cache[item.id]?.let { return it.takeUnless { a -> a.isEmpty } }
-        val ref = TmdbMapping.reference(item.id, item.kind) ?: return null
-        val art = runCatching { fetchArt(s.key, item.id, ref) }.getOrNull() ?: return null
-        cache[item.id] = art
-        return art.takeUnless { it.isEmpty }
+        val art = cache[item.id]
+            ?: runCatching { withContext(Dispatchers.IO) { fetchArt(s.key, item) } }.getOrNull()?.also { cache[item.id] = it }
+        return art?.takeUnless { it.isEmpty }
     }
 
     private val infoCache = ConcurrentHashMap<String, ExtraInfo>()
@@ -84,10 +84,9 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
         val s = settings.first()
         if (!s.active) return null
         infoCache[item.id]?.let { return it }
-        val ref = TmdbMapping.reference(item.id, item.kind) ?: return null
         return runCatching {
             withContext(Dispatchers.IO) {
-                val target = resolve(s.key, item.id, ref) ?: return@withContext null
+                val target = resolve(s.key, item) ?: return@withContext null
                 val lang = Locale.getDefault().language
                 val append = if (target.type == "movie") "credits,videos,release_dates,recommendations" else "credits,videos,content_ratings,recommendations"
                 val raw = get(
@@ -132,28 +131,33 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
         }.getOrNull()
     }
 
-    private fun resolve(key: String, itemId: String, ref: TmdbMapping.Ref): TmdbMapping.Ref.Direct? {
-        resolved[itemId]?.let { return it }
-        val target = when (ref) {
-            is TmdbMapping.Ref.Direct -> ref
-            is TmdbMapping.Ref.External -> {
-                val found = get(key, "find/${ref.id}", mapOf("external_source" to ref.source))
-                TmdbMapping.pickFindResult(json.decodeFromString(FindResponse.serializer(), found), ref.preferMovie)
+    /** The TMDB entry for an item, or null if it can't be identified. */
+    private fun resolve(key: String, item: MediaItem): TmdbMapping.Ref.Direct? {
+        resolved[item.id]?.let { return it }
+        // Anime-database IDs (Kitsu, MAL, AniList) are translated first.
+        val refs = TmdbMapping.reference(item.id, item.kind)?.let(::listOf)
+            ?: anime.externalIds(item.id)?.let { TmdbMapping.references(it, item.kind) }.orEmpty()
+        return refs.firstNotNullOfOrNull { ref ->
+            when (ref) {
+                is TmdbMapping.Ref.Direct -> ref
+                is TmdbMapping.Ref.External -> {
+                    val found = get(key, "find/${ref.id}", mapOf("external_source" to ref.source))
+                    TmdbMapping.pickFindResult(json.decodeFromString(FindResponse.serializer(), found), ref.preferMovie)
+                }
             }
-        }
-        return target?.also { resolved[itemId] = it }
+        }?.also { resolved[item.id] = it }
     }
 
-    private suspend fun fetchArt(key: String, itemId: String, ref: TmdbMapping.Ref): TmdbArt = withContext(Dispatchers.IO) {
-        val target = resolve(key, itemId, ref) ?: return@withContext TmdbArt(null, null)
+    private fun fetchArt(key: String, item: MediaItem): TmdbArt? {
+        val target = resolve(key, item) ?: return null
         val langs = TmdbMapping.languages(Locale.getDefault().language)
         val images = json.decodeFromString(
             ImagesResponse.serializer(),
             get(key, "${target.type}/${target.id}/images", mapOf("include_image_language" to (langs + "null").joinToString(","))),
         )
-        TmdbArt(
+        return TmdbArt(
             logo = TmdbMapping.pickLogo(images.logos, langs)?.let { IMAGE_BASE + "w500" + it },
-            backdrop = images.backdrops.maxByOrNull { it.voteAverage }?.filePath?.let { IMAGE_BASE + "w1280" + it },
+            backdrop = TmdbMapping.pickBackdrop(images.backdrops)?.let { IMAGE_BASE + backdropSize + it },
         )
     }
 
@@ -166,7 +170,7 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
             if (TmdbMapping.isBearerToken(key)) header("Authorization", "Bearer $key")
         }.build()
         http.newCall(request).execute().use { res ->
-            if (!res.isSuccessful) throw java.io.IOException("TMDB HTTP ${res.code}")
+            if (!res.isSuccessful) throw IOException("TMDB HTTP ${res.code}")
             return res.body.string()
         }
     }
@@ -290,13 +294,10 @@ class TmdbRepository(private val context: Context, private val http: OkHttpClien
     @Serializable
     data class RegionRating(@SerialName("iso_3166_1") val region: String, val rating: String = "")
 
-    private companion object {
-        const val API = "https://api.themoviedb.org/3"
-        const val IMAGE_BASE = "https://image.tmdb.org/t/p/"
-    }
+    private companion object { const val API = "https://api.themoviedb.org/3" }
 }
 
-private const val TMDB_IMAGES = "https://image.tmdb.org/t/p/"
+private const val IMAGE_BASE = "https://image.tmdb.org/t/p/"
 
 data class TmdbArt(val logo: String?, val backdrop: String?) {
     val isEmpty: Boolean get() = logo == null && backdrop == null
@@ -321,6 +322,16 @@ object TmdbMapping {
         else -> null
     }
 
+    /** An anime's IDs elsewhere, best first. */
+    fun references(ids: AnimeMapping.ExternalIds, kind: MediaKind): List<Ref> {
+        val movie = ids.isMovie ?: (kind == MediaKind.MOVIE)
+        return listOfNotNull(
+            ids.imdb?.let { Ref.External(it, "imdb_id", movie) },
+            ids.tvdb?.let { Ref.External(it.toString(), "tvdb_id", preferMovie = false) },
+            ids.tmdb?.let { Ref.Direct(if (movie) "movie" else "tv", it) },
+        )
+    }
+
     fun pickFindResult(found: TmdbRepository.FindResponse, preferMovie: Boolean): Ref.Direct? {
         val movie = found.movies.firstOrNull()?.let { Ref.Direct("movie", it.id) }
         val tv = found.tv.firstOrNull()?.let { Ref.Direct("tv", it.id) }
@@ -328,6 +339,10 @@ object TmdbMapping {
     }
 
     fun languages(deviceLanguage: String): List<String> = listOf(deviceLanguage, "en").distinct()
+
+    /** Text-free backdrops first (they sit behind our own title), then the best rated. */
+    fun pickBackdrop(backdrops: List<TmdbRepository.Image>): String? =
+        backdrops.maxWithOrNull(compareBy({ it.language == null }, { it.voteAverage }))?.filePath
 
     /** Best logo: preferred language first, PNG over SVG (Coil can't draw SVG), then highest rated. */
     fun pickLogo(logos: List<TmdbRepository.Image>, languages: List<String>): String? =
@@ -349,8 +364,8 @@ object TmdbMapping {
             tmdbId = t.id,
             isMovie = isMovie,
             title = title,
-            poster = TMDB_IMAGES + "w342" + poster,
-            backdrop = t.backdropPath?.let { TMDB_IMAGES + "w1280" + it },
+            poster = IMAGE_BASE + "w342" + poster,
+            backdrop = t.backdropPath?.let { IMAGE_BASE + "w1280" + it },
             year = (t.releaseDate ?: t.firstAirDate)?.take(4)?.takeIf { it.length == 4 },
             anime = ANIMATION_GENRE in t.genreIds && t.originalLanguage == "ja",
         )
@@ -416,12 +431,12 @@ object TmdbMapping {
             creators = r.createdBy.map { it.name },
             writers = writers,
             cast = r.credits?.cast.orEmpty().sortedBy { it.order ?: Int.MAX_VALUE }.take(20).map {
-                Person(it.name, it.character?.takeIf { c -> c.isNotBlank() }, it.profilePath?.let { p -> TMDB_IMAGES + "w185" + p })
+                Person(it.name, it.character?.takeIf { c -> c.isNotBlank() }, it.profilePath?.let { p -> IMAGE_BASE + "w185" + p })
             },
             companies = (if (isMovie) r.companies else r.networks + r.companies)
                 .distinctBy { it.name }
                 .take(8)
-                .map { Company(it.name, it.logoPath?.let { p -> TMDB_IMAGES + "w300" + p }) },
+                .map { Company(it.name, it.logoPath?.let { p -> IMAGE_BASE + "w300" + p }) },
             trailers = trailers,
             facts = facts,
         )

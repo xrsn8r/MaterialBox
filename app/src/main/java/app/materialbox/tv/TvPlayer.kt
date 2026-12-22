@@ -97,6 +97,9 @@ import app.materialbox.player.applySubtitleStyle
 import app.materialbox.ui.LocalAppContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import kotlin.math.abs
 
 private const val UP_NEXT_LEAD_MS = 30_000L
 
@@ -136,13 +139,13 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
         var last = -1L
         var moved = false
         while (still < 15 && !moved) {
-            kotlinx.coroutines.delay(1_000)
+            delay(1_000)
             val s = controller.state.value
             if (s.error != null || s.ended) return@LaunchedEffect
             val ready = s.durationMs > 0 && s.isPlaying && !s.isBuffering
             when {
                 !ready -> { still = 0; last = -1 }
-                last >= 0 && kotlin.math.abs(s.positionMs - last) > 300 -> moved = true
+                last >= 0 && abs(s.positionMs - last) > 300 -> moved = true
                 else -> { still++; last = s.positionMs }
             }
         }
@@ -465,7 +468,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
 private val hiddenKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
 
 /** SurfaceView for both engines: the cheapest path, and the one that lets the TV's hardware compose video. */
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@OptIn(UnstableApi::class)
 @Composable
 private fun TvVideoSurface(controller: VideoController) {
     val prefs = LocalAppContainer.current.playerPrefs

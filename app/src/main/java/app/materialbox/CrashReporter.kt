@@ -14,6 +14,14 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 import kotlin.system.exitProcess
+import android.app.UiModeManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import app.materialbox.data.CrashThemePrefs
+import app.materialbox.tv.TvActivity
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Saves uncaught crashes to a file so the next launch can show them, letting the
@@ -63,7 +71,7 @@ class CrashActivity : Activity() {
             setText(report)
             setTextIsSelectable(true)
             textSize = 12f
-            typeface = android.graphics.Typeface.MONOSPACE
+            typeface = Typeface.MONOSPACE
         }
         val title = TextView(this).apply {
             setText("MaterialBox crashed last time.\nCopy this report and send it to the developer.")
@@ -92,8 +100,8 @@ class CrashActivity : Activity() {
             setOnClickListener {
                 CrashReporter.clear(this@CrashActivity)
                 // Back to the TV app on a TV, the phone app otherwise.
-                val tv = (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
-                startActivity(Intent(this@CrashActivity, if (tv) app.materialbox.tv.TvActivity::class.java else MainActivity::class.java))
+                val tv = (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+                startActivity(Intent(this@CrashActivity, if (tv) TvActivity::class.java else MainActivity::class.java))
                 finish()
             }
         }
@@ -107,7 +115,7 @@ class CrashActivity : Activity() {
             addView(text)
         }
         setContentView(ScrollView(this).apply { addView(column) })
-        if (pureBlack) window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
+        if (pureBlack) window.decorView.setBackgroundColor(Color.BLACK)
     }
 
     private var pureBlack = false
@@ -118,12 +126,12 @@ class CrashActivity : Activity() {
      */
     private fun applyAppTheme() {
         val prefs = runCatching {
-            kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeoutOrNull(500) { app.materialbox.data.CrashThemePrefs.read(this@CrashActivity) }
+            runBlocking {
+                withTimeoutOrNull(500) { CrashThemePrefs.read(this@CrashActivity) }
             }
         }.getOrNull() ?: return
-        val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
         val dark = when (prefs.first) { "LIGHT" -> false; "DARK" -> true; else -> systemDark }
         setTheme(if (dark) android.R.style.Theme_DeviceDefault else android.R.style.Theme_DeviceDefault_Light)
         pureBlack = dark && prefs.second

@@ -7,7 +7,6 @@ import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.Season
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

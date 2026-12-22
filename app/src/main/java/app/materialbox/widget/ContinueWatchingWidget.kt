@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
@@ -51,6 +50,8 @@ import coil3.size.Size
 import coil3.toBitmap
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import app.materialbox.data.model.MediaItem
+import kotlinx.serialization.json.Json
 
 /** Home-screen widget: in-progress titles with their progress; tapping one opens its page. */
 class ContinueWatchingWidget : GlanceAppWidget() {
@@ -138,7 +139,7 @@ class ContinueWatchingWidget : GlanceAppWidget() {
                 if (entry != null) {
                     // Unique data so each row gets its own PendingIntent.
                     data = "materialbox://open/${android.net.Uri.encode(entry.item.id)}".toUri()
-                    putExtra(EXTRA_OPEN_ITEM, kotlinx.serialization.json.Json.encodeToString(app.materialbox.data.model.MediaItem.serializer(), entry.item))
+                    putExtra(EXTRA_OPEN_ITEM, Json.encodeToString(MediaItem.serializer(), entry.item))
                 }
             }
 

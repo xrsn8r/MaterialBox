@@ -1,5 +1,9 @@
 package app.materialbox.desktop
 
+import app.materialbox.update.Releases
+import app.materialbox.data.TmdbRepository
+import app.materialbox.data.ThemeMode
+import app.materialbox.data.LibraryRepository
 import okhttp3.ResponseBody.Companion.toResponseBody
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.MediaItem
@@ -10,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -39,7 +44,7 @@ class DesktopTest {
     }
 
     @Test fun recordingProgressFollowsThePhonesRules() = runBlocking {
-        val lib = LibraryStore(JsonPrefStore(tmp().resolve("p.json")), Json)
+        val lib = LibraryRepository(JsonPrefStore(tmp().resolve("p.json")), Json)
         assertFalse(lib.record(WatchEntry(show, "tvdb:1:1:1", "S1 · E1", 60_000, 1_400_000, 1)))
         assertEquals(1, lib.history.first().size)
         assertEquals(60_000, lib.resumePosition(show.id, "tvdb:1:1:1"))
@@ -59,8 +64,8 @@ class DesktopTest {
     }
 
     @Test fun updaterReadsVersionsAndChecksums() {
-        assertTrue(DesktopUpdater.versionCode("v0.20.0")!! > DesktopUpdater.versionCode("0.19.9")!!)
-        assertEquals("abc", DesktopUpdater.expectedChecksum("def  MaterialBox-0.20.0.apk\nabc  MaterialBox-0.20.0.msi\n", "MaterialBox-0.20.0.msi"))
+        assertTrue(Releases.versionCode("v0.20.0")!! > Releases.versionCode("0.19.9")!!)
+        assertEquals("abc", Releases.expectedChecksum("def  MaterialBox-0.20.0.apk\nabc  MaterialBox-0.20.0.msi\n", "MaterialBox-0.20.0.msi"))
     }
 
     /** Drives a real mpv (skipped when mpv isn't installed): plays a 3 s test clip to the end. */
@@ -164,6 +169,25 @@ class DesktopTest {
         System.getenv("MB_SHOTS")?.let { dir -> java.io.File(dir, "desk-rail.png").writeBytes(image.encodeToData()!!.bytes) }
     }
 
+    @Test fun recentSearchesReadBothOldFormats() = runBlocking {
+        val prefs = JsonPrefStore(tmp().resolve("p.json"))
+        val settings = DesktopSettings(prefs)
+        // Windows' old plain lines on top of a list synced from the phone.
+        prefs.edit { it["recent_searches"] = "dune\n[\"frieren\",\"Dune\",\"oshi no ko\"]" }
+        assertEquals(listOf("dune", "frieren", "oshi no ko"), settings.recentSearches.first())
+        settings.addRecentSearch("Suzume")
+        assertEquals("[\"Suzume\",\"dune\",\"frieren\",\"oshi no ko\"]", prefs.data.first()["recent_searches"])
+    }
+
+    @Test fun savingProgressDoesNotReloadUnrelatedSettings() = runBlocking {
+        val prefs = JsonPrefStore(tmp().resolve("p.json"))
+        var emissions = 0
+        val job = launch(kotlinx.coroutines.Dispatchers.Unconfined) { DesktopSettings(prefs).streamPrefs.collect { emissions++ } }
+        repeat(5) { n -> prefs.edit { it["watch_history"] = "[$n]" } }
+        job.cancel()
+        assertEquals(1, emissions)
+    }
+
     @Test fun bannerRotatesThroughTitlesAndWraps() {
         val container = AppContainer(tmp())
         val items = (1..3).map { MediaItem("tt930001$it", "movie", MediaKind.MOVIE, "Title $it", description = "About title $it", background = "https://example.invalid/$it.jpg") }
@@ -242,11 +266,11 @@ class DesktopTest {
         }.build()
         val prefs = JsonPrefStore(java.io.File(tmp(), "prefs.json"))
         prefs.edit { it["tmdb_key"] = "abc123" }
-        val art = TmdbArt(prefs, http).art(MediaItem("kitsu:47635", "anime", MediaKind.ANIME, "Demon Slayer"))
+        val art = TmdbRepository(prefs, http, app.materialbox.data.AnimeMapping(http), "original").art(MediaItem("kitsu:47635", "anime", MediaKind.ANIME, "Demon Slayer"))
         assertEquals("https://image.tmdb.org/t/p/original/clean.jpg", art?.backdrop)
         assertEquals("https://image.tmdb.org/t/p/w500/logo.png", art?.logo)
         // Without a key nothing is fetched.
         prefs.edit { it.remove("tmdb_key") }
-        assertEquals(null, TmdbArt(prefs, http).art(MediaItem("tt1", "movie", MediaKind.MOVIE, "X")))
+        assertEquals(null, TmdbRepository(prefs, http, app.materialbox.data.AnimeMapping(http), "original").art(MediaItem("tt1", "movie", MediaKind.MOVIE, "X")))
     }
 }

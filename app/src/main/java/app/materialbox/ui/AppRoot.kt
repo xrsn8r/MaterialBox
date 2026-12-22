@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import dev.chrisbanes.haze.HazeState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
@@ -89,6 +88,9 @@ import app.materialbox.ui.screens.SettingsScreen
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
+import androidx.navigation.NavBackStackEntry
+import app.materialbox.player.PlaybackHandoff
+import app.materialbox.player.PlaybackLauncher
 
 @Serializable object HomeRoute
 @Serializable object SearchRoute
@@ -320,11 +322,11 @@ fun AppRoot(
     }
     // Play on this phone (from another device) and Watch Together open the player through this.
     DisposableEffect(Unit) {
-        app.materialbox.player.PlaybackLauncher.launch = { req ->
-            app.materialbox.player.PlaybackHandoff.current = req
+        PlaybackLauncher.launch = { req ->
+            PlaybackHandoff.current = req
             PlayerSession.open()
         }
-        onDispose { app.materialbox.player.PlaybackLauncher.launch = null }
+        onDispose { PlaybackLauncher.launch = null }
     }
     LaunchedEffect(Unit) { container.liveNotices.collect { snackbar.showSnackbar(it) } }
 
@@ -404,6 +406,6 @@ private fun AnimatedContentScope.Page(opaque: Boolean = true, content: @Composab
 }
 
 /** True when this details page was opened by tapping its poster (so it animates as a shared element). */
-private fun opensFromPoster(entry: androidx.navigation.NavBackStackEntry): Boolean =
+private fun opensFromPoster(entry: NavBackStackEntry): Boolean =
     SharedOrigin.token != null && entry.destination.hasRoute(DetailsRoute::class) &&
         runCatching { entry.toRoute<DetailsRoute>().id }.getOrNull() == SharedOrigin.itemId

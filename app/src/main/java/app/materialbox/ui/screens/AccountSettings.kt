@@ -49,6 +49,9 @@ import app.materialbox.data.sync.SyncDevice
 import app.materialbox.data.sync.SyncProfile
 import app.materialbox.ui.LocalAppContainer
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import app.materialbox.ui.Biometrics
+import app.materialbox.ui.WatchTogetherSheet
 
 private val PROFILE_COLORS = listOf(0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF7C6F00)
 
@@ -129,7 +132,7 @@ fun AccountSettings() {
             FilledTonalButton(onClick = { pairing = true }) { Text("Sign in a device") }
             var together by remember { mutableStateOf(false) }
             FilledTonalButton(onClick = { together = true }) { Text("Watch Together") }
-            if (together) app.materialbox.ui.WatchTogetherSheet { together = false }
+            if (together) WatchTogetherSheet { together = false }
             if (pairing) ApproveDeviceDialog(onDismiss = { pairing = false }, onApproved = { scope.launch { reload() } })
 
             FingerprintUnlockSetting()
@@ -325,8 +328,8 @@ private fun ApproveDeviceDialog(onDismiss: () -> Unit, onApproved: () -> Unit) {
 /** Device-only switch: unlock PIN-locked profiles with this phone's fingerprint. Hidden when none is enrolled. */
 @Composable
 private fun FingerprintUnlockSetting() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    if (!remember { app.materialbox.ui.Biometrics.available(context) }) return
+    val context = LocalContext.current
+    if (!remember { Biometrics.available(context) }) return
     val settings = LocalAppContainer.current.settings
     val scope = rememberCoroutineScope()
     val on by settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
@@ -341,7 +344,7 @@ private fun FingerprintUnlockSetting() {
         }
         Switch(checked = on, onCheckedChange = { want ->
             if (!want) scope.launch { settings.setBiometricUnlock(false) }
-            else app.materialbox.ui.Biometrics.prompt(context, title = "Turn on fingerprint unlock", cancelLabel = "Cancel") {
+            else Biometrics.prompt(context, title = "Turn on fingerprint unlock", cancelLabel = "Cancel") {
                 scope.launch { settings.setBiometricUnlock(true) }
             }
         })

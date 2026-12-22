@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -20,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.json.JsonPrimitive
 
 /** An anime episode as MyAnimeList numbers it: the MAL entry (one per season or part) and episode within it. */
 data class MalEpisode(val malId: Int, val episode: Int)
@@ -56,13 +58,14 @@ class AnimeMapping(private val http: OkHttpClient) {
         }
     }.getOrNull()
 
-    /** The app's preferred ID for a MAL entry: TVDB (groups seasons) when known, else Kitsu. */
-    suspend fun appIdForMal(malId: Int): String? = runCatching {
-        withContext(Dispatchers.IO) {
-            val ids = arm("myanimelist", malId.toString()) ?: return@withContext null
-            ids.int("thetvdb")?.let { "tvdb:$it" } ?: ids.int("kitsu")?.let { "kitsu:$it" }
-        }
-    }.getOrNull()
+    data class ExternalIds(val imdb: String?, val tvdb: Int?, val tmdb: Int?, val isMovie: Boolean?)
+
+    /** An anime's IDs on IMDb, TVDB and TMDB; null if it isn't an anime ID or can't be looked up. Blocking. */
+    fun externalIds(itemId: String): ExternalIds? {
+        val (source, id) = sourceOf(itemId) ?: return null
+        val ids = arm(source, id) ?: return null
+        return ExternalIds(ids.text("imdb"), ids.int("thetvdb"), ids.int("themoviedb"), ids.text("media")?.equals("MOVIE", ignoreCase = true))
+    }
 
     private fun malIdFor(source: String, id: String): Int? =
         if (source == "myanimelist") id.toIntOrNull() else arm(source, id)?.int("myanimelist")
@@ -83,7 +86,7 @@ class AnimeMapping(private val http: OkHttpClient) {
         if (missing.isNotEmpty()) {
             val query = buildJsonObject {
                 put("query", "query(\$ids:[Int]){Page(perPage:50){media(idMal_in:\$ids,type:ANIME){idMal episodes}}}")
-                putJsonObject("variables") { putJsonArray("ids") { missing.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } } }
+                putJsonObject("variables") { putJsonArray("ids") { missing.forEach { add(JsonPrimitive(it)) } } }
             }
             val request = Request.Builder().url(ANILIST)
                 .post(query.toString().toRequestBody("application/json".toMediaType()))
@@ -131,7 +134,7 @@ class AnimeMapping(private val http: OkHttpClient) {
             TvdbEntry(
                 malId = o.int("myanimelist") ?: return@mapNotNull null,
                 season = o.int("thetvdb-season") ?: return@mapNotNull null,
-                media = (o["media"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
+                media = (o["media"] as? JsonPrimitive)?.content,
             )
         }
 
@@ -158,6 +161,7 @@ class AnimeMapping(private val http: OkHttpClient) {
             return null
         }
 
-        private fun JsonObject.int(key: String): Int? = (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.intOrNull
+        private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+        private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
     }
 }

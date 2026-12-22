@@ -59,11 +59,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.materialbox.AppContainer
-import app.materialbox.data.NoAddonsException
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalAppContainer
-import app.materialbox.ui.components.LoadingBox
 import app.materialbox.ui.components.MediaRow
 import app.materialbox.ui.components.UiState
 import kotlinx.coroutines.FlowPreview
@@ -73,6 +71,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.Dp
 
 class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
@@ -233,7 +232,7 @@ private fun FilterRow(content: @Composable () -> Unit) {
 @Composable
 private fun RecentSearches(
     recent: List<String>,
-    bottom: androidx.compose.ui.unit.Dp,
+    bottom: Dp,
     onPick: (String) -> Unit,
     onRemove: (String) -> Unit,
     onClear: () -> Unit,

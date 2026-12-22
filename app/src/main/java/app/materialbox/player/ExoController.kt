@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import androidx.media3.datasource.HttpDataSource
+import java.util.Locale
 
 @OptIn(UnstableApi::class)
 class ExoController(context: Context, http: OkHttpClient, request: PlaybackRequest) : VideoController {
@@ -138,7 +140,7 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
     }
 
     private fun languageName(code: String): String =
-        java.util.Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
+        Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
 
     override fun release() {
         ticker?.cancel()
@@ -161,7 +163,7 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
     }
 
     private fun describe(error: PlaybackException): String {
-        val http = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+        val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->

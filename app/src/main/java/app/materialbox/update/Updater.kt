@@ -11,26 +11,22 @@ import android.provider.Settings
 import app.materialbox.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import android.os.Build
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** A newer release found on GitHub. */
 data class UpdateInfo(
     val version: String,
-    val versionCode: Int,
     val notes: String,
     val apkUrl: String,
     val apkName: String,
     val sizeBytes: Long,
     val checksumsUrl: String?,
-    val pageUrl: String,
 )
 
 /**
@@ -40,70 +36,16 @@ data class UpdateInfo(
  */
 class Updater(private val context: Context, private val http: OkHttpClient) {
 
-    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+    private val releases = Releases(http)
 
-    @Serializable
-    private data class GhRelease(
-        @SerialName("tag_name") val tag: String,
-        val name: String? = null,
-        val body: String? = null,
-        val draft: Boolean = false,
-        val prerelease: Boolean = false,
-        @SerialName("html_url") val htmlUrl: String,
-        val assets: List<GhAsset> = emptyList(),
-    )
-
-    @Serializable
-    private data class GhAsset(
-        val name: String,
-        val size: Long,
-        @SerialName("browser_download_url") val url: String,
-    )
-
-    /** The release notes published with [version], or null if there are none or GitHub can't be reached. */
-    suspend fun notesFor(version: String): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val request = Request.Builder()
-                .url("https://api.github.com/repos/$REPO/releases/tags/v$version")
-                .header("Accept", "application/vnd.github+json")
-                .build()
-            http.newCall(request).execute().use { res ->
-                if (!res.isSuccessful) return@use null
-                json.decodeFromString(GhRelease.serializer(), res.body.string()).body
-            }
-        }.getOrNull()?.let(::cleanNotes)?.takeIf { it.isNotBlank() }
-    }
+    suspend fun notesFor(version: String): String? = releases.notesFor(version)
 
     /** Returns the newest release if it is newer than the installed version, else null. */
-    suspend fun check(includePrereleases: Boolean = false): UpdateInfo? = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url("https://api.github.com/repos/$REPO/releases?per_page=10")
-            .header("Accept", "application/vnd.github+json")
-            .header("Cache-Control", "no-cache")
-            .build()
-        val releases = http.newCall(request).execute().use { res ->
-            if (!res.isSuccessful) throw IOException("GitHub returned HTTP ${res.code}")
-            json.decodeFromString(ListSerializer(GhRelease.serializer()), res.body.string())
-        }
-        val candidate = releases
-            .filter { !it.draft && (includePrereleases || !it.prerelease) }
-            .mapNotNull { r -> versionCode(r.tag)?.let { r to it } }
-            .maxByOrNull { it.second }
-            ?: return@withContext null
-        val (release, code) = candidate
-        if (code <= BuildConfig.VERSION_CODE) return@withContext null
-        val apk = pickApk(release.assets.map { it.name }, android.os.Build.SUPPORTED_ABIS.toList())
-            ?.let { name -> release.assets.first { it.name == name } } ?: return@withContext null
-        UpdateInfo(
-            version = release.tag.removePrefix("v"),
-            versionCode = code,
-            notes = release.body.orEmpty().trim(),
-            apkUrl = apk.url,
-            apkName = apk.name,
-            sizeBytes = apk.size,
-            checksumsUrl = release.assets.firstOrNull { it.name == "SHA256SUMS.txt" }?.url,
-            pageUrl = release.htmlUrl,
-        )
+    suspend fun check(includePrereleases: Boolean = false): UpdateInfo? {
+        val release = releases.newerThan(BuildConfig.VERSION_CODE, includePrereleases) ?: return null
+        val name = pickApk(release.assets.map { it.name }, Build.SUPPORTED_ABIS.toList())
+        val apk = release.assets.firstOrNull { it.name == name } ?: return null
+        return UpdateInfo(release.version, release.body.orEmpty().trim(), apk.url, apk.name, apk.size, release.checksumsUrl)
     }
 
     /**
@@ -115,7 +57,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         File(context.cacheDir, "updates").deleteRecursively() // leftovers from older versions
         val expected = update.checksumsUrl?.let { url ->
             val sums = http.newCall(Request.Builder().url(url).build()).execute().use { it.body.string() }
-            expectedChecksum(sums, update.apkName) ?: throw IOException("Release checksums don't list ${update.apkName}")
+            Releases.expectedChecksum(sums, update.apkName) ?: throw IOException("Release checksums don't list ${update.apkName}")
         }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -177,16 +119,6 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     companion object {
-        const val REPO = "xrsn8r/MaterialBox"
-
-        /** Same formula as app/build.gradle.kts: v1.2.3 -> 10203. */
-        fun versionCode(tag: String): Int? {
-            val parts = tag.removePrefix("v").split(".", "-").take(3).map { it.toIntOrNull() ?: return null }
-            if (parts.isEmpty()) return null
-            val (major, minor, patch) = (parts + listOf(0, 0, 0)).take(3)
-            return major * 10000 + minor * 100 + patch
-        }
-
         /**
          * The APK for this device: the one built for its preferred processor type (about half the
          * size), else the universal one (named without a processor), else any APK.
@@ -197,13 +129,6 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             val known = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
             return apks.firstOrNull { name -> known.none { name.endsWith(".$it.apk") } } ?: apks.firstOrNull()
         }
-
-        /** Finds the hash for a file in `sha256sum` output ("<hash>  <name>"). */
-        fun expectedChecksum(sums: String, fileName: String): String? =
-            sums.lineSequence()
-                .map { it.trim().split(Regex("\\s+"), limit = 2) }
-                .firstOrNull { it.size == 2 && it[1].removePrefix("*") == fileName }
-                ?.get(0)
     }
 }
 
@@ -227,10 +152,5 @@ class InstallResultReceiver : BroadcastReceiver() {
 }
 
 object UpdateEvents {
-    val failures = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val failures = MutableSharedFlow<String>(extraBufferCapacity = 1)
 }
-
-/** Release notes without GitHub's changelog link. */
-fun cleanNotes(raw: String): String = raw.lines()
-    .filterNot { it.trim().startsWith("**Full Changelog**") }
-    .joinToString("\n").trim()

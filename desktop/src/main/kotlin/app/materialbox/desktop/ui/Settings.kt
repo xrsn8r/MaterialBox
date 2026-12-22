@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.TmdbRepository
 import app.materialbox.data.arrangeByOrder
 import app.materialbox.data.SubEdge
 import app.materialbox.data.SubColor
@@ -79,11 +80,22 @@ import app.materialbox.data.sync.SyncProfile
 import app.materialbox.desktop.BuildInfo
 import app.materialbox.desktop.DesktopUpdater
 import app.materialbox.desktop.MpvLocator
-import app.materialbox.desktop.ThemeMode
+import app.materialbox.data.ThemeMode
 import app.materialbox.player.LanguageOptions
 import kotlinx.coroutines.launch
 import java.awt.FileDialog
 import java.awt.Frame
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import app.materialbox.data.SimklBodies
+import app.materialbox.data.SimklRepository
+import app.materialbox.player.DefaultLanguages
+import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.io.File
+import java.net.URI
+import kotlinx.coroutines.delay
 
 /** Settings → categories, matching the phone (without ambient mode, which is phone-only). */
 internal enum class SettingsCategory(val title: String, val hint: String) {
@@ -271,16 +283,16 @@ private fun SubtitlesSection() {
 private fun TmdbSection() {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
-    val key by c.settings.tmdbKey.collectAsState("")
-    val logos by c.settings.tmdbLogos.collectAsState(true)
+    val tmdb by c.tmdb.settings.collectAsState(TmdbRepository.Settings("", true))
+    val key = tmdb.key
     Hint("Optional. With your own TMDB API key, MaterialBox shows title logos and sharper artwork. The key stays on this computer.")
     var text by remember(key) { mutableStateOf(key) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text("TMDB API key") }, singleLine = true,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-        TextButton(onClick = { scope.launch { c.settings.setTmdbKey(text) } }, enabled = text.trim() != key) { Text("Save") }
+            visualTransformation = PasswordVisualTransformation())
+        TextButton(onClick = { scope.launch { c.tmdb.save(text, tmdb.enabled) } }, enabled = text.trim() != key) { Text("Save") }
     }
-    SwitchRow("Title logos", "Show the title's logo instead of plain text.", logos) { scope.launch { c.settings.setTmdbLogos(it) } }
+    SwitchRow("Title logos", "Show the title's logo instead of plain text.", tmdb.enabled) { scope.launch { c.tmdb.save(key, it) } }
 }
 
 @Composable
@@ -288,7 +300,7 @@ private fun SimklSection() {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val account by c.simkl.account.collectAsState(null)
-    var pin by remember { mutableStateOf<app.materialbox.data.SimklRepository.Pin?>(null) }
+    var pin by remember { mutableStateOf<SimklRepository.Pin?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val acc = account ?: return
     Hint("Simkl is a tracker only: episodes you finish and titles you add to your watchlist are sent to Simkl. Your progress itself syncs through your MaterialBox account.")
@@ -320,24 +332,24 @@ private fun SimklSection() {
 }
 
 @Composable
-private fun SimklPinDialog(pin: app.materialbox.data.SimklRepository.Pin, onDone: () -> Unit) {
+private fun SimklPinDialog(pin: SimklRepository.Pin, onDone: () -> Unit) {
     val c = LocalContainer.current
     var failure by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pin) {
         val deadline = System.currentTimeMillis() + pin.expiresInSec * 1000L
         var interval = pin.intervalSec * 1000L
         while (System.currentTimeMillis() < deadline) {
-            kotlinx.coroutines.delay(interval)
-            when (val r = runCatching { c.simkl.pollPin(pin) }.getOrDefault(app.materialbox.data.SimklBodies.Poll.Pending)) {
-                is app.materialbox.data.SimklBodies.Poll.Approved -> { onDone(); return@LaunchedEffect }
-                app.materialbox.data.SimklBodies.Poll.SlowDown -> interval += 5_000
-                is app.materialbox.data.SimklBodies.Poll.Failed -> { failure = r.message; return@LaunchedEffect }
-                app.materialbox.data.SimklBodies.Poll.Pending -> Unit
+            delay(interval)
+            when (val r = runCatching { c.simkl.pollPin(pin) }.getOrDefault(SimklBodies.Poll.Pending)) {
+                is SimklBodies.Poll.Approved -> { onDone(); return@LaunchedEffect }
+                SimklBodies.Poll.SlowDown -> interval += 5_000
+                is SimklBodies.Poll.Failed -> { failure = r.message; return@LaunchedEffect }
+                SimklBodies.Poll.Pending -> Unit
             }
         }
         failure = "The code expired. Close this and try again."
     }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDone,
         title = { Text("Sign in to Simkl") },
         text = {
@@ -349,8 +361,8 @@ private fun SimklPinDialog(pin: app.materialbox.data.SimklRepository.Pin, onDone
         },
         confirmButton = {
             Button(onClick = {
-                runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(pin.userCode), null) }
-                runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(pin.verificationUrl)) }
+                runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(pin.userCode), null) }
+                runCatching { Desktop.getDesktop().browse(URI(pin.verificationUrl)) }
             }) { Text("Copy code & open") }
         },
         dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
@@ -366,7 +378,7 @@ private fun MdbListSection() {
     Hint("Optional. Adds Rotten Tomatoes, Metacritic, Letterboxd and other scores to details pages. Get a free key at mdblist.com → Preferences → API. The key stays on this computer.")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text("MDBList API key") }, singleLine = true,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            visualTransformation = PasswordVisualTransformation())
         TextButton(onClick = { scope.launch { c.mdblist.saveKey(text) } }, enabled = text.trim() != saved) { Text("Save") }
     }
 }
@@ -473,7 +485,7 @@ private fun AddonsSection() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(a.manifest.name, fontWeight = FontWeight.Medium)
-                Text(runCatching { java.net.URI(a.manifestUrl).host }.getOrNull().orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(runCatching { URI(a.manifestUrl).host }.getOrNull().orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = { scope.launch { c.addons.remove(a.manifestUrl) } }) { Icon(Icons.Rounded.Delete, "Remove ${a.manifest.name}") }
         }
@@ -531,7 +543,7 @@ private fun AppearanceSection() {
 private fun PlaybackSection() {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
-    val langs by c.settings.defaultLanguages.collectAsState(app.materialbox.player.DefaultLanguages())
+    val langs by c.settings.defaultLanguages.collectAsState(DefaultLanguages())
     val mpvPath by c.settings.mpvPath.collectAsState("")
     Hint("Videos play inside the app window with MaterialBox's controls. Space or K pauses, arrows skip 10 seconds, F toggles full screen, N and P change episode, Esc closes.")
     val found = remember(mpvPath) { MpvLocator.find(mpvPath) }
@@ -542,7 +554,7 @@ private fun PlaybackSection() {
         }
         OutlinedButton(onClick = {
             val dialog = FileDialog(null as Frame?, "Choose mpv", FileDialog.LOAD).apply { isVisible = true }
-            val file = dialog.file?.let { java.io.File(dialog.directory, it).absolutePath }
+            val file = dialog.file?.let { File(dialog.directory, it).absolutePath }
             if (file != null) scope.launch { c.settings.setMpvPath(file) }
         }) { Text("Choose…") }
         if (mpvPath.isNotBlank()) TextButton(onClick = { scope.launch { c.settings.setMpvPath("") } }) { Text("Use built-in") }

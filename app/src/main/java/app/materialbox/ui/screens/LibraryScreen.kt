@@ -20,7 +20,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.animation.core.animateFloatAsState
@@ -52,9 +51,6 @@ import android.net.Uri
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -93,7 +89,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -111,6 +106,11 @@ import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.PosterCard
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.ui.graphics.vector.ImageVector
+import java.time.Instant
+import java.time.ZoneId
 
 
 @Composable
@@ -141,7 +141,7 @@ fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, on
     }
 }
 
-private data class LibraryTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+private data class LibraryTab(val label: String, val icon: ImageVector)
 
 private val libraryTabs = listOf(
     LibraryTab("Saved", Icons.Rounded.Bookmarks),
@@ -154,7 +154,7 @@ private val libraryTabs = listOf(
  * M3 Expressive connected button group: the selected tab grows into a pill with its label,
  * the others shrink to icons, and the shapes morph as you switch.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LibraryTabs(selected: Int, onSelect: (Int) -> Unit) {
     Row(
@@ -299,22 +299,7 @@ private fun Header(text: String, count: Int? = null) {
     }
 }
 
-@Composable
-private fun PosterRow(items: List<MediaItem>, onOpen: (MediaItem) -> Unit, onLongClick: ((MediaItem) -> Unit)? = null) {
-    val haptics = LocalHapticFeedback.current
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(items, key = { it.id }) { item ->
-            PosterCard(
-                item,
-                onClick = { onOpen(item) },
-                onLongClick = onLongClick?.let { f -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); f(item) } },
-            )
-        }
-    }
-}
 
-/** A landscape card: artwork, title and episode over a scrim, a wavy progress line and a play button. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ContinueCard(entry: WatchEntry, onOpen: () -> Unit, onRemove: () -> Unit) {
     Card(onClick = onOpen, shape = RoundedCornerShape(28.dp), modifier = Modifier.width(296.dp).height(176.dp)) {
@@ -354,7 +339,7 @@ private fun ContinueCard(entry: WatchEntry, onOpen: () -> Unit, onRemove: () -> 
 
 private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CalendarTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val container = LocalAppContainer.current
@@ -582,7 +567,7 @@ private fun HistoryTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Uni
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryRow(entry: WatchEntry, onClick: () -> Unit, onLongClick: () -> Unit) {
     Row(
@@ -611,16 +596,16 @@ private fun HistoryRow(entry: WatchEntry, onClick: () -> Unit, onLongClick: () -
 }
 
 private fun dayLabel(millis: Long): String {
-    val zone = java.time.ZoneId.systemDefault()
-    val day = java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
-    val today = java.time.LocalDate.now(zone)
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
     return when (day) {
         today -> "Today"
         today.minusDays(1) -> "Yesterday"
-        else -> day.format(java.time.format.DateTimeFormatter.ofPattern(if (day.year == today.year) "EEEE, d MMMM" else "d MMMM yyyy"))
+        else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEEE, d MMMM" else "d MMMM yyyy"))
     }
 }
 
 private fun timeLabel(millis: Long): String =
-    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
-        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalTime()
+        .format(DateTimeFormatter.ofPattern("HH:mm"))

@@ -10,6 +10,7 @@ import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.StreamOption
 import app.materialbox.data.model.SubtitleTrack
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -44,7 +45,7 @@ class DownloadRepository(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val serializer = ListSerializer(DownloadRecord.serializer())
 
-    val records: Flow<List<DownloadRecord>> = context.dataStore.data.map { decode(it[key]) }
+    val records: Flow<List<DownloadRecord>> = context.dataStore.data.map { it[key] }.distinctUntilChanged().map(::decode)
 
     private fun decode(raw: String?): List<DownloadRecord> =
         json.decodeListSafely(DownloadRecord.serializer(), raw)

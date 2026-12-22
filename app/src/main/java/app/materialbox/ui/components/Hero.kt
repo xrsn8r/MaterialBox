@@ -61,6 +61,7 @@ import app.materialbox.data.model.MediaKind
 import app.materialbox.ui.LocalAppContainer
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import app.materialbox.player.PlayerSession
 
 /** TMDB artwork for an item (null until loaded, or when TMDB isn't set up). */
 @Composable
@@ -129,8 +130,8 @@ fun HeroPager(
     // Advance every 7 s; touching the pager restarts the timer (settledPage changes).
     // Only while the app is on screen: no waking up in the background to turn pages nobody sees.
     val onScreen = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(pager.settledPage, size, trailerPlaying, app.materialbox.player.PlayerSession.covering, onScreen) {
-        if (size < 2 || app.materialbox.player.PlayerSession.covering || !onScreen) return@LaunchedEffect
+    LaunchedEffect(pager.settledPage, size, trailerPlaying, PlayerSession.covering, onScreen) {
+        if (size < 2 || PlayerSession.covering || !onScreen) return@LaunchedEffect
         delay(if (trailerPlaying) 45_000 else 7_000)
         pager.animateScrollToPage(pager.settledPage + 1)
     }

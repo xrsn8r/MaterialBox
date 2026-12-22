@@ -67,6 +67,16 @@ import app.materialbox.ui.screens.DetailsViewModel
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import app.materialbox.data.resolveRelated
+import android.widget.Toast
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import app.materialbox.data.StreamRepository
+import app.materialbox.data.model.ExtraInfo
+import app.materialbox.data.model.Person
+import app.materialbox.data.model.RelatedTitle
+import app.materialbox.ui.components.TitleLogo
+import app.materialbox.ui.components.rememberTmdbArt
 
 @Composable
 fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit, onBack: () -> Unit) {
@@ -75,7 +85,7 @@ fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackReq
     val state by vm.details.collectAsStateWithLifecycle()
     val streams by vm.streams.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when (val s = state) {
@@ -88,7 +98,7 @@ fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackReq
                     scope.launch {
                         val found = container.resolveRelated(title)
                         if (found != null) onOpen(found)
-                        else android.widget.Toast.makeText(context, "Couldn't find ${title.title} in your addons", android.widget.Toast.LENGTH_SHORT).show()
+                        else Toast.makeText(context, "Couldn't find ${title.title} in your addons", Toast.LENGTH_SHORT).show()
                     }
                 },
             )
@@ -120,7 +130,7 @@ private fun DetailsBody(
     details: Details,
     vm: DetailsViewModel,
     onPickEpisode: (EpisodeItem) -> Unit,
-    onRelated: (app.materialbox.data.model.RelatedTitle) -> Unit,
+    onRelated: (RelatedTitle) -> Unit,
 ) {
     val tmdb by vm.tmdb.collectAsStateWithLifecycle()
     val ratings by vm.ratings.collectAsStateWithLifecycle()
@@ -161,12 +171,12 @@ private fun DetailsBody(
       // page stays at the top, so the logo and artwork never scroll away.
       Column(Modifier.onFocusChanged { if (it.hasFocus && scroll.value > 0) scrollScope.launch { scroll.animateScrollTo(0) } }) {
         Column(Modifier.padding(start = TvSideMargin).width(560.dp)) {
-            val art = app.materialbox.ui.components.rememberTmdbArt(details.item)
-            app.materialbox.ui.components.TitleLogo(
+            val art = rememberTmdbArt(details.item)
+            TitleLogo(
                 details.item, details.logo ?: details.item.logo ?: art?.logo,
                 maxHeight = 80.dp,
                 textStyle = MaterialTheme.typography.displaySmall,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                textAlign = TextAlign.Start,
                 alignment = Alignment.CenterStart,
                 modifier = Modifier.fillMaxWidth(0.8f),
             )
@@ -285,7 +295,7 @@ private fun EpisodeCard(details: Details, ep: EpisodeItem, isWatched: Boolean, p
 private fun StreamPanel(
     details: Details,
     episode: EpisodeItem,
-    state: UiState<app.materialbox.data.StreamRepository.Result>,
+    state: UiState<StreamRepository.Result>,
     noAddons: Boolean,
     onPick: (StreamOption) -> Unit,
 ) {
@@ -369,7 +379,7 @@ private fun TvSectionTitle(text: String) {
 
 /** Cast, crew, related titles and facts: the same TMDB/addon data the phone shows, sized for a TV. */
 @Composable
-private fun TvExtraSections(details: Details, extra: app.materialbox.data.model.ExtraInfo, onRelated: (app.materialbox.data.model.RelatedTitle) -> Unit) {
+private fun TvExtraSections(details: Details, extra: ExtraInfo, onRelated: (RelatedTitle) -> Unit) {
     val crew = buildList {
         if (extra.directors.isNotEmpty()) add("Directed by" to extra.directors.joinToString(", "))
         if (extra.creators.isNotEmpty()) add("Created by" to extra.creators.joinToString(", "))
@@ -416,7 +426,7 @@ private fun TvExtraSections(details: Details, extra: app.materialbox.data.model.
 }
 
 @Composable
-private fun RelatedRow(titles: List<app.materialbox.data.model.RelatedTitle>, onRelated: (app.materialbox.data.model.RelatedTitle) -> Unit) {
+private fun RelatedRow(titles: List<RelatedTitle>, onRelated: (RelatedTitle) -> Unit) {
     LazyRow(
         Modifier.focusRestorer(),
         contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 8.dp),
@@ -427,17 +437,17 @@ private fun RelatedRow(titles: List<app.materialbox.data.model.RelatedTitle>, on
 }
 
 @Composable
-private fun CastCard(person: app.materialbox.data.model.Person) {
+private fun CastCard(person: Person) {
     Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(88.dp).tvFocus(onClick = {}, shape = androidx.compose.foundation.shape.CircleShape)
+            Modifier.size(88.dp).tvFocus(onClick = {}, shape = CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             if (person.photo != null) {
-                coil3.compose.AsyncImage(
+                AsyncImage(
                     model = person.photo, contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -445,9 +455,9 @@ private fun CastCard(person: app.materialbox.data.model.Person) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(person.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(person.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         person.role?.let {
-            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }

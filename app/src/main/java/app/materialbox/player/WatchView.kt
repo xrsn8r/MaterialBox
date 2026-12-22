@@ -72,6 +72,8 @@ import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.Season
 import coil3.compose.AsyncImage
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.TextButton
 
 /** What the watch view shows. Everything here comes from the installed addons (AIOStreams). */
 data class WatchData(
@@ -486,10 +488,10 @@ private fun UpNextRow(upNext: WatchUpNext, modifier: Modifier = Modifier) {
             }
             Column(horizontalAlignment = Alignment.End) {
                 if (upNext.loading) LoadingIndicator(Modifier.size(32.dp))
-                else androidx.compose.material3.FilledIconButton(onClick = upNext.onPlay, enabled = !upNext.failed) {
+                else FilledIconButton(onClick = upNext.onPlay, enabled = !upNext.failed) {
                     Icon(Icons.Rounded.PlayArrow, "Play next episode")
                 }
-                androidx.compose.material3.TextButton(onClick = upNext.onDismiss) { Text("Cancel") }
+                TextButton(onClick = upNext.onDismiss) { Text("Cancel") }
             }
         }
     }

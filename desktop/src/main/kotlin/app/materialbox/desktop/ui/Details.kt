@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.LibraryRepository
 import app.materialbox.data.StreamRanking
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,8 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -68,11 +67,15 @@ import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.StreamOption
-import app.materialbox.desktop.LibraryStore
 import app.materialbox.desktop.PlaybackController
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.FilterQuality
+import app.materialbox.data.StreamPrefs
+import app.materialbox.data.WatchEntry
+import app.materialbox.data.model.ScoreRating
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,7 +90,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     val history by c.library.history.collectAsState(emptyList())
     val watchlist by c.library.watchlist.collectAsState(emptyList())
     // Rotten Tomatoes, Metacritic, Letterboxd… from MDBList, when a key is set.
-    val ratings by androidx.compose.runtime.produceState(emptyList<app.materialbox.data.model.ScoreRating>(), item.id) {
+    val ratings by produceState(emptyList<ScoreRating>(), item.id) {
         value = runCatching { c.mdblist.ratings(item) }.getOrDefault(emptyList())
     }
 
@@ -113,15 +116,15 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                     Backdrop(art?.backdrop ?: bg, 520.dp)
                     Column(Modifier.padding(start = 40.dp, top = 150.dp, end = 40.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         val logo = d?.logo ?: item.logo ?: art?.logo
-                        if (logo != null) AsyncImage(logo, item.title, Modifier.heightIn(max = 120.dp).widthIn(max = 460.dp), filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
+                        if (logo != null) AsyncImage(logo, item.title, Modifier.heightIn(max = 120.dp).widthIn(max = 460.dp), filterQuality = FilterQuality.High, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
                         else Text(item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                         val facts = listOfNotNull(d?.year ?: item.year, d?.runtime, (d?.rating ?: item.rating)?.let { "★ $it" }) + (d?.genres ?: item.genres).take(4)
                         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (ratings.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ratings.forEach { r ->
-                                androidx.compose.material3.Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                                     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(r.accent)))
+                                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(r.accent)))
                                         Text(r.source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(r.value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                     }
@@ -161,7 +164,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                 item {
                     FlowRow(Modifier.padding(horizontal = 40.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         eps.forEach { ep ->
-                            val done = LibraryStore.watchedKey(item.id, ep.videoId) in watched
+                            val done = LibraryRepository.watchedKey(item.id, ep.videoId) in watched
                             val progress = history.firstOrNull { it.item.id == item.id && it.videoId == ep.videoId }?.progress
                             EpisodeCard(ep, d, done, progress) { picking = ep }
                         }
@@ -178,7 +181,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     if (d != null && ep != null) StreamPicker(d, ep, onDismiss = { picking = null }) { option, byHand ->
         picking = null
         scope.launch {
-            if (byHand) { val f = app.materialbox.data.StreamFacts.of(option); c.settings.setStreamHabit(app.materialbox.data.StreamHabit(option.addonName, f.quality, f.source)) }
+            if (byHand) c.settings.rememberStreamChoice(option)
             // Settings → Playback → Ask before resuming.
             val resume = c.library.resumePosition(d.item.id, ep.videoId)
             if (resume > 30_000 && c.settings.askResume.first()) resumeAsk = Triple(ep, option, resume)
@@ -202,11 +205,11 @@ private fun clock(ms: Long): String {
 }
 
 /** What the Play button plays: the episode in progress, else the first unwatched one. */
-private fun playTarget(d: Details, resume: app.materialbox.data.WatchEntry?, watched: Set<String>): Pair<EpisodeItem?, String> {
+private fun playTarget(d: Details, resume: WatchEntry?, watched: Set<String>): Pair<EpisodeItem?, String> {
     d.movie?.let { return it to if (resume != null && resume.progress > 0f) "Resume" else "Play" }
     val all = d.seasons.sortedBy { if (it.number == 0) Int.MAX_VALUE else it.number }.flatMap { it.episodes }
     all.firstOrNull { it.videoId == resume?.videoId }?.let { return it to "Resume ${PlaybackController.label(d, it)}" }
-    val next = all.firstOrNull { LibraryStore.watchedKey(d.item.id, it.videoId) !in watched } ?: all.firstOrNull()
+    val next = all.firstOrNull { LibraryRepository.watchedKey(d.item.id, it.videoId) !in watched } ?: all.firstOrNull()
     return next to (next?.let { "Play ${PlaybackController.label(d, it)}" } ?: "Play")
 }
 
@@ -215,7 +218,7 @@ private fun EpisodeCard(ep: EpisodeItem, d: Details, done: Boolean, progress: Fl
     val interaction = remember { MutableInteractionSource() }
     Column(Modifier.width(280.dp).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            AsyncImage(ep.thumbnail ?: d.background, null, filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(ep.thumbnail ?: d.background, null, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (done) Icon(Icons.Rounded.CheckCircle, "Watched", Modifier.align(Alignment.TopEnd).padding(8.dp), tint = Color.White)
             if (progress != null && progress > 0f && !done) LinearProgressIndicator(
                 progress = { progress }, drawStopIndicator = {}, gapSize = 0.dp,
@@ -261,7 +264,7 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
                 )
                 else -> LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Settings → Playback → Streams: filters and sort order.
-                    val p = prefs ?: app.materialbox.data.StreamPrefs()
+                    val p = prefs ?: StreamPrefs()
                     val shown = if (showAll) r.options else StreamRanking.apply(r.options, p)
                     val hidden = if (showAll) 0 else StreamRanking.hiddenCount(r.options, p)
                     val many = r.options.map { it.addonName }.distinct().size > 1

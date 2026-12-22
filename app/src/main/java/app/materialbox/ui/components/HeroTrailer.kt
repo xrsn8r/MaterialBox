@@ -18,6 +18,7 @@ import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import android.view.ViewGroup
 
 /** Trailers autoplay only on Wi-Fi (unmetered networks). */
 fun isUnmetered(context: Context): Boolean =
@@ -91,8 +92,8 @@ fun HeroTrailer(youtubeId: String, onPlaying: () -> Unit, onFailed: () -> Unit, 
                 @SuppressLint("ClickableViewAccessibility")
                 override fun dispatchTouchEvent(event: MotionEvent?) = false
             }.apply {
-                layoutParams = android.view.ViewGroup.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 setBackgroundColor(Color.TRANSPARENT)
                 isFocusable = false

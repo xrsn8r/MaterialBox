@@ -71,6 +71,8 @@ import app.materialbox.ui.screens.SubtitleStyleSettings
 import app.materialbox.ui.screens.TmdbSettings
 import app.materialbox.update.UpdateState
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.FlowRow
+import app.materialbox.ui.ProfilePickerTrigger
 
 /** The same categories as the phone's settings, minus what a TV doesn't use (ambient mode, battery, backup files). */
 enum class TvSettingsCategory(val title: String, val summary: String, val icon: ImageVector) {
@@ -320,7 +322,7 @@ private fun AccountsPage() {
             Line("Signed in to ${account.server?.removePrefix("https://")}", "Profile: ${account.profileName ?: "—"}")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvButton("Sync now") { container.sync.requestSync() }
-                TvButton("Switch profile") { app.materialbox.ui.ProfilePickerTrigger.request() }
+                TvButton("Switch profile") { ProfilePickerTrigger.request() }
                 TvButton("Sign out") { scope.launch { container.sync.signOut() } }
             }
         } else {
@@ -400,7 +402,7 @@ private fun Hint(text: String) =
 internal fun Choice(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(240.dp))
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             options.forEachIndexed { i, o -> TvButton(o, primary = i == selected) { onSelect(i) } }
         }
     }

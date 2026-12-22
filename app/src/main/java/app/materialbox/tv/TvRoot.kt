@@ -55,6 +55,24 @@ import app.materialbox.player.PlaybackHandoff
 import app.materialbox.player.PlaybackRequest
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.ProfilePickerAtLaunch
+import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.materialbox.player.PlaybackLauncher
+import app.materialbox.ui.WhatsNewSheet
+import app.materialbox.ui.screens.HomeViewModel
+import kotlinx.coroutines.delay
 
 enum class TvTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
@@ -86,13 +104,13 @@ fun TvRoot() {
         stack += TvPage.Player(req)
     }
     // Play on TV and Watch Together start the player through this.
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        app.materialbox.player.PlaybackLauncher.launch = play
-        onDispose { app.materialbox.player.PlaybackLauncher.launch = null }
+    DisposableEffect(Unit) {
+        PlaybackLauncher.launch = play
+        onDispose { PlaybackLauncher.launch = null }
     }
-    val liveNoticeContext = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        container.liveNotices.collect { android.widget.Toast.makeText(liveNoticeContext, it, android.widget.Toast.LENGTH_SHORT).show() }
+    val liveNoticeContext = LocalContext.current
+    LaunchedEffect(Unit) {
+        container.liveNotices.collect { Toast.makeText(liveNoticeContext, it, Toast.LENGTH_SHORT).show() }
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -119,9 +137,9 @@ fun TvRoot() {
             }
         }
         ProfilePickerAtLaunch()
-        app.materialbox.ui.WhatsNewSheet(container.updates)
+        WhatsNewSheet(container.updates)
     }
-    androidx.compose.runtime.LaunchedEffect(Unit) { container.updates.checkWhatsNew(app.materialbox.BuildConfig.VERSION_NAME) }
+    LaunchedEffect(Unit) { container.updates.checkWhatsNew(app.materialbox.BuildConfig.VERSION_NAME) }
 }
 
 @Composable
@@ -135,7 +153,7 @@ private fun TvTabs(
     if (!visible) return
     Box(Modifier.fillMaxSize()) {
         val container = LocalAppContainer.current
-        val homeVm = androidx.lifecycle.viewmodel.compose.viewModel { app.materialbox.ui.screens.HomeViewModel(container) }
+        val homeVm = viewModel { HomeViewModel(container) }
         val refreshScope = rememberCoroutineScope()
         var refreshing by remember { mutableStateOf(false) }
         val onRefresh = {
@@ -144,7 +162,7 @@ private fun TvTabs(
                 // Pull progress from other devices first (an episode started on the phone), then reload Home.
                 runCatching { container.sync.syncNow() }
                 homeVm.load(pullToRefresh = true)
-                kotlinx.coroutines.delay(800)
+                delay(800)
                 refreshing = false
             }
             Unit
@@ -179,21 +197,21 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
     // (for instance when a focused button disappears) must not pull you off the page.
     var stepping by remember { mutableStateOf(false) }
     var railFocused by remember { mutableStateOf(false) }
-    val width by androidx.compose.animation.core.animateDpAsState(if (railFocused) 220.dp else TvRailWidth, label = "rail")
+    val width by animateDpAsState(if (railFocused) 220.dp else TvRailWidth, label = "rail")
     val cs = MaterialTheme.colorScheme
     Column(
         Modifier
             .fillMaxHeight()
             .width(width)
             .background(
-                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                Brush.horizontalGradient(
                     listOf(cs.surface.copy(alpha = if (railFocused) 0.97f else 0.9f), cs.surface.copy(alpha = if (railFocused) 0.9f else 0.6f))
                 )
             )
             .onFocusChanged { railFocused = it.hasFocus }
             .onPreviewKeyEvent { ev ->
-                if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
-                    stepping = ev.key == androidx.compose.ui.input.key.Key.DirectionUp || ev.key == androidx.compose.ui.input.key.Key.DirectionDown
+                if (ev.type == KeyEventType.KeyDown) {
+                    stepping = ev.key == Key.DirectionUp || ev.key == Key.DirectionDown
                 }
                 false
             }
@@ -219,7 +237,7 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
                         when {
                             focused -> cs.onSurface
                             selected -> cs.secondaryContainer
-                            else -> androidx.compose.ui.graphics.Color.Transparent
+                            else -> Color.Transparent
                         },
                         CircleShape,
                     )
@@ -238,16 +256,16 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
                 .padding(start = 5.dp)
                 .size(40.dp)
                 .tvFocus(CircleShape, scale = 1f, onFocus = { refreshFocused = it }, onClick = onRefresh)
-                .background(if (refreshFocused) cs.onSurface else androidx.compose.ui.graphics.Color.Transparent, CircleShape),
+                .background(if (refreshFocused) cs.onSurface else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            val spin by androidx.compose.animation.core.rememberInfiniteTransition(label = "refresh").animateFloat(
+            val spin by rememberInfiniteTransition(label = "refresh").animateFloat(
                 0f, 360f,
-                androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)),
+                infiniteRepeatable(tween(900, easing = LinearEasing)),
                 label = "spin",
             )
             Icon(
-                androidx.compose.material.icons.Icons.Rounded.Refresh, "Refresh",
+                Icons.Rounded.Refresh, "Refresh",
                 tint = if (refreshFocused) cs.surface else cs.onSurfaceVariant,
                 modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = if (refreshing) spin else 0f },
             )

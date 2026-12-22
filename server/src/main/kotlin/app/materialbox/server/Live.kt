@@ -172,8 +172,6 @@ class Live(private val store: Store) {
         }
     }
 
-    fun onlineCount(): Int = conns.size
-
     private fun deviceName(id: String) = store.devices().firstOrNull { it.id == id }?.name ?: "Device"
     private fun error(message: String) = buildJsonObject { put("t", "error"); put("message", message) }.toString()
     private suspend fun send(conn: Conn, text: String) {

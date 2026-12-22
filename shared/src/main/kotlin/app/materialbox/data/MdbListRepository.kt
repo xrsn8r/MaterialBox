@@ -19,6 +19,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.io.IOException
 
 /**
  * Scores from other sites (Rotten Tomatoes, Metacritic, Letterboxd, MyAnimeList…) through
@@ -46,7 +47,7 @@ class MdbListRepository(private val store: PrefStore, private val http: OkHttpCl
                 val url = "https://api.mdblist.com/$provider/$type/$id".toHttpUrl().newBuilder()
                     .addQueryParameter("apikey", apiKey).build()
                 http.newCall(Request.Builder().url(url).build()).execute().use { res ->
-                    if (!res.isSuccessful) throw java.io.IOException("MDBList HTTP ${res.code}")
+                    if (!res.isSuccessful) throw IOException("MDBList HTTP ${res.code}")
                     MdbListParser.parse(res.body.string())
                 }
             }

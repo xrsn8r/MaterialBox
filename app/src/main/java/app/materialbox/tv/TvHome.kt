@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +49,9 @@ import app.materialbox.ui.components.TitleLogo
 import app.materialbox.ui.components.rememberTmdbArt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.text.style.TextAlign
 
 /** What the hero shows: the focused title, with optional extra line (e.g. the episode). */
 data class TvFeature(val item: MediaItem, val subtitle: String? = null)
@@ -168,17 +170,17 @@ fun TvBackdrop(item: MediaItem?, dim: Float = 0f, artHeight: Dp? = null) {
                     AsyncImage(
                         u, null,
                         contentScale = ContentScale.Crop,
-                        alignment = if (artHeight != null) androidx.compose.ui.BiasAlignment(0f, -0.3f) else androidx.compose.ui.Alignment.TopCenter,
-                        modifier = area.align(androidx.compose.ui.Alignment.TopEnd),
+                        alignment = if (artHeight != null) BiasAlignment(0f, -0.3f) else Alignment.TopCenter,
+                        modifier = area.align(Alignment.TopEnd),
                         alpha = 1f - dim,
                     )
                     if (artHeight != null) Box(
-                        area.align(androidx.compose.ui.Alignment.TopEnd)
+                        area.align(Alignment.TopEnd)
                             .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to bg)),
                     )
                     // Soft top edge: the artwork fades in under the tab bar instead of a hard line.
                     Box(
-                        area.align(androidx.compose.ui.Alignment.TopEnd)
+                        area.align(Alignment.TopEnd)
                             .background(Brush.verticalGradient(0f to bg, 0.22f to bg.copy(alpha = 0.55f), 0.42f to Color.Transparent)),
                     )
                 }
@@ -207,8 +209,8 @@ private fun TvHeroText(feature: TvFeature?, modifier: Modifier = Modifier) {
             item, item.logo ?: art?.logo,
             maxHeight = 92.dp,
             textStyle = MaterialTheme.typography.displaySmall,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-            alignment = androidx.compose.ui.Alignment.CenterStart,
+            textAlign = TextAlign.Start,
+            alignment = Alignment.CenterStart,
             modifier = Modifier.width(400.dp),
         )
         val meta = listOfNotNull(feature.subtitle, item.year, item.genres.take(3).joinToString(" · ").ifBlank { null })

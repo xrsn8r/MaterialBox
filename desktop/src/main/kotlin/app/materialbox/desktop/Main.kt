@@ -14,6 +14,7 @@ import androidx.compose.ui.window.rememberWindowState
 import app.materialbox.desktop.ui.App
 import app.materialbox.desktop.ui.WindowChrome
 import androidx.compose.ui.res.painterResource
+import java.awt.Dimension
 
 fun main() {
     val container = AppContainer()
@@ -28,8 +29,8 @@ fun main() {
             // No system frame: the app's own top bar is the title bar (see ui/WindowChrome.kt).
             undecorated = true,
         ) {
-            window.minimumSize = java.awt.Dimension(960, 640)
-            val chrome = androidx.compose.runtime.remember(window, state) { WindowChrome(window, state, close) }
+            window.minimumSize = Dimension(960, 640)
+            val chrome = remember(window, state) { WindowChrome(window, state, close) }
             // The player's full-screen button fills the screen with the app window.
             val fs by container.player.fullscreen.collectAsState()
             val before = remember { mutableStateOf(WindowPlacement.Floating) }

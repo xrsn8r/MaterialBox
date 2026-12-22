@@ -37,6 +37,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import android.net.Uri
+import app.materialbox.data.model.StreamOption
 
 /** Starts a player from anywhere: set by the phone's AppRoot and the TV's root. */
 object PlaybackLauncher {
@@ -69,7 +71,7 @@ object LiveOpener {
         val local = container.downloads.completedFile(container.downloads.records.first(), item.id, episode.videoId)
         val option = if (local != null) {
             val (record, file) = local
-            app.materialbox.data.model.StreamOption("Downloaded", "Play offline", record.fileName, android.net.Uri.fromFile(file).toString(), null, emptyMap(), record.subtitles, null)
+            StreamOption("Downloaded", "Play offline", record.fileName, Uri.fromFile(file).toString(), null, emptyMap(), record.subtitles, null)
         } else {
             if (addons.isEmpty()) return "Add an addon on this device first"
             val options = runCatching { container.streams.streams(addons, details, episode).options }.getOrNull()

@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.update
 import java.io.File
 import java.security.KeyStore
 import java.security.cert.X509Certificate
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * mpv via libmpv. Used for anime by default: better ASS subtitle rendering,
@@ -50,7 +52,7 @@ class MpvController(
                 "time-pos" -> {
                     val ms = (value * 1000).toLong()
                     val last = _state.value.positionMs
-                    if (kotlin.math.abs(ms - last) >= POSITION_STEP_MS) _state.update { it.copy(positionMs = ms) }
+                    if (abs(ms - last) >= POSITION_STEP_MS) _state.update { it.copy(positionMs = ms) }
                 }
                 "duration" -> _state.update { it.copy(durationMs = (value * 1000).toLong()) }
             }
@@ -226,7 +228,7 @@ class MpvController(
             val id = mpv.getPropertyString("track-list/$i/id") ?: return@mapNotNull null
             val lang = mpv.getPropertyString("track-list/$i/lang")
             val title = mpv.getPropertyString("track-list/$i/title")
-            val langName = lang?.let { java.util.Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
+            val langName = lang?.let { Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
             TrackInfo(
                 id = id,
                 label = listOfNotNull(title, langName).distinct().joinToString(" · ").ifBlank { "Track $id" },

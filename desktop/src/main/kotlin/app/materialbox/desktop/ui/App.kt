@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.ThemeMode
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRail
@@ -13,7 +14,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,9 +67,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.materialbox.data.model.MediaItem
 import app.materialbox.desktop.AppContainer
-import app.materialbox.desktop.PlaybackController
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import app.materialbox.desktop.NowPlaying
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.size.Precision
+import kotlinx.coroutines.delay
 
 enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home), SEARCH("Search", Icons.Rounded.Search),
@@ -89,10 +96,10 @@ class Nav {
 fun App(container: AppContainer, chrome: WindowChrome? = null) {
     // Exact sizes: never stretch a small cached copy (a Continue watching card's) into a big spot
     // like the Home banner, which made artwork look pixelated.
-    coil3.compose.setSingletonImageLoaderFactory { ctx ->
-        coil3.ImageLoader.Builder(ctx).precision(coil3.size.Precision.EXACT).build()
+    setSingletonImageLoaderFactory { ctx ->
+        coil3.ImageLoader.Builder(ctx).precision(Precision.EXACT).build()
     }
-    val mode by container.settings.themeMode.collectAsState(app.materialbox.desktop.ThemeMode.SYSTEM)
+    val mode by container.settings.themeMode.collectAsState(ThemeMode.SYSTEM)
     val pureBlack by container.settings.pureBlack.collectAsState(false)
     val accentName by container.settings.accent.collectAsState("VIOLET")
     val accent = Accent.entries.firstOrNull { it.name == accentName } ?: Accent.VIOLET
@@ -152,7 +159,7 @@ internal fun Main() {
     val now by c.player.now.collectAsState()
     val playError by c.player.error.collectAsState()
     val liveNotice by c.liveDesktop.notice.collectAsState()
-    LaunchedEffect(liveNotice) { if (liveNotice != null) { kotlinx.coroutines.delay(5_000); c.liveDesktop.clearNotice() } }
+    LaunchedEffect(liveNotice) { if (liveNotice != null) { delay(5_000); c.liveDesktop.clearNotice() } }
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) nav.back() else false
@@ -178,11 +185,11 @@ internal fun Main() {
         // The player: mpv draws the video and its controls into this area of the app window.
         val showPlayer by c.player.showPlayer.collectAsState()
         if (showPlayer) {
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
-                androidx.compose.ui.awt.SwingPanel(
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                SwingPanel(
                     factory = { VideoSurface.newCanvas() },
                     modifier = Modifier.fillMaxSize(),
-                    background = androidx.compose.ui.graphics.Color.Black,
+                    background = Color.Black,
                 )
             }
         }
@@ -248,7 +255,7 @@ private fun SideRail(nav: Nav) {
 }
 
 @Composable
-private fun NowPlayingBar(now: app.materialbox.desktop.NowPlaying, nav: Nav) {
+private fun NowPlayingBar(now: NowPlaying, nav: Nav) {
     val c = LocalContainer.current
     Surface(
         Modifier.padding(20.dp).widthIn(max = 760.dp).fillMaxWidth(),
@@ -257,7 +264,7 @@ private fun NowPlayingBar(now: app.materialbox.desktop.NowPlaying, nav: Nav) {
         Column {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(now.item.background ?: now.item.poster, null, Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(10.dp)),
-                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    filterQuality = FilterQuality.High, contentScale = ContentScale.Crop)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(now.item.title, fontWeight = FontWeight.SemiBold, maxLines = 1)

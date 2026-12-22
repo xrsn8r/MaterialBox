@@ -2,7 +2,6 @@ package app.materialbox.tv
 
 import androidx.compose.ui.test.onFirst
 import kotlinx.coroutines.flow.first
-import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.assertIsNotDisplayed
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.dataStore

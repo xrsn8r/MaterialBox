@@ -11,17 +11,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -43,16 +39,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.materialbox.BuildConfig
-import app.materialbox.data.PlayerEngine
-import app.materialbox.data.SkipMode
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.ui.LocalAppContainer
-import app.materialbox.update.UpdateState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import app.materialbox.data.live.LiveStatus
+import app.materialbox.data.live.RoomMessage
+import app.materialbox.player.PlaybackLauncher
 
 // ---------- Search ----------
 
@@ -257,13 +253,13 @@ internal fun TvWatchTogether() {
     LaunchedEffect(Unit) { live.errors.collect { error = it } }
     LaunchedEffect(room != null) { if (room != null) live.retain("room") else live.release("room") }
     LaunchedEffect(room?.code) {
-        if (room != null && app.materialbox.player.PlaybackLauncher.activePlayers == 0) {
-            live.sendRoom(app.materialbox.data.live.RoomMessage("hello", sentAt = System.currentTimeMillis()))
+        if (room != null && PlaybackLauncher.activePlayers == 0) {
+            live.sendRoom(RoomMessage("hello", sentAt = System.currentTimeMillis()))
         }
     }
     val r = room
     when {
-        status == app.materialbox.data.live.LiveStatus.UNSUPPORTED ->
+        status == LiveStatus.UNSUPPORTED ->
             Line("Your sync server needs updating", "On the VPS: git pull, then docker compose up -d --build.")
         r == null -> {
             Line("Watch in step with other devices", "Play, pause and seeking stay matched. Each device plays through its own addons.")
@@ -273,7 +269,7 @@ internal fun TvWatchTogether() {
                     code, { v -> code = v.uppercase().filter { it.isLetterOrDigit() }.take(6) },
                     label = { Text("Room code") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters, imeAction = ImeAction.Go),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (code.length == 6) { error = null; live.joinRoom(code) } }),
                     modifier = Modifier.width(240.dp),
                 )

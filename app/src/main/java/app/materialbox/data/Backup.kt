@@ -24,6 +24,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import app.materialbox.data.sync.SyncManager
 
 /**
  * One-file backup of addons, settings and library (watchlist, history, watched episodes,
@@ -35,7 +36,7 @@ object Backup {
 
     /** Never exported: sign-in tokens, device-only state. */
     private val NEVER = setOf("simkl_token", "simkl_refresh_token", "update_last_check", "whats_new_seen", "biometric_unlock", "downloads") +
-        app.materialbox.data.sync.SyncManager.PRIVATE_PREFS
+        SyncManager.PRIVATE_PREFS
     /** Exported only with "Include API keys". */
     private val KEYS = setOf("tmdb_key", "mdblist_key", "simkl_client_id", "anime_skip_client_id")
 

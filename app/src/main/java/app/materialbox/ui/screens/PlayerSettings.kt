@@ -44,6 +44,7 @@ import app.materialbox.data.SubtitleStyle
 import app.materialbox.ui.LocalAppContainer
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.ui.geometry.Offset
 
 @Composable
 fun SubtitleStyleSettings() {
@@ -100,7 +101,7 @@ private fun SubtitlePreview(style: SubtitleStyle) {
         fontSize = (18 * style.sizePercent / 100f).sp,
         shadow = when (style.edge) {
             SubEdge.OUTLINE -> Shadow(Color.Black, blurRadius = 6f)
-            SubEdge.SHADOW -> Shadow(Color.Black, offset = androidx.compose.ui.geometry.Offset(3f, 3f), blurRadius = 2f)
+            SubEdge.SHADOW -> Shadow(Color.Black, offset = Offset(3f, 3f), blurRadius = 2f)
             else -> null
         },
     )

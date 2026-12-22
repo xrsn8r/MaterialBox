@@ -14,6 +14,7 @@ import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
 import java.awt.image.BufferedImage
 import javax.swing.Timer
+import kotlin.math.abs
 
 /**
  * The video area inside the app window. mpv draws the video and MaterialBox's controls straight into
@@ -56,7 +57,7 @@ object VideoSurface {
             MouseEvent.MOUSE_WHEEL -> {
                 val r = (e as MouseWheelEvent).wheelRotation
                 if (r == 0) emptyList()
-                else listOf(move) + List(kotlin.math.abs(r).coerceAtMost(5)) { listOf("keypress", if (r < 0) "WHEEL_UP" else "WHEEL_DOWN") }
+                else listOf(move) + List(abs(r).coerceAtMost(5)) { listOf("keypress", if (r < 0) "WHEEL_UP" else "WHEEL_DOWN") }
             }
             else -> emptyList()
         }

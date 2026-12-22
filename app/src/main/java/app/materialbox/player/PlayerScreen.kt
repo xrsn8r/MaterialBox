@@ -2,14 +2,10 @@
 
 package app.materialbox.player
 
-import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.foundation.layout.widthIn
 import app.materialbox.ui.playOn
 import app.materialbox.ui.rememberOtherDevices
 import app.materialbox.ui.WatchTogetherSheet
-import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.foundation.layout.FlowRow
 import kotlinx.coroutines.flow.first
 import app.materialbox.player.withDefaults
 import androidx.compose.runtime.collectAsState
@@ -21,7 +17,6 @@ import app.materialbox.data.setEpisodesWatched
 import android.os.Build
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
 import androidx.activity.compose.BackHandler
@@ -34,7 +29,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,26 +42,17 @@ import android.view.OrientationEventListener
 import app.materialbox.data.model.MediaItem
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.layout.height
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.rounded.ClosedCaption
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -75,32 +60,14 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import androidx.compose.foundation.layout.wrapContentSize
-import android.graphics.Bitmap
-import android.graphics.SurfaceTexture
-import android.view.LayoutInflater
-import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import app.materialbox.R
-import androidx.media3.ui.SubtitleView
-import androidx.media3.ui.CaptionStyleCompat
-import app.materialbox.data.SubtitleStyle
-import app.materialbox.data.SubEdge
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Surface
 import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
 import app.materialbox.data.SkipMode
 import app.materialbox.data.SkipSegment
 import app.materialbox.data.model.MediaKind
@@ -109,22 +76,17 @@ import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.util.Rational
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -134,43 +96,18 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.BrightnessMedium
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -181,21 +118,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import app.materialbox.data.PlayerEngine
 import app.materialbox.data.WatchEntry
 import app.materialbox.ui.LocalAppContainer
@@ -203,14 +135,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
-import kotlin.math.roundToInt
+import android.app.PendingIntent
+import android.content.Intent
+import android.graphics.Rect
+import android.net.Uri
+import androidx.compose.ui.graphics.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaSession
+import app.materialbox.data.StreamFacts
+import app.materialbox.data.StreamHabit
+import app.materialbox.data.live.LiveDevice
+import app.materialbox.widget.ContinueWatchingWidget
 
-private enum class Sheet { SUBTITLES, AUDIO, ENGINE, SPEED, SLEEP, TOGETHER, PLAY_ON }
+internal enum class Sheet { SUBTITLES, AUDIO, ENGINE, SPEED, SLEEP, TOGETHER, PLAY_ON }
 
 /** What a drag is doing once it has picked a direction. */
 private enum class DragMode { NONE, SEEK, BRIGHTNESS, VOLUME }
-
-internal data class GestureFeedback(val icon: ImageVector?, val text: String, val level: Float?)
 
 /**
  * Full-screen player. The engine comes from the request (mpv for anime by default) and can be
@@ -231,7 +173,7 @@ fun PlayerScreen(
     startMode: PlayerMode = PlayerMode.WATCH,
 ) {
     // The space under the mini-player changes when the nav bar comes and goes: glide, don't jump.
-    val pipHint = remember { arrayOfNulls<android.graphics.Rect>(1).let { a -> object { var value: android.graphics.Rect? get() = a[0]; set(v) { a[0] = v } } } }
+    val pipHint = remember { arrayOfNulls<Rect>(1).let { a -> object { var value: Rect? get() = a[0]; set(v) { a[0] = v } } } }
     val miniBottomAnimated by animateDpAsState(miniBottom, spring(stiffness = Spring.StiffnessMediumLow), label = "miniBottom")
     val miniSideAnimated by animateDpAsState(miniSide, spring(stiffness = Spring.StiffnessMediumLow), label = "miniSide")
     val initial = PlaybackHandoff.current
@@ -343,7 +285,7 @@ fun PlayerScreen(
     // The glow only shows in fullscreen, so sampling (a GPU read-back each time) runs only there,
     // while the app is on screen. The blend takes seconds, so 4 samples a second is plenty.
     val lifecycleState by activity.lifecycle.currentStateFlow.collectAsState()
-    val onScreen = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val onScreen = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val glowShown = ambient && (mode == PlayerMode.FULL) && !inPip && onScreen
     val blender = remember(controller) { GlowBlender() }
     LaunchedEffect(textureView, controller, glowShown) {
@@ -574,7 +516,7 @@ fun PlayerScreen(
             controller.release()
             container.appScope.launch {
                 delay(1_000) // let the progress save land first
-                app.materialbox.widget.ContinueWatchingWidget.refresh(context.applicationContext)
+                ContinueWatchingWidget.refresh(context.applicationContext)
             }
         }
     }
@@ -583,21 +525,21 @@ fun PlayerScreen(
     val sessionPlayer = remember(controller) {
         SessionPlayer(
             controller,
-            androidx.media3.common.MediaMetadata.Builder()
+            MediaMetadata.Builder()
                 .setTitle(request.title)
                 .setArtist(request.episodeLabel.ifBlank { null })
-                .setArtworkUri((request.item.background ?: request.item.poster)?.let { android.net.Uri.parse(it) })
+                .setArtworkUri((request.item.background ?: request.item.poster)?.let { Uri.parse(it) })
                 .build(),
         )
     }
     DisposableEffect(sessionPlayer) {
-        val launch = android.app.PendingIntent.getActivity(
+        val launch = PendingIntent.getActivity(
             context, 0,
-            android.content.Intent(context, activity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            Intent(context, activity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val session = runCatching {
-            androidx.media3.session.MediaSession.Builder(context, sessionPlayer)
+            MediaSession.Builder(context, sessionPlayer)
                 .setId("materialbox-${System.nanoTime()}")
                 .setSessionActivity(launch)
                 .build()
@@ -615,7 +557,7 @@ fun PlayerScreen(
             val prev = last
             val now = System.currentTimeMillis()
             // Position is read live; only tell the session about changes it can't predict.
-            val jumped = prev != null && kotlin.math.abs(s.positionMs - (prev.positionMs + if (prev.isPlaying) ((now - lastAt) * speed).toLong() else 0L)) > 2_000
+            val jumped = prev != null && abs(s.positionMs - (prev.positionMs + if (prev.isPlaying) ((now - lastAt) * speed).toLong() else 0L)) > 2_000
             if (prev == null || jumped || prev.isPlaying != s.isPlaying || prev.isBuffering != s.isBuffering ||
                 prev.ended != s.ended || prev.durationMs != s.durationMs || prev.error != s.error
             ) sessionPlayer.refresh()
@@ -627,11 +569,11 @@ fun PlayerScreen(
     // Closing the picture-in-picture window pauses; the screen turning off does not.
     DisposableEffect(controller) {
         var wasInPip = false
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+        val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> if (activity.isInPictureInPictureMode) wasInPip = true
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> wasInPip = false
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> if (wasInPip || activity.isInPictureInPictureMode) controller.pause()
+                Lifecycle.Event.ON_PAUSE -> if (activity.isInPictureInPictureMode) wasInPip = true
+                Lifecycle.Event.ON_RESUME -> wasInPip = false
+                Lifecycle.Event.ON_STOP -> if (wasInPip || activity.isInPictureInPictureMode) controller.pause()
                 else -> Unit
             }
         }
@@ -846,7 +788,7 @@ fun PlayerScreen(
                         // A mini-player being swiped away.
                         translationX = dismissX.value
                         translationY = dismissY.value
-                        alpha = 1f - (kotlin.math.abs(dismissX.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.8f)
+                        alpha = 1f - (abs(dismissX.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.8f)
                     }
                     .shadow(8.dp * m, RoundedCornerShape(20.dp * m))
                     .clip(RoundedCornerShape(20.dp * m))
@@ -856,7 +798,7 @@ fun PlayerScreen(
                             HazeMaterials.thin(MaterialTheme.colorScheme.surfaceContainer),
                         ) else Modifier
                     )
-                    .background(androidx.compose.ui.graphics.lerp(Color.Black, if (glass) Color.Transparent else miniCard, m))
+                    .background(lerp(Color.Black, if (glass) Color.Transparent else miniCard, m))
                     .then(if (m > 0f) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(20.dp * m)) else Modifier)
                     .graphicsLayer {
                         // Swiping down in fullscreen: the picture shrinks and follows the finger.
@@ -871,7 +813,7 @@ fun PlayerScreen(
                             clip = true
                         }
                     }
-                    .background(androidx.compose.ui.graphics.lerp(Color.Black, Color.Transparent, m))
+                    .background(lerp(Color.Black, Color.Transparent, m))
                     .clipToBounds()
             ) {
                 // The picture (and glow) are the blur source for the glass controls. In the
@@ -883,7 +825,7 @@ fun PlayerScreen(
                             // watch view or the mini-player). Updated once the player has settled.
                             if (m != 0f && m != 1f) return@onGloballyPositioned
                             val b = coords.boundsInWindow()
-                            val rect = android.graphics.Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+                            val rect = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
                             if (rect != pipHint.value && rect.width() > 0 && rect.height() > 0) {
                                 pipHint.value = rect
                                 runCatching {
@@ -1146,7 +1088,7 @@ fun PlayerScreen(
                     .padding(end = if (layoutFull) 24.dp else 12.dp, bottom = if (layoutFull) 112.dp else 16.dp)
 
                 // Skip opening/ending, bottom right above the seek bar.
-                androidx.compose.animation.AnimatedVisibility(
+                AnimatedVisibility(
                     visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible && m == 0f &&
                         // The small watch-view player has no room for both: the controls win while they show.
                         (layoutFull || !controlsVisible),
@@ -1175,7 +1117,7 @@ fun PlayerScreen(
                     }
                 }
 
-                androidx.compose.animation.AnimatedVisibility(
+                AnimatedVisibility(
                     // The watch view shows Up Next in its list instead (there's no room on the small player).
                     visible = upNextVisible && !inPip && layoutFull,
                     enter = fadeIn(),
@@ -1193,7 +1135,7 @@ fun PlayerScreen(
                     )
                 }
 
-                androidx.compose.animation.AnimatedVisibility(
+                AnimatedVisibility(
                     visible = controlsVisible && !inPip && state.error == null && feedback == null && collapse.value == 0f && reveal.value == 0f && m == 0f,
                     enter = fadeIn(),
                     exit = fadeOut(),
@@ -1324,10 +1266,10 @@ fun PlayerScreen(
         Sheet.TOGETHER -> WatchTogetherSheet { sheet = null }
         Sheet.PLAY_ON -> {
             val others = rememberOtherDevices()
-            val sendTo: (app.materialbox.data.live.LiveDevice) -> Unit = { d ->
+            val sendTo: (LiveDevice) -> Unit = { d ->
                 val src = request.source
-                val facts = src?.let { app.materialbox.data.StreamFacts.of(it) }
-                val hint = src?.takeIf { it.addonName != "Downloaded" }?.let { app.materialbox.data.StreamHabit(it.addonName, facts?.quality, facts?.source) }
+                val facts = src?.let { StreamFacts.of(it) }
+                val hint = src?.takeIf { it.addonName != "Downloaded" }?.let { StreamHabit(it.addonName, facts?.quality, facts?.source) }
                 sheet = null
                 if (playOn(d, request.item, request.videoId, controller.state.value.positionMs, hint, container.live)) {
                     saveProgress(controller, request)
@@ -1347,699 +1289,6 @@ fun PlayerScreen(
 /** Fullscreen or the portrait watch view. */
 enum class PlayerMode { FULL, WATCH, MINI }
 
-/** Per-gesture scratch values shared by the gesture zones. */
-internal class DragHolder {
-    var seekBase = 0L
-    var seekTarget = 0L
-    var down = false
-    var levelStarted = false
-    var startBrightness = 0.5f
-    var startVolume = 0
-
-    /** Scrub preview: a full-width swipe moves 90 seconds. */
-    fun seekFeedback(controller: VideoController, fraction: Float): GestureFeedback {
-        val s = controller.state.value
-        val delta = (fraction * 90_000).toLong()
-        val end = if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE
-        seekTarget = (seekBase + delta).coerceIn(0, end)
-        val sign = if (delta >= 0) "+" else "−"
-        return GestureFeedback(null, "$sign${abs(delta) / 1000} s  ·  ${formatTime(seekTarget)}", null)
-    }
-}
-
-/**
- * Vertical swipes in a fullscreen side zone: brightness (left) or volume (right). Horizontal drags
- * here do nothing, and drags starting at the top or bottom edge are left to the system.
- */
-@Composable
-private fun Modifier.levelDrag(
-    activity: ComponentActivity,
-    audio: AudioManager,
-    brightness: Boolean,
-    holder: DragHolder,
-    topEdgePx: Float,
-    onFeedback: (GestureFeedback?) -> Unit,
-): Modifier {
-    val maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-    return axisLockedDrag(
-        key = brightness,
-        accept = { start, axis, _ -> axis == DragAxis.VERTICAL && start.y >= topEdgePx },
-        onDrag = { _, _, total ->
-            if (!holder.levelStarted) {
-                holder.levelStarted = true
-                holder.startBrightness = activity.window.attributes.screenBrightness.takeIf { it >= 0 } ?: 0.5f
-                holder.startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            }
-            val travel = activity.window.decorView.height * 0.7f
-            if (brightness) {
-                val value = (holder.startBrightness - total.y / travel).coerceIn(0.01f, 1f)
-                activity.window.attributes = activity.window.attributes.apply { screenBrightness = value }
-                onFeedback(GestureFeedback(Icons.Rounded.BrightnessMedium, "${(value * 100).roundToInt()}%", value))
-            } else {
-                val value = (holder.startVolume - total.y / travel * maxVolume).roundToInt().coerceIn(0, maxVolume)
-                audio.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0)
-                val level = value.toFloat() / maxVolume
-                onFeedback(GestureFeedback(Icons.AutoMirrored.Rounded.VolumeUp, "${(level * 100).roundToInt()}%", level))
-            }
-        },
-        onEnd = { _, _, _ -> holder.levelStarted = false; onFeedback(null) },
-        onCancel = { holder.levelStarted = false; onFeedback(null) },
-    )
-}
-
-@Composable
-private fun FeedbackBubble(feedback: GestureFeedback, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .background(Color.Black.copy(alpha = 0.65f), MaterialTheme.shapes.extraLarge)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        feedback.icon?.let { Icon(it, null, tint = Color.White, modifier = Modifier.size(32.dp)) }
-        Text(feedback.text, color = Color.White, style = MaterialTheme.typography.titleLarge)
-        feedback.level?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.width(160.dp)) }
-    }
-}
-
-/**
- * The picture. With ambient mode on, both engines draw into a TextureView (readable, so the glow can
- * sample it, reported through [onTexture]); otherwise into a SurfaceView, which is a little cheaper.
- */
-@Composable
-private fun VideoSurface(
-    controller: VideoController,
-    subtitleStyle: SubtitleStyle,
-    ambient: Boolean,
-    aspect: Float?,
-    onTexture: (TextureView?) -> Unit,
-) {
-    when (controller) {
-        is ExoController -> AndroidView(
-            factory = { ctx ->
-                val view = if (ambient) {
-                    LayoutInflater.from(ctx).inflate(R.layout.exo_texture_player, null) as PlayerView
-                } else PlayerView(ctx).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                }
-                view.apply {
-                    player = controller.player
-                    subtitleView?.let { applySubtitleStyle(it, subtitleStyle) }
-                    onTexture(videoSurfaceView as? TextureView)
-                }
-            },
-            update = { it.player = controller.player },
-            onRelease = { onTexture(null) },
-            modifier = Modifier.fillMaxSize(),
-        )
-        is MpvController -> AndroidView(
-            factory = { ctx ->
-                if (ambient) {
-                    TextureView(ctx).apply {
-                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            private var surface: Surface? = null
-                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                                surface = Surface(st).also { controller.attachSurface(it) }
-                                controller.surfaceSizeChanged(width, height)
-                            }
-                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) =
-                                controller.surfaceSizeChanged(width, height)
-                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                controller.detachSurface()
-                                surface?.release()
-                                surface = null
-                                return true
-                            }
-                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                        }
-                        onTexture(this)
-                    }
-                } else SurfaceView(ctx).apply {
-                    holder.addCallback(object : SurfaceHolder.Callback {
-                        override fun surfaceCreated(holder: SurfaceHolder) = controller.attachSurface(holder.surface)
-                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                            controller.surfaceSizeChanged(width, height)
-                        override fun surfaceDestroyed(holder: SurfaceHolder) = controller.detachSurface()
-                    })
-                }
-            },
-            onRelease = { onTexture(null) },
-            // In ambient mode mpv's view takes the video's shape, so the bars stay clear for the glow.
-            modifier = if (ambient && aspect != null) {
-                Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(aspect)
-            } else Modifier.fillMaxSize(),
-        )
-    }
-}
-
-/** Soft, heavily blurred copy of the current frame behind the video. Smoothing happens in [GlowBlender]. */
-@Composable
-private fun AmbientGlow(frame: ImageBitmap?) {
-    if (frame == null) return
-    Image(
-        bitmap = frame,
-        contentDescription = null,
-        contentScale = ContentScale.FillBounds,
-        modifier = Modifier
-            .fillMaxSize()
-            .blur(72.dp, BlurredEdgeTreatment.Unbounded)
-            .graphicsLayer { alpha = 0.6f },
-    )
-}
-
-/**
- * Smooths the glow over time: the running image moves 2% of the way per 100 ms (however often it's
- * sampled), so a scene change drifts in over about 5 seconds, like YouTube's ambient mode. Colours
- * drift instead of jumping, and a lone black snapshot (taken while a frame was being swapped) is
- * ignored. A real cut to black is accepted once it persists.
- */
-internal class GlowBlender(private val weight: Float = 0.02f) {
-    private var acc: FloatArray? = null
-    private var w = 0
-    private var h = 0
-    private var darkStreak = 0
-
-    fun add(frame: Bitmap, elapsedMs: Long = 100): Bitmap? {
-        val fw = frame.width
-        val fh = frame.height
-        val px = IntArray(fw * fh)
-        frame.getPixels(px, 0, fw, 0, 0, fw, fh)
-        val current = acc
-        // Start from the first real picture, not the black frame shown before playback begins.
-        if (current == null || fw != w || fh != h || (lumaOf(current) < BLACK && luma(px) >= BLACK)) {
-            darkStreak = 0
-            w = fw; h = fh
-            acc = FloatArray(px.size * 3).also { a -> px.forEachIndexed { i, c -> a.set(i, c) } }
-            return render()
-        }
-        if (luma(px) < 0.02f * lumaOf(current)) {
-            // Suddenly almost black: wait about half a second to see if it's a real fade.
-            darkStreak += elapsedMs.toInt()
-            if (darkStreak < DARK_MS_TO_ACCEPT) return null
-        } else darkStreak = 0
-        val step = if (elapsedMs == 100L) weight
-            else 1f - Math.pow((1f - weight).toDouble(), elapsedMs.coerceIn(1, 2_000) / 100.0).toFloat()
-        for (i in px.indices) {
-            val c = px[i]
-            val j = i * 3
-            current[j] += (((c shr 16) and 0xFF) - current[j]) * step
-            current[j + 1] += (((c shr 8) and 0xFF) - current[j + 1]) * step
-            current[j + 2] += ((c and 0xFF) - current[j + 2]) * step
-        }
-        return render()
-    }
-
-    private fun FloatArray.set(i: Int, c: Int) {
-        this[i * 3] = ((c shr 16) and 0xFF).toFloat()
-        this[i * 3 + 1] = ((c shr 8) and 0xFF).toFloat()
-        this[i * 3 + 2] = (c and 0xFF).toFloat()
-    }
-
-    private fun render(): Bitmap {
-        val a = acc!!
-        val out = IntArray(w * h) { i ->
-            val j = i * 3
-            (0xFF shl 24) or (a[j].toInt().coerceIn(0, 255) shl 16) or (a[j + 1].toInt().coerceIn(0, 255) shl 8) or a[j + 2].toInt().coerceIn(0, 255)
-        }
-        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun luma(px: IntArray): Float =
-        px.sumOf { ((it shr 16) and 0xFF) + ((it shr 8) and 0xFF) + (it and 0xFF) }.toFloat() / px.size
-
-    private fun lumaOf(a: FloatArray): Float = a.sum() / (a.size / 3)
-
-    private companion object {
-        const val DARK_MS_TO_ACCEPT = 500
-        /** Average channel sum below which a frame counts as black (out of 765). */
-        const val BLACK = 6f
-    }
-}
-
-/** A tiny snapshot of the picture (the view is sized to the video, so it's all picture). */
-internal fun sampleFrame(view: TextureView): Bitmap? {
-    if (!view.isAvailable || view.width <= 0 || view.height <= 0) return null
-    val w = 48
-    val h = (w * view.height / view.width.toFloat()).roundToInt().coerceAtLeast(1)
-    return view.getBitmap(w, h)
-}
-
-/** Frosted glass over the video (blurs what's underneath; tinted so it reads even when it can't blur). */
-@Composable
-private fun Modifier.glass(haze: HazeState, shape: Shape): Modifier = this
-    .clip(shape)
-    .hazeBlur(HazeInput.Sources(haze), HazeMaterials.ultraThin(Color.Black))
-    .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-
-@Composable
-private fun GlassIconButton(
-    haze: HazeState,
-    onClick: () -> Unit,
-    size: Dp = 48.dp,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        Modifier.size(size).glass(haze, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { CompositionLocalProvider(LocalContentColor provides Color.White) { content() } }
-}
-
-@Composable
-private fun Controls(
-    title: String,
-    subtitle: String,
-    engine: PlayerEngine,
-    state: PlaybackState,
-    speed: Float,
-    sleepActive: Boolean,
-    haze: HazeState,
-    /** The smaller 16:9 player of the watch view. */
-    compact: Boolean,
-    onBack: () -> Unit,
-    onToggleFullscreen: () -> Unit,
-    onTogglePlay: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onSeekBy: (Long) -> Unit,
-    onOpen: (Sheet) -> Unit,
-) {
-    // Equal margins left and right (the larger of the two cutout insets) so the controls stay
-    // centred over the video instead of shifting away from the camera side.
-    val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val safe = WindowInsets.safeDrawing
-    val side = with(density) { maxOf(safe.getLeft(density, direction), safe.getRight(density, direction)).toDp() }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            // Shade only the top and bottom edges; the picture stays visible in the middle.
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.55f),
-                    0.28f to Color.Transparent,
-                    0.62f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.6f),
-                )
-            )
-            .then(if (compact) Modifier else Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Vertical)).padding(horizontal = side))
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 6.dp else 12.dp).align(Alignment.TopStart),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            GlassIconButton(haze, onBack, size = if (compact) 36.dp else 48.dp) {
-                // Watch view: minimise to the mini-player. Fullscreen: back to the watch view.
-                if (compact) Icon(Icons.Rounded.ExpandMore, "Minimise") else Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
-            }
-            // The watch view shows the title below the player instead.
-            if (compact) Spacer(Modifier.weight(1f)) else Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
-            }
-            // One glass pill for the player switch and track pickers.
-            Row(
-                Modifier.height(if (compact) 36.dp else 48.dp).glass(haze, CircleShape).padding(horizontal = if (compact) 2.dp else 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier.clip(CircleShape).clickable { onOpen(Sheet.ENGINE) }.padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 6.dp else 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Rounded.SwapHoriz, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Text(engine.label, color = Color.White, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
-                }
-                Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.2f)))
-                val pillButton = if (compact) Modifier.size(34.dp) else Modifier
-                val pillIcon = if (compact) Modifier.size(19.dp) else Modifier
-                IconButton(onClick = { onOpen(Sheet.AUDIO) }, modifier = pillButton) { Icon(Icons.Rounded.RecordVoiceOver, "Audio language", tint = Color.White, modifier = pillIcon) }
-                IconButton(onClick = { onOpen(Sheet.SUBTITLES) }, modifier = pillButton) { Icon(Icons.Rounded.ClosedCaption, "Subtitles", tint = Color.White, modifier = pillIcon) }
-                if (speed != 1f) {
-                    Text(
-                        speedLabel(speed),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(CircleShape).clickable { onOpen(Sheet.SPEED) }.padding(horizontal = 10.dp, vertical = 12.dp),
-                    )
-                } else {
-                    IconButton(onClick = { onOpen(Sheet.SPEED) }, modifier = pillButton) { Icon(Icons.Rounded.Speed, "Playback speed", tint = Color.White, modifier = pillIcon) }
-                }
-                IconButton(onClick = { onOpen(Sheet.SLEEP) }, modifier = pillButton) {
-                    Icon(
-                        Icons.Rounded.Bedtime,
-                        if (sleepActive) "Sleep timer on" else "Sleep timer",
-                        tint = if (sleepActive) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = pillIcon,
-                    )
-                }
-                val inRoom = LocalAppContainer.current.live.room.collectAsStateWithLifecycle().value != null
-                IconButton(onClick = { onOpen(Sheet.TOGETHER) }, modifier = pillButton) {
-                    Icon(
-                        Icons.Rounded.Groups,
-                        if (inRoom) "Watch Together (in a room)" else "Watch Together",
-                        tint = if (inRoom) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = pillIcon,
-                    )
-                }
-                if (rememberOtherDevices().isNotEmpty()) {
-                    IconButton(onClick = { onOpen(Sheet.PLAY_ON) }, modifier = pillButton) {
-                        Icon(Icons.Rounded.CastConnected, "Switch device", tint = Color.White, modifier = pillIcon)
-                    }
-                }
-            }
-        }
-
-        Row(
-            Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 24.dp else 36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlassIconButton(haze, { onSeekBy(-10_000) }, size = if (compact) 38.dp else 60.dp) {
-                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(if (compact) 20.dp else 30.dp))
-            }
-            GlassIconButton(haze, onTogglePlay, size = if (compact) 50.dp else 84.dp) {
-                AnimatedContent(state.isPlaying, label = "playPause") { playing ->
-                    Icon(
-                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (playing) "Pause" else "Play",
-                        modifier = Modifier.size(if (compact) 28.dp else 44.dp),
-                    )
-                }
-            }
-            GlassIconButton(haze, { onSeekBy(10_000) }, size = if (compact) 38.dp else 60.dp) {
-                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(if (compact) 20.dp else 30.dp))
-            }
-        }
-
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(horizontal = if (compact) 12.dp else 24.dp, vertical = if (compact) 2.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            GlassSeekBar(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                haze = haze,
-                onSeek = onSeek,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onToggleFullscreen) {
-                Icon(
-                    if (compact) Icons.Rounded.Fullscreen else Icons.Rounded.FullscreenExit,
-                    if (compact) "Fullscreen" else "Exit fullscreen",
-                    tint = Color.White,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Apple Music-style scrubber: a thick frosted bar (blurring the picture under it) with a solid fill,
- * no thumb. It thickens while dragged; elapsed time sits left and time remaining right.
- */
-@Composable
-private fun GlassSeekBar(positionMs: Long, durationMs: Long, haze: HazeState, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
-    val duration = durationMs.coerceAtLeast(1)
-    var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-    val fraction = if (dragging) dragFraction else (positionMs.toFloat() / duration).coerceIn(0f, 1f)
-    val barHeight by animateDpAsState(if (dragging) 16.dp else 10.dp, label = "seekHeight")
-    val shownMs = (fraction * duration).toLong()
-
-    Column(modifier) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .pointerInput(duration) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        down.consume()
-                        dragging = true
-                        dragFraction = (down.position.x / size.width).coerceIn(0f, 1f)
-                        horizontalDrag(down.id) { change ->
-                            dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                            change.consume()
-                        }
-                        onSeek((dragFraction * duration).toLong())
-                        dragging = false
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.fillMaxWidth().height(barHeight).glass(haze, CircleShape)) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(fraction)
-                        .background(Color.White.copy(alpha = if (dragging) 1f else 0.92f), CircleShape)
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-            val timeStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-            Text(formatTime(shownMs), color = Color.White.copy(alpha = 0.85f), style = timeStyle)
-            Spacer(Modifier.weight(1f))
-            Text("-" + formatTime((durationMs - shownMs).coerceAtLeast(0)), color = Color.White.copy(alpha = 0.85f), style = timeStyle)
-        }
-    }
-}
-
-@Composable
-private fun TrackSheet(
-    title: String,
-    controller: VideoController,
-    type: TrackType,
-    allowOff: Boolean,
-    onPicked: (TrackType, TrackInfo?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    // Re-read after each pick so the selection mark moves.
-    var version by remember { mutableIntStateOf(0) }
-    val tracks = remember(version) { controller.tracks(type) }
-    PlayerSheet(title, onDismiss) {
-        if (tracks.isEmpty()) {
-            Text(
-                if (type == TrackType.SUBTITLE) "This stream has no subtitles." else "No audio tracks reported yet.",
-                modifier = Modifier.padding(24.dp),
-            )
-            return@PlayerSheet
-        }
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (allowOff) {
-                item(key = "off") {
-                    TrackRow("Off", null, selected = tracks.none { it.selected }) {
-                        controller.selectTrack(type, null); onPicked(type, null); version++
-                    }
-                }
-            }
-            items(tracks, key = { it.id }) { track ->
-                TrackRow(track.label, track.language, track.selected) {
-                    controller.selectTrack(type, track.id); onPicked(type, track); version++
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TrackRow(label: String, language: String?, selected: Boolean, onClick: () -> Unit) {
-    ListItem(
-        onClick = onClick,
-        leadingContent = { RadioButton(selected = selected, onClick = null) },
-        supportingContent = language?.takeIf { it != label }?.let { { Text(it) } },
-    ) { Text(label) }
-}
-
-private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
-
-private fun speedLabel(speed: Float): String =
-    (if (speed % 1f == 0f) "${speed.toInt()}" else "$speed".trimEnd('0')) + "×"
-
-@Composable
-private fun SpeedSheet(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
-    PlayerSheet("Playback speed", onDismiss) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(SPEEDS) { s ->
-                TrackRow(if (s == 1f) "Normal" else speedLabel(s), null, selected = s == current) { onPick(s) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SleepSheet(current: SleepTimer?, leftMs: Long?, isShow: Boolean, onPick: (SleepTimer?) -> Unit, onDismiss: () -> Unit) {
-    val title = if (leftMs != null) "Sleep timer · ${(leftMs / 60_000) + 1} min left" else "Sleep timer"
-    PlayerSheet(title, onDismiss) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            item { TrackRow("Off", null, selected = current == null) { onPick(null) } }
-            items(listOf(15, 30, 45, 60, 90)) { min ->
-                TrackRow("$min minutes", null, selected = false) {
-                    onPick(SleepTimer.At(System.currentTimeMillis() + min * 60_000L))
-                }
-            }
-            item {
-                TrackRow(if (isShow) "End of episode" else "End of film", null, selected = current == SleepTimer.EndOfEpisode) {
-                    onPick(SleepTimer.EndOfEpisode)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EngineSheet(current: PlayerEngine, onPick: (PlayerEngine) -> Unit, onDismiss: () -> Unit) {
-    PlayerSheet("Player", onDismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            PlayerEngine.entries.forEach { engine ->
-                ListItem(
-                    onClick = { onPick(engine) },
-                    leadingContent = { RadioButton(selected = engine == current, onClick = null) },
-                    supportingContent = {
-                        Text(
-                            when (engine) {
-                                PlayerEngine.MPV -> "Best for anime: styled subtitles, more codecs"
-                                PlayerEngine.EXOPLAYER -> "Lighter, best Android integration"
-                            }
-                        )
-                    },
-                ) { Text(engine.label) }
-            }
-            Text(
-                "Switching keeps your position. Defaults per content type are in Settings.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PlayerSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        ),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        content()
-    }
-}
-
-@Composable
-private fun ErrorPanel(
-    message: String,
-    otherEngine: PlayerEngine,
-    onSwitch: (PlayerEngine) -> Unit,
-    onRetry: () -> Unit,
-    onExit: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier
-            .padding(24.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.extraLarge)
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("This stream didn't play", style = MaterialTheme.typography.titleLarge)
-        Text(message, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(onClick = onRetry) { Text("Try again") }
-            OutlinedButton(onClick = { onSwitch(otherEngine) }) { Text("Use ${otherEngine.label}") }
-            OutlinedButton(onClick = onExit) { Text("Choose another stream") }
-        }
-    }
-}
-
-private fun formatTime(ms: Long): String {
-    val total = ms / 1000
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
-
 private const val UP_NEXT_LEAD_MS = 30_000L
+
 private const val MIN_UP_NEXT_DURATION_MS = 3 * 60_000L
-private const val UP_NEXT_COUNTDOWN_S = 10
-
-@Composable
-private fun UpNextCard(
-    episode: EpisodeItem?,
-    label: String?,
-    loading: Boolean,
-    failed: Boolean,
-    countdown: Int?,
-    onPlay: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    if (episode == null) return
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-        modifier = Modifier.width(320.dp),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                episode.thumbnail?.let {
-                    AsyncImage(
-                        model = it,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(96.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.medium),
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("Up next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(label.orEmpty(), style = MaterialTheme.typography.labelLarge)
-                    Text(episode.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    failed -> Text(
-                        "No stream found for the next episode",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    loading -> Text("Finding a stream…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    else -> Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (countdown != null) "Play in $countdown" else "Play now")
-                    }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        }
-    }
-}
-
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun applySubtitleStyle(view: SubtitleView, style: SubtitleStyle) {
-    val black = android.graphics.Color.BLACK
-    val (edgeType, background) = when (style.edge) {
-        SubEdge.OUTLINE -> CaptionStyleCompat.EDGE_TYPE_OUTLINE to android.graphics.Color.TRANSPARENT
-        SubEdge.SHADOW -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW to android.graphics.Color.TRANSPARENT
-        SubEdge.BOX -> CaptionStyleCompat.EDGE_TYPE_NONE to 0xB3000000.toInt()
-        SubEdge.NONE -> CaptionStyleCompat.EDGE_TYPE_NONE to android.graphics.Color.TRANSPARENT
-    }
-    view.setStyle(CaptionStyleCompat(style.color.argb.toInt(), background, android.graphics.Color.TRANSPARENT, edgeType, black, null))
-    view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * style.sizePercent / 100f)
-    view.setBottomPaddingFraction(style.bottomPercent / 100f)
-    // Our style wins over colours/sizes embedded in plain subtitle files.
-    view.setApplyEmbeddedFontSizes(false)
-}

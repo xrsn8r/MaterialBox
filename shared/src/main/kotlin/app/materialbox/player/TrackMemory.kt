@@ -1,6 +1,7 @@
 package app.materialbox.player
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 enum class TrackType { AUDIO, SUBTITLE }
 
@@ -69,14 +70,14 @@ object LanguageOptions {
     fun name(code: String?): String = when (code) {
         null -> "Player default"
         OFF -> "Off"
-        else -> java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.ENGLISH).ifBlank { code }
+        else -> Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
     }
 
     /** The players name tracks with the device's display language, so match on that. */
     fun choice(code: String?): TrackChoice? = when (code) {
         null -> null
         OFF -> TrackChoice(off = true)
-        else -> TrackChoice(language = java.util.Locale.forLanguageTag(code).displayLanguage)
+        else -> TrackChoice(language = Locale.forLanguageTag(code).displayLanguage)
     }
 }
 

@@ -8,11 +8,11 @@ class UpdaterTest {
 
     @Test
     fun versionCodeMatchesBuildScriptFormula() {
-        assertEquals(100, Updater.versionCode("v0.1.0"))
-        assertEquals(10203, Updater.versionCode("v1.2.3"))
-        assertEquals(200, Updater.versionCode("v0.2.0-beta1"))
-        assertEquals(10000, Updater.versionCode("1"))
-        assertNull(Updater.versionCode("nightly"))
+        assertEquals(100, Releases.versionCode("v0.1.0"))
+        assertEquals(10203, Releases.versionCode("v1.2.3"))
+        assertEquals(200, Releases.versionCode("v0.2.0-beta1"))
+        assertEquals(10000, Releases.versionCode("1"))
+        assertNull(Releases.versionCode("nightly"))
     }
 
     @Test
@@ -21,9 +21,9 @@ class UpdaterTest {
             3f2a9c0d  MaterialBox-0.2.0.apk
             aa11bb22 *Other.apk
         """.trimIndent()
-        assertEquals("3f2a9c0d", Updater.expectedChecksum(sums, "MaterialBox-0.2.0.apk"))
-        assertEquals("aa11bb22", Updater.expectedChecksum(sums, "Other.apk"))
-        assertNull(Updater.expectedChecksum(sums, "Missing.apk"))
+        assertEquals("3f2a9c0d", Releases.expectedChecksum(sums, "MaterialBox-0.2.0.apk"))
+        assertEquals("aa11bb22", Releases.expectedChecksum(sums, "Other.apk"))
+        assertNull(Releases.expectedChecksum(sums, "Missing.apk"))
     }
 
     private val assets = listOf(

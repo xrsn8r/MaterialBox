@@ -103,6 +103,11 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
+import android.view.KeyEvent
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 
 /**
  * "Who's watching?" shown once when the app starts, if the account has more than one profile.
@@ -111,7 +116,7 @@ import kotlin.random.Random
  */
 /** Lets other screens open the profile picker on demand. */
 object ProfilePickerTrigger {
-    var requests by androidx.compose.runtime.mutableIntStateOf(0)
+    var requests by mutableIntStateOf(0)
         private set
     fun request() { requests++ }
 }
@@ -252,7 +257,7 @@ private fun ProfileChoice(p: SyncProfile, current: Boolean, busy: Boolean, enabl
 }
 
 @Composable
-private fun ProfileAvatar(p: SyncProfile, size: androidx.compose.ui.unit.Dp, ring: Boolean = false, busy: Boolean = false) {
+private fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false) {
     val base = Color(p.color)
     Box(
         Modifier.size(size)
@@ -322,12 +327,12 @@ internal fun PinEntry(
     }
 
     // Short screens (TVs are 540 dp tall) get a compact pad so all the keys fit.
-    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 640
+    val compact = LocalConfiguration.current.screenHeightDp < 640
     val keySize = if (compact) 52.dp else 76.dp
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
             // Number buttons on a TV remote type straight into the PIN.
-            val digit = (ev.key.nativeKeyCode - android.view.KeyEvent.KEYCODE_0).takeIf { it in 0..9 }
+            val digit = (ev.key.nativeKeyCode - KeyEvent.KEYCODE_0).takeIf { it in 0..9 }
             if (digit != null && ev.type == KeyEventType.KeyDown) { press(digit.toString()); true } else false
         },
         contentAlignment = Alignment.Center,
@@ -458,4 +463,4 @@ private fun grainBrush(): ShaderBrush {
 /** "Kids' PIN", "Alex's PIN". */
 internal fun possessive(name: String) = if (name.endsWith('s', ignoreCase = true)) "$name'" else "$name's"
 
-private fun lerpColor(a: Color, b: Color, f: Float) = androidx.compose.ui.graphics.lerp(a, b, f)
+private fun lerpColor(a: Color, b: Color, f: Float) = lerp(a, b, f)

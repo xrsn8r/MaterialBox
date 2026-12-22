@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.datastore.preferences.core.stringPreferencesKey
 
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -31,10 +32,10 @@ class UpdateController(
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state
     private val lastCheckKey = longPreferencesKey("update_last_check")
-    private val lastSeenKey = androidx.datastore.preferences.core.stringPreferencesKey("whats_new_seen")
+    private val lastSeenKey = stringPreferencesKey("whats_new_seen")
 
     /** Notes for the version just installed, shown once after an update (not after a fresh install). */
-    val whatsNew = kotlinx.coroutines.flow.MutableStateFlow<WhatsNew?>(null)
+    val whatsNew = MutableStateFlow<WhatsNew?>(null)
 
     data class WhatsNew(val version: String, val notes: String)
 

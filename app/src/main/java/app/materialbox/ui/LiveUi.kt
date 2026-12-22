@@ -2,40 +2,27 @@ package app.materialbox.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -44,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +38,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -75,9 +59,9 @@ import app.materialbox.data.live.LiveStatus
 import app.materialbox.data.live.RemoteCommand
 import app.materialbox.data.live.RoomMessage
 import app.materialbox.data.model.MediaItem
-import coil3.compose.AsyncImage
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import app.materialbox.data.live.LiveClient
+import app.materialbox.player.PlaybackLauncher
+import app.materialbox.player.RemoteSession
 
 /** Other online devices that can play (everything but this one). */
 @Composable
@@ -93,7 +77,7 @@ internal fun deviceIcon(d: LiveDevice) = when (d.kind) {
 }
 
 /** Asks [device] to play [item] from [positionMs], picking a stream like [hint] with its own addons. */
-internal fun playOn(device: LiveDevice, item: MediaItem, videoId: String, positionMs: Long, hint: StreamHabit?, live: app.materialbox.data.live.LiveClient): Boolean =
+internal fun playOn(device: LiveDevice, item: MediaItem, videoId: String, positionMs: Long, hint: StreamHabit?, live: LiveClient): Boolean =
     live.send(device.id, RemoteCommand("open", positionMs = positionMs, item = item, videoId = videoId, hint = hint))
 
 @Composable
@@ -167,7 +151,7 @@ internal fun WatchTogetherSheet(onDismiss: () -> Unit) {
     LaunchedEffect(room != null) { if (room != null) live.retain("room") else live.release("room") }
     // Just joined without anything playing: ask the room what it's watching.
     LaunchedEffect(room?.code) {
-        if (room != null && app.materialbox.player.PlaybackLauncher.activePlayers == 0) {
+        if (room != null && PlaybackLauncher.activePlayers == 0) {
             live.sendRoom(RoomMessage("hello", sentAt = System.currentTimeMillis()))
         }
     }
@@ -275,7 +259,7 @@ internal fun LiveHomeSection(modifier: Modifier = Modifier) {
     var together by remember { mutableStateOf(false) }
     if (playing.isEmpty() && room == null) return
     Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PlayingElsewhereCard(onOpenRemote = { app.materialbox.player.RemoteSession.open(it.id, expand = true) })
+        PlayingElsewhereCard(onOpenRemote = { RemoteSession.open(it.id, expand = true) })
         room?.let { r ->
             Surface(
                 onClick = { together = true },

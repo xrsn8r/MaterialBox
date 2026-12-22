@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.update.Releases
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
@@ -9,7 +10,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
-import app.materialbox.update.cleanNotes
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +25,7 @@ class WhatsNewTest {
 
     @Test
     fun releaseNotesRenderHeadingsAndWrappedBullets() {
-        val notes = cleanNotes(
+        val notes = Releases.cleanNotes(
             """
             ### Reliability pass
 
@@ -46,7 +46,7 @@ class WhatsNewTest {
     @Test
     fun updateBannerOffersUpdateAndNotes() {
         var updated = false; var dismissed = false; var notes = false
-        val info = app.materialbox.update.UpdateInfo("0.22.0", 22000, "### Hi", "u", "a.apk", 36_000_000, null, "p")
+        val info = app.materialbox.update.UpdateInfo("0.22.0", "### Hi", "u", "a.apk", 36_000_000, null)
         compose.setContent {
             MaterialBoxTheme {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color.DarkGray)) {

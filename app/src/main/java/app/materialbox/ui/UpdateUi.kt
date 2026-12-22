@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.update.Releases
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,10 @@ import androidx.compose.ui.unit.dp
 import app.materialbox.BuildConfig
 import app.materialbox.update.UpdateController
 import app.materialbox.update.UpdateState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import app.materialbox.update.UpdateInfo
 
 /** Install-permission prompt; the update itself is announced by [UpdateBanner]. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -73,7 +78,7 @@ fun UpdateState.statusText(): String = when (this) {
 /** Release notes as written in a release: "### Heading", "- bullet" and plain lines. */
 @Composable
 fun ReleaseNotes(text: String, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Wrapped lines (indented, not a new bullet) continue the line above.
         val joined = mutableListOf<String>()
         for (l in text.lines()) {
@@ -85,14 +90,14 @@ fun ReleaseNotes(text: String, modifier: Modifier = Modifier) {
         for (raw in joined) {
             val line = raw.trimEnd()
             when {
-                line.isBlank() -> androidx.compose.foundation.layout.Spacer(Modifier.heightIn(min = 4.dp))
+                line.isBlank() -> Spacer(Modifier.heightIn(min = 4.dp))
                 line.startsWith("#") -> Text(
                     line.trimStart('#').trim().replace("**", ""),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") -> androidx.compose.foundation.layout.Row(
+                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") -> Row(
                     Modifier.padding(start = if (raw.startsWith("  ")) 16.dp else 0.dp),
                 ) {
                     Text("•", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))
@@ -105,12 +110,12 @@ fun ReleaseNotes(text: String, modifier: Modifier = Modifier) {
 }
 
 /** Shown once after an update, and from Settings → About & updates. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WhatsNewSheet(controller: UpdateController) {
     val whatsNew by controller.whatsNew.collectAsState()
     val info = whatsNew ?: return
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = { controller.whatsNew.value = null }) {
+    ModalBottomSheet(onDismissRequest = { controller.whatsNew.value = null }) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -168,7 +173,7 @@ fun UpdateBanner(controller: UpdateController, visible: Boolean, modifier: Modif
             title = { Text("MaterialBox ${info.version}") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    ReleaseNotes(app.materialbox.update.cleanNotes(info.notes), Modifier.fillMaxWidth())
+                    ReleaseNotes(Releases.cleanNotes(info.notes), Modifier.fillMaxWidth())
                 }
             },
             confirmButton = { TextButton(onClick = { notesOpen = false; controller.install(info) }) { Text("Update") } },
@@ -180,7 +185,7 @@ fun UpdateBanner(controller: UpdateController, visible: Boolean, modifier: Modif
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun UpdateBannerCard(
-    info: app.materialbox.update.UpdateInfo,
+    info: UpdateInfo,
     progress: Float?,
     onDismiss: () -> Unit,
     onNotes: () -> Unit,

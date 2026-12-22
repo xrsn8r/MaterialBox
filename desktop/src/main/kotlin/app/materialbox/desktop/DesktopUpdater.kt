@@ -1,15 +1,11 @@
 package app.materialbox.desktop
 
+import app.materialbox.update.Releases
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -33,16 +29,7 @@ class DesktopUpdater(private val http: OkHttpClient, private val scope: Coroutin
 
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
-    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-
-    @Serializable private data class GhRelease(
-        @SerialName("tag_name") val tag: String,
-        val body: String? = null,
-        val draft: Boolean = false,
-        val prerelease: Boolean = false,
-        val assets: List<GhAsset> = emptyList(),
-    )
-    @Serializable private data class GhAsset(val name: String, @SerialName("browser_download_url") val url: String)
+    private val releases = Releases(http)
 
     fun check(quiet: Boolean = false) {
         if (_state.value is State.Checking || _state.value is State.Downloading) return
@@ -55,20 +42,10 @@ class DesktopUpdater(private val http: OkHttpClient, private val scope: Coroutin
         }
     }
 
-    private suspend fun latest(): State.Available? = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url("https://api.github.com/repos/$REPO/releases?per_page=10")
-            .header("Accept", "application/vnd.github+json").build()
-        val releases = http.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw IOException("GitHub returned HTTP ${res.code}")
-            json.decodeFromString(ListSerializer(GhRelease.serializer()), res.body.string())
-        }
-        val (release, code) = releases.filter { !it.draft && !it.prerelease }
-            .mapNotNull { r -> versionCode(r.tag)?.let { r to it } }
-            .maxByOrNull { it.second } ?: return@withContext null
-        if (code <= (versionCode(BuildInfo.VERSION) ?: 0)) return@withContext null
-        val msi = release.assets.firstOrNull { it.name.endsWith(".msi") } ?: return@withContext null
-        State.Available(release.tag.removePrefix("v"), release.body.orEmpty().trim(), msi.url, msi.name,
-            release.assets.firstOrNull { it.name == "SHA256SUMS.txt" }?.url)
+    private suspend fun latest(): State.Available? {
+        val release = releases.newerThan(Releases.versionCode(BuildInfo.VERSION) ?: 0) ?: return null
+        val msi = release.assets.firstOrNull { it.name.endsWith(".msi") } ?: return null
+        return State.Available(release.version, release.body.orEmpty().trim(), msi.url, msi.name, release.checksumsUrl)
     }
 
     /** Downloads the installer, checks it, starts it and closes the app so files can be replaced. */
@@ -95,7 +72,7 @@ class DesktopUpdater(private val http: OkHttpClient, private val scope: Coroutin
                 }
                 update.sums?.let { url ->
                     val sums = http.newCall(Request.Builder().url(url).build()).execute().use { it.body.string() }
-                    val expected = expectedChecksum(sums, update.name)
+                    val expected = Releases.expectedChecksum(sums, update.name)
                     val actual = digest.digest().joinToString("") { "%02x".format(it) }
                     if (expected != null && !expected.equals(actual, ignoreCase = true)) {
                         file.delete(); throw IOException("The download was damaged. Try again.")
@@ -107,20 +84,5 @@ class DesktopUpdater(private val http: OkHttpClient, private val scope: Coroutin
                 _state.value = State.Failed(e.message ?: "Update failed")
             }
         }
-    }
-
-    companion object {
-        const val REPO = "xrsn8r/MaterialBox"
-
-        fun versionCode(tag: String): Int? {
-            val parts = tag.removePrefix("v").split(".", "-").take(3).map { it.toIntOrNull() ?: return null }
-            if (parts.isEmpty()) return null
-            val (major, minor, patch) = (parts + listOf(0, 0, 0)).take(3)
-            return major * 10000 + minor * 100 + patch
-        }
-
-        fun expectedChecksum(sums: String, fileName: String): String? =
-            sums.lineSequence().map { it.trim().split(Regex("\\s+"), limit = 2) }
-                .firstOrNull { it.size == 2 && it[1].removePrefix("*") == fileName }?.get(0)
     }
 }

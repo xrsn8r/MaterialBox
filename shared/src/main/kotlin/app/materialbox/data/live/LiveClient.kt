@@ -32,6 +32,8 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 /** What a device is playing, shown on the others (the remote, "Playing on …" cards). */
 @Serializable
@@ -246,7 +248,7 @@ class LiveClient(
     }
 
     /** Sender's stamp → this device's clock when that update first arrived, per device. */
-    private val arrivals = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+    private val arrivals = ConcurrentHashMap<String, Pair<Long, Long>>()
 
     /**
      * Devices' clocks can be seconds apart, so [NowPlaying.atMs] from another device can't be used
@@ -271,7 +273,7 @@ class LiveClient(
         val t = System.currentTimeMillis()
         val changed = (prev == null) != (now == null) || prev == null || now == null ||
             prev.videoId != now.videoId || prev.playing != now.playing || prev.loading != now.loading || prev.skipLabel != now.skipLabel ||
-            prev.durationMs != now.durationMs || kotlin.math.abs(prev.positionAt(t) - now.positionMs) > 3_000 ||
+            prev.durationMs != now.durationMs || abs(prev.positionAt(t) - now.positionMs) > 3_000 ||
             t - lastSentAt > 30_000
         if (changed) sendNow(ws, now)
     }

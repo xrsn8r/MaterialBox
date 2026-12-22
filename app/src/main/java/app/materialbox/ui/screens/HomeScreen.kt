@@ -18,11 +18,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
-import app.materialbox.ui.components.rememberTmdbArt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -53,8 +50,6 @@ import androidx.compose.runtime.setValue
 import app.materialbox.ui.rememberArtworkSeed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,7 +67,6 @@ import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.ErrorBox
 import app.materialbox.ui.components.HeroPager
-import app.materialbox.ui.components.LoadingBox
 import app.materialbox.ui.components.MediaRow
 import app.materialbox.ui.components.UiState
 import coil3.compose.AsyncImage
@@ -83,6 +77,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.RectangleShape
+import app.materialbox.player.PlayerSession
+import app.materialbox.widget.ContinueWatchingWidget
 
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val _rows = MutableStateFlow<UiState<List<HomeRow>>>(UiState.Loading)
@@ -171,7 +168,7 @@ fun HomeScreen(
     }
     when (val s = state) {
         UiState.Loading -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            Placeholder(Modifier.fillMaxWidth().height(460.dp), androidx.compose.ui.graphics.RectangleShape)
+            Placeholder(Modifier.fillMaxWidth().height(460.dp), RectangleShape)
             PosterRowsPlaceholder(rows = 2)
         }
         is UiState.Error -> ErrorBox(s, onRetry = { vm.load() })
@@ -186,7 +183,7 @@ fun HomeScreen(
             ) {
                 val featured = featuredItems(s.data.filter { it.key !in heroHidden })
                 if (featured.isNotEmpty()) {
-                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }, trailers = heroTrailers && !app.materialbox.player.PlayerSession.active) }
+                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }, trailers = heroTrailers && !PlayerSession.active) }
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }
@@ -217,7 +214,7 @@ fun HomeScreen(
                     removing = null
                     container.appScope.launch {
                         container.library.removeFromContinue(item.id)
-                        app.materialbox.widget.ContinueWatchingWidget.refresh(context.applicationContext)
+                        ContinueWatchingWidget.refresh(context.applicationContext)
                     }
                 }) { Text("Remove") }
             },

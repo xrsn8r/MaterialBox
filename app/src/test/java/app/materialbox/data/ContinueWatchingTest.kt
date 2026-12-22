@@ -18,7 +18,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ContinueWatchingTest {
-    private val library = LibraryRepository(ApplicationProvider.getApplicationContext(), StremioClient(OkHttpClient()))
+    private val library = LibraryRepository(
+        DataStorePrefStore(ApplicationProvider.getApplicationContext<android.content.Context>().dataStore), StremioClient(OkHttpClient()).json,
+    )
     private val show = MediaItem(id = "tt9999001", type = "series", kind = MediaKind.SERIES, title = "Test Show")
     private fun entry(pos: Long) = WatchEntry(show, "tt9999001:1:2", "S1 · E2", pos, 1_000_000, System.currentTimeMillis())
 

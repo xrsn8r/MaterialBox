@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.MediaItem
 import coil3.compose.AsyncImage
+import kotlin.math.abs
 
 /** Overscan-safe margins for TV screens (Android TV guidelines: 5% sides, about 27 dp top/bottom). */
 val TvSideMargin = 32.dp
@@ -232,7 +233,7 @@ private val MinimalScroll = object : BringIntoViewSpec {
         return when {
             offset >= 0 && trailing <= containerSize -> 0f
             offset < 0 && trailing > containerSize -> 0f
-            kotlin.math.abs(offset) < kotlin.math.abs(trailing - containerSize) -> offset
+            abs(offset) < abs(trailing - containerSize) -> offset
             else -> trailing - containerSize
         }
     }
