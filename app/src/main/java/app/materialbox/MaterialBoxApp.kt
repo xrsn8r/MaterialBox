@@ -11,6 +11,8 @@ import app.materialbox.data.DataStorePrefStore
 import app.materialbox.data.sync.SyncManager
 import app.materialbox.data.HomeCache
 import app.materialbox.data.MdbListRepository
+import app.materialbox.data.ai.OpenRouterClient
+import app.materialbox.data.ai.SuggestionsRepository
 import android.app.Application
 import app.materialbox.data.AddonRepository
 import app.materialbox.data.DownloadRepository
@@ -110,6 +112,7 @@ class AppContainer(app: Application) {
     val simkl = SimklRepository(prefs, http, anime, BuildConfig.SIMKL_CLIENT_ID)
     val progress = ProgressRecorder(library, simkl)
     val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
+    val suggestions = SuggestionsRepository(prefs, OpenRouterClient(http, stremio.json), content, library, app.filesDir, stremio.json, appScope)
     val calendar = CalendarRepository(content, library)
     val downloads = DownloadRepository(app)
     /** Kept loaded so players can read it synchronously when they start. */

@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.ui.screens.ForYouScreen
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.geometry.Offset
@@ -98,6 +99,8 @@ data class DetailsRoute(
     }
 }
 
+@Serializable data object ForYouRoute
+
 private data class TopLevel(val route: Any, val routeClass: KClass<*>, val item: NavBarItem)
 
 /** Tabs in the floating pill; Search is the round button beside it. */
@@ -184,7 +187,7 @@ fun AppRoot(
             predictivePopExitTransition = slides.swipeExit,
         ) {
             composable<HomeRoute> {
-                Page(slides, tab = "home") { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings) }
+                Page(slides, tab = "home") { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings, onForYou = { nav.navigate(ForYouRoute) { launchSingleTop = true } }) }
             }
             composable<SearchRoute> { Page(slides, tab = "search") { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
             composable<LibraryRoute> { Page(slides, tab = "library") { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
@@ -195,6 +198,7 @@ fun AppRoot(
                 val category = runCatching { SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().id) }.getOrNull()
                 Page(slides) { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
             }
+            composable<ForYouRoute> { Page(slides) { ForYouScreen(PaddingValues(bottom = navInset), onOpen = openDetails, onBack = { nav.popBackStack() }) } }
             composable<DetailsRoute> { entry ->
                 Page(slides) {
                     DetailsScreen(

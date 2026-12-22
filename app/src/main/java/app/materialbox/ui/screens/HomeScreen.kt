@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import kotlinx.coroutines.delay
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.LifecycleStartEffect
 import app.materialbox.ui.LocalPowerSave
 import app.materialbox.data.setWatchlisted
 import app.materialbox.data.HomeLayout
@@ -134,6 +137,7 @@ fun HomeScreen(
     contentPadding: PaddingValues,
     onOpen: (MediaItem) -> Unit,
     onOpenSettings: () -> Unit,
+    onForYou: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val vm = viewModel { HomeViewModel(container) }
@@ -150,6 +154,17 @@ fun HomeScreen(
     val heroHidden by vm.heroHidden.collectAsStateWithLifecycle()
     val rowOrder by vm.rowOrder.collectAsStateWithLifecycle()
     val rowsHidden by vm.rowsHidden.collectAsStateWithLifecycle()
+
+    val suggestions = container.suggestions
+    val aiReady by suggestions.ready.collectAsStateWithLifecycle(initialValue = false)
+    val aiOnHome by suggestions.onHome.collectAsStateWithLifecycle(initialValue = false)
+    val aiSaved by suggestions.saved.collectAsStateWithLifecycle()
+    val aiStatus by suggestions.status.collectAsStateWithLifecycle()
+    // Once Home has settled (and a sync has had time to finish), see whether new suggestions are due.
+    if (aiReady && aiOnHome && !powerSave) LifecycleStartEffect(Unit) {
+        val check = lifecycleScope.launch { delay(8_000); suggestions.refreshIfDue() }
+        onStopOrDispose { check.cancel() }
+    }
 
     if (needsAddon) {
         Onboarding(onOpenSettings)
@@ -178,6 +193,7 @@ fun HomeScreen(
                 }
                 item(key = "live") { LiveHomeSection() }
                 if (history.isNotEmpty()) item { ContinueWatchingRow(history, onOpen, resumer, onMore = { menuFor = it }) }
+                if (aiReady && aiOnHome) suggestionRows(aiSaved, aiStatus, onOpen, onForYou)
                 if (s.data.isEmpty()) {
                     item {
                         Text(

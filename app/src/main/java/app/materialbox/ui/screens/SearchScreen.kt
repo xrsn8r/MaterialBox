@@ -1,5 +1,14 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import app.materialbox.data.ai.Pick
 import app.materialbox.ui.components.ScreenTitle
 import kotlinx.coroutines.flow.map
 import app.materialbox.data.HomeLayout
@@ -97,6 +106,30 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val genres: StateFlow<List<String>> = container.addons.addons.map { container.content.genres(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val browseGenre = MutableStateFlow<String?>(null)
+
+    /** Whether questions can be put to the user's AI model, and the answer to the last one. */
+    val canAsk: StateFlow<Boolean> = container.suggestions.ready.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    private val _answer = MutableStateFlow<UiState<List<Pick>>?>(null)
+    val answer: StateFlow<UiState<List<Pick>>?> = _answer
+    private var asking: Job? = null
+
+    fun ask() {
+        val question = query.value.trim()
+        commit()
+        asking?.cancel()
+        _answer.value = UiState.Loading
+        asking = viewModelScope.launch {
+            _answer.value = try {
+                UiState.Ready(container.suggestions.ask(question))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                UiState.Error(container.suggestions.reason(e), "Couldn't get suggestions")
+            }
+        }
+    }
+
+    fun closeAnswer() { asking?.cancel(); _answer.value = null }
     private val _browse = MutableStateFlow<UiState<List<HomeRow>>?>(null)
     val browse: StateFlow<UiState<List<HomeRow>>?> = _browse
 
@@ -152,6 +185,8 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val genres by vm.genres.collectAsStateWithLifecycle()
     val browseGenre by vm.browseGenre.collectAsStateWithLifecycle()
     val browse by vm.browse.collectAsStateWithLifecycle()
+    val canAsk by vm.canAsk.collectAsStateWithLifecycle()
+    val answer by vm.answer.collectAsStateWithLifecycle()
     val open: (MediaItem) -> Unit = { vm.commit(); onOpen(it) }
     val context = LocalContext.current
     // Voice search through Android's speech recogniser (Google on a Pixel); no microphone permission
@@ -159,6 +194,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) {
+            vm.closeAnswer()
             vm.query.value = spoken
             vm.commit()
         }
@@ -181,12 +217,12 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
         )
         TextField(
             value = query,
-            onValueChange = { vm.query.value = it },
-            placeholder = { Text("Anime, movies and series") },
+            onValueChange = { vm.closeAnswer(); vm.query.value = it },
+            placeholder = { Text(if (canAsk) "Titles, or what you're in the mood for" else "Anime, movies and series", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Rounded.Close, "Clear") }
+                    IconButton(onClick = { vm.closeAnswer(); vm.query.value = "" }) { Icon(Icons.Rounded.Close, "Clear") }
                 } else {
                     IconButton(onClick = startVoice) { Icon(Icons.Rounded.Mic, "Voice search") }
                 }
@@ -203,6 +239,14 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             ),
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         )
+        if (canAsk && answer == null && query.trim().length >= 3) NoteCard(
+            "Ask AI", "“${query.trim()}”", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), onClick = vm::ask,
+        )
+        answer?.let {
+            BackHandler { vm.closeAnswer() }
+            AnswerPage(it, contentPadding.calculateBottomPadding(), onRetry = vm::ask, onOpen = onOpen)
+            return@Column
+        }
         when (val r = results) {
             null -> {
                 if (browsing != null) {
@@ -266,6 +310,29 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** What the model came up with for a question, best match first. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun AnswerPage(state: UiState<List<Pick>>, bottom: Dp, onRetry: () -> Unit, onOpen: (MediaItem) -> Unit) = when (state) {
+    UiState.Loading -> Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        LoadingIndicator(Modifier.size(56.dp))
+        Text("Finding titles that fit. This can take a minute.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+    is UiState.Error -> ErrorBox(state, onRetry)
+    is UiState.Ready -> if (state.data.isEmpty()) {
+        EmptyState(Icons.Rounded.SearchOff, "Nothing to show", "Your addons don't have the titles the model suggested. Try describing it another way.")
+    } else LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottom + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(state.data, key = { it.item.id }) { PickCard(it, onClick = { onOpen(it.item) }) }
     }
 }
 

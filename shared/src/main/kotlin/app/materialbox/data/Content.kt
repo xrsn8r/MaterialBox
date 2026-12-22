@@ -1,5 +1,7 @@
 package app.materialbox.data
 
+import app.materialbox.data.ai.RawPick
+import app.materialbox.data.ai.TitleMatch
 import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.HomeRow
@@ -58,6 +60,23 @@ class ContentRepository(private val client: StremioClient, private val addons: A
                 async { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("search" to query)) }
             }
         }.awaitAll().filterNotNull()
+    }
+
+    /** The title a suggestion names, if any addon's search has it. */
+    suspend fun find(pick: RawPick): MediaItem? {
+        val all = installed()
+        val catalogs = all.filter { it.manifest.resource("catalog") != null }.flatMap { addon ->
+            addon.manifest.catalogs.filter { it.searchable && (it.type.startsWith("anime") || (it.type == "movie") == pick.isMovie) }.map { addon to it }
+        }
+        for (name in listOfNotNull(pick.title, pick.originalTitle).filter { it.isNotBlank() }.distinctBy(TitleMatch::normalize)) {
+            val found = coroutineScope {
+                catalogs.map { (addon, cat) ->
+                    async { runCatching { client.catalog(addon.baseUrl, cat.type, cat.id, mapOf("search" to name)) }.getOrDefault(emptyList()) }
+                }.awaitAll()
+            }.flatten().map(ContentMapping::toMediaItem)
+            TitleMatch.best(pick, found)?.let { return it }
+        }
+        return null
     }
 
     private suspend fun row(

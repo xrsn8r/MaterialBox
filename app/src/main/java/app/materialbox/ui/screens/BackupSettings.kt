@@ -77,7 +77,7 @@ internal fun BackupSettings() {
             Column(Modifier.weight(1f)) {
                 Text("Include API keys", style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "TMDB, MDBList and client IDs. Keep the file private if you turn this on.",
+                    "TMDB, MDBList, OpenRouter and client IDs. Keep the file private if you turn this on.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

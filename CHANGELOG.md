@@ -3,6 +3,14 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.15.0: Suggestions from an AI model you choose (phone)
+
+- Settings → Suggestions: add your own OpenRouter key and pick any of its models, with a rough cost for each.
+- For you rows on Home, under Continue watching, based on what you've watched and saved. Tap their title to see
+  why each was picked, refresh, or turn one down.
+- Search: describe what you're in the mood for and tap Ask AI.
+- Only titles your addons have are shown. Nothing is sent until you've added a key and chosen a model.
+
 ## 1.14.0: One design throughout
 
 - Every screen now follows the same rules for colour, corners, glass, titles and margins (see docs/DESIGN.md).

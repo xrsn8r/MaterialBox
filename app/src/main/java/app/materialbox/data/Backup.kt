@@ -24,6 +24,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import app.materialbox.data.ai.SuggestionsRepository
 import app.materialbox.data.sync.SyncManager
 
 /**
@@ -38,7 +39,7 @@ object Backup {
     private val NEVER = setOf("simkl_token", "simkl_refresh_token", "update_last_check", "whats_new_seen", "biometric_unlock", "downloads") +
         SyncManager.PRIVATE_PREFS
     /** Exported only with "Include API keys". */
-    private val KEYS = setOf("tmdb_key", "mdblist_key", "simkl_client_id", "anime_skip_client_id")
+    private val KEYS = setOf("tmdb_key", "mdblist_key", "simkl_client_id", "anime_skip_client_id", SuggestionsRepository.KEY_PREF)
 
     fun included(name: String, includeKeys: Boolean) = name !in NEVER && (includeKeys || name !in KEYS)
 

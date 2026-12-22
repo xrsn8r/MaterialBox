@@ -52,7 +52,7 @@ internal fun MdbListSettings() {
             ) { Text("Save") }
         }
         Text(
-            "Get a free key at mdblist.com → Preferences → API. Works for titles with IMDb or TVDB IDs. The key stays on this phone.",
+            "Get a free key at mdblist.com → Preferences → API. Works for titles with IMDb or TVDB IDs. With a MaterialBox account, the key syncs through your own server.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clickable { uriHandler.openUri("https://mdblist.com/preferences/") },

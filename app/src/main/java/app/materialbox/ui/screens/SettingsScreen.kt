@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.AutoAwesome
 import app.materialbox.ui.components.ScreenTitle
 import app.materialbox.ui.BatterySettings
 import androidx.compose.foundation.layout.width
@@ -219,6 +220,7 @@ fun SettingsScreen(
                 }
             }
             }
+            SettingsCategory.SUGGESTIONS -> item { SuggestionSettings() }
             SettingsCategory.PLAYBACK -> {
             item { SectionTitle("Players") }
             items(MediaKind.entries) { kind ->
@@ -423,6 +425,7 @@ fun SettingsScreen(
 enum class SettingsCategory(val title: String, val summary: String, val icon: ImageVector) {
     APPEARANCE("Appearance", "Theme and pure black", Icons.Rounded.Palette),
     HOME("Home screen", "Which catalogs feed the hero", Icons.Rounded.Home),
+    SUGGESTIONS("Suggestions", "AI picks through OpenRouter", Icons.Rounded.AutoAwesome),
     PLAYBACK("Playback", "Players, autoplay, skipping, ambient mode", Icons.Rounded.PlayCircle),
     SUBTITLES("Subtitles", "Size, colour, edge and position", Icons.Rounded.ClosedCaption),
     ADDONS("Addons", "Catalogs and streams", Icons.Rounded.Extension),
@@ -433,7 +436,7 @@ enum class SettingsCategory(val title: String, val summary: String, val icon: Im
 
 /** Groups on the main page, Android 16 style: rounded group cards with tight gaps. */
 private val categoryGroups = listOf(
-    listOf(SettingsCategory.APPEARANCE, SettingsCategory.HOME),
+    listOf(SettingsCategory.APPEARANCE, SettingsCategory.HOME, SettingsCategory.SUGGESTIONS),
     listOf(SettingsCategory.PLAYBACK, SettingsCategory.SUBTITLES),
     listOf(SettingsCategory.ADDONS, SettingsCategory.ACCOUNTS),
     listOf(SettingsCategory.ADVANCED, SettingsCategory.ABOUT),

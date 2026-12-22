@@ -1,5 +1,16 @@
 package app.materialbox.ui
 
+import app.materialbox.ui.screens.suggestionRows
+import app.materialbox.ui.screens.NoteCard
+import app.materialbox.ui.screens.ModelList
+import app.materialbox.ui.screens.ForYouPage
+import app.materialbox.ui.screens.AnswerPage
+import app.materialbox.ui.components.UiState
+import app.materialbox.data.ai.SuggestionsRepository
+import app.materialbox.data.ai.PickRow
+import app.materialbox.data.ai.Pick
+import app.materialbox.data.ai.AiModel
+import androidx.compose.foundation.lazy.LazyColumn
 import kotlinx.coroutines.runBlocking
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
@@ -202,5 +213,54 @@ class BrowseUiTest {
                 if (t != 4) assertEquals("$title starts at the page margin", 16 * 3f, at.left, 1f)
             }
         }
+    }
+
+    @Test fun suggestionsShowReasonsAndCanBeTurnedDown() {
+        val page = mutableIntStateOf(0)
+        val saved = SuggestionsRepository.Saved(
+            listOf(
+                PickRow("For you", items.drop(1).take(4).map { Pick(it, "Quiet, bittersweet fantasy with the same patient storytelling you keep finishing.") }),
+                PickRow("Because you liked Silo", items.takeLast(4).map { Pick(it, "Another slow-burn mystery.") }),
+            ),
+            System.currentTimeMillis() - 7_200_000, "Anthropic: Claude Haiku Latest", 0.0021,
+        )
+        val models = listOf(
+            AiModel("~a/one-latest", "Maker: One Latest", 1e-7, 5e-7), AiModel("~b/two-latest", "Maker: Two Latest", 2e-6, 1e-5),
+            AiModel("c/free", "Maker: Free", 0.0, 0.0), AiModel("d/auto", "Auto Router"),
+        )
+        var declined: String? = null
+        var picked: String? = null
+        var more = false
+        runBlocking { app.container.suggestions.setModel(models[0]) }
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides app.container) {
+                MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                    Surface(Modifier.fillMaxSize()) {
+                        when (page.intValue) {
+                            0 -> ForYouPage(saved, SuggestionsRepository.Status.Idle, PaddingValues(), {}, {}, {}, { declined = it.title })
+                            1 -> LazyColumn(Modifier.statusBarsPadding(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                item { ContinueCard(WatchEntry(items[0], "v", "S1 · E3", 600_000, 1_440_000, 1L), {}, {}, Modifier.padding(start = 16.dp)) }
+                                suggestionRows(saved, SuggestionsRepository.Status.Idle, {}) { more = true }
+                            }
+                            2 -> Column(Modifier.statusBarsPadding()) {
+                                NoteCard("Ask AI", "“something cosy but a bit sad”", Modifier.padding(16.dp)) {}
+                                AnswerPage(UiState.Ready(saved.rows[0].picks), 0.dp, {}, {})
+                            }
+                            3 -> SettingsScreen(PaddingValues(), SettingsCategory.SUGGESTIONS)
+                            else -> Column(Modifier.statusBarsPadding()) { ModelList(models, "~a/one-latest") { picked = it.id } }
+                        }
+                    }
+                }
+            }
+        }
+        for (i in 0..4) { compose.runOnIdle { page.intValue = i }; compose.waitForIdle(); shot("ai-$i") }
+        compose.onNodeWithText("Maker: Free").performClick()
+        assertEquals("c/free", picked)
+        compose.runOnIdle { page.intValue = 1 }
+        compose.onNodeWithText("For you").performClick()
+        assertEquals(true, more)
+        compose.runOnIdle { page.intValue = 0 }
+        compose.onNodeWithContentDescription("Not interested in Dandadan").performClick()
+        assertEquals("Dandadan", declined)
     }
 }

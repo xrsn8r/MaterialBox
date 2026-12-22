@@ -1,5 +1,6 @@
 package app.materialbox.ui.components
 
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -36,9 +37,9 @@ import coil3.compose.AsyncImage
 
 /** One catalog as a row of posters, numbered as a top 10 when [ranked]. */
 @Composable
-fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Modifier, ranked: Boolean = false) {
+fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Modifier, ranked: Boolean = false, onTitle: (() -> Unit)? = null) {
     Column(modifier) {
-        RowTitle(row.title)
+        RowTitle(row.title, onClick = onTitle)
         if (ranked) Ranked(row.items.take(HomeLayout.TOP), onOpen)
         else LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(row.items, key = { it.id }) { item -> PosterCard(item, onClick = { onOpen(item) }) }
@@ -49,8 +50,12 @@ fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Mod
 private val RowPadding = PaddingValues(horizontal = 16.dp)
 
 @Composable
-fun RowTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+fun RowTitle(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    if (onClick == null) Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    else Row(modifier.clickable(onClickLabel = "See more", onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.titleLarge)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** A chart: each poster stands in front of its number. */
