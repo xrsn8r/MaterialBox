@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -24,7 +25,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.materialbox.MaterialBoxApp
-import app.materialbox.data.RowStyle
 import app.materialbox.data.ThemeMode
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.HomeRow
@@ -80,7 +80,7 @@ class BrowseUiTest {
     private val names = listOf("The Apothecary Diaries", "Frieren", "Dandadan", "Spy x Family", "Severance", "Shogun", "Arcane", "Vinland Saga", "Fallout", "Andor", "Silo", "Pluto")
     private val items = names.mapIndexed { i, n -> MediaItem("tt$i", "series", MediaKind.SERIES, n, poster = "p$n", background = "b$n", year = "2024", genres = listOf("Drama", "Fantasy")) }
 
-    @Test fun homeRowsEachHaveTheirOwnLook() {
+    @Test fun homeRowsArePostersWithARankedChart() {
         var opened: String? = null
         var menu = false
         var played = false
@@ -91,9 +91,8 @@ class BrowseUiTest {
                     Surface {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             ContinueCard(entry, onOpen = { opened = "card" }, onPlay = { played = true }, onLongClick = { menu = true })
-                            MediaRow(HomeRow("Popular", items), { opened = it.id }, style = RowStyle.RANKED)
-                            MediaRow(HomeRow("New this week", items), { opened = it.id }, style = RowStyle.SPOTLIGHT)
-                            MediaRow(HomeRow("Dramas", items), { opened = it.id }, style = RowStyle.WIDE)
+                            MediaRow(HomeRow("Popular", items), { opened = it.id }, ranked = true)
+                            MediaRow(HomeRow("New this week", items), { opened = it.id })
                         }
                     }
                 }
@@ -105,7 +104,7 @@ class BrowseUiTest {
         assertEquals(true, menu)
         compose.onNodeWithContentDescription("Continue The Apothecary Diaries").performClick()
         assertEquals(true, played)
-        compose.onNodeWithContentDescription("Frieren").performClick()
+        compose.onAllNodesWithContentDescription("Frieren")[0].performClick()
         assertEquals("tt1", opened)
     }
 

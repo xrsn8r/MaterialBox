@@ -3,6 +3,12 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.11.1
+
+- Frosted sheets redone to match the navigation bar: only the sheet blurs, the app around it stays sharp,
+  text is always readable, and lists no longer sit on black slabs.
+- Every Home catalog is a row of posters again; one popular catalog keeps its top 10 numbers.
+
 ## 1.11.0: A fresh look, part three
 
 - Menus and sheets are frosted glass, and the stream list puts the best match at the top.

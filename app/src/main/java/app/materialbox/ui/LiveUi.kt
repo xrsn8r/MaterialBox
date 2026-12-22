@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -91,6 +93,7 @@ internal fun DevicePickerDialog(title: String, devices: List<LiveDevice>, onPick
                         headlineContent = { Text(d.name) },
                         supportingContent = d.now?.let { { Text("Playing ${it.item.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                         leadingContent = { Icon(deviceIcon(d), null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable { onPick(d) },
                     )
                 }

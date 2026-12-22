@@ -176,7 +176,7 @@ fun AppRoot(
 
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-    Box(Modifier.fillMaxSize().nestedScroll(compactScroll)) {
+    Box(Modifier.fillMaxSize().sheetBackdrop().nestedScroll(compactScroll)) {
         NavHost(
             nav,
             startDestination = HomeRoute,

@@ -1,5 +1,19 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.isRoot
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
 import android.graphics.Bitmap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -47,7 +61,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -76,6 +90,60 @@ class GlassAndShapesTest {
         compose.onNodeWithText("Other streams").assertIsDisplayed()
         compose.onNodeWithText("Best match").performClick()
         assertEquals(options[1], chosen)
+    }
+
+    /** The app behind a sheet shows through it, blurred, and the text is the theme's own colour. */
+    @Test fun glassSheetsBlurOnlyWhatsBehindThemAndStayReadable() {
+        var text = Color.Unspecified
+        var wanted = Color.Unspecified
+        var secondary = Color.Unspecified
+        var tint = Color.Unspecified
+        val backdrop = SheetBackdrop()
+        // MB_BACKDROP: a screenshot to put behind the sheet, for checking the look by eye.
+        val picture = System.getenv("MB_BACKDROP")?.let { android.graphics.BitmapFactory.decodeFile(it).asImageBitmap() }
+        val show = mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalSheetBackdrop provides backdrop) {
+                MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                    wanted = MaterialTheme.colorScheme.onSurface
+                    secondary = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.surfaceContainerHighest
+                    Box(Modifier.fillMaxSize().sheetBackdrop()) {
+                        if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Box(Modifier.fillMaxSize().background(Color.White))
+                    }
+                    if (show.value) GlassSheet(onDismissRequest = {}) {
+                        text = LocalContentColor.current
+                        Text("Subtitles", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                        listOf("Off", "English / Full / ASS", "English / Signs & Songs").forEach {
+                            ListItem(
+                                headlineContent = { Text(it) }, supportingContent = { Text("English") },
+                                leadingContent = { RadioButton(it == "Off", null) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(wanted, text)
+        assertEquals(1, backdrop.sheets)
+        // Tests only draw a window when it's captured, and the glass needs the app behind it drawn first.
+        compose.onAllNodes(isRoot())[0].captureToImage()
+        compose.waitForIdle()
+        val sheet = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        save("glass-sheet", sheet)
+        if (picture == null) {
+            // White artwork is the hardest case: it has to show through, but never drown out the small text.
+            val c = Color(sheet.getPixel(sheet.width - 60, sheet.height - 200))
+            val contrast = (secondary.luminance() + 0.05f) / (c.luminance() + 0.05f)
+            assertTrue("the white behind should lighten the glass: $c", c.luminance() > tint.luminance() * 1.3f)
+            assertTrue("small text contrast is $contrast", contrast >= 4.5f)
+        }
+        compose.runOnIdle { show.value = false }
+        compose.waitForIdle()
+        assertEquals("nothing is captured once it's closed", 0, backdrop.sheets)
     }
 
     @Test fun shapesMorphWhileHeldAndCastComesInShapes() {

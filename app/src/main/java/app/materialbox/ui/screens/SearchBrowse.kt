@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.materialbox.data.HomeLayout
-import app.materialbox.data.RowStyle
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.components.*
@@ -72,7 +71,7 @@ internal fun BrowsePage(
             }
         }
         if (trending != null) item(key = "trending") {
-            MediaRow(trending, onOpen, style = if (trending.items.size >= HomeLayout.TOP) RowStyle.RANKED else RowStyle.POSTERS)
+            MediaRow(trending, onOpen, ranked = trending.items.size >= HomeLayout.TOP)
         }
         if (genres.isNotEmpty()) {
             item(key = "genres") { RowTitle("Browse by genre") }
@@ -148,12 +147,12 @@ internal fun GenrePage(
             is UiState.Ready -> if (state.data.isEmpty()) {
                 EmptyState(Icons.Rounded.SearchOff, "Nothing here", "None of your addons' catalogs returned any $genre titles.")
             } else {
-                val styles = HomeLayout.styles(state.data)
+                val ranked = HomeLayout.rankedKey(state.data)
                 LazyColumn(
                     contentPadding = PaddingValues(top = 12.dp, bottom = bottom + 16.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    items(state.data, key = { it.key }) { row -> MediaRow(row, onOpen, style = styles[row.key] ?: RowStyle.POSTERS) }
+                    items(state.data, key = { it.key }) { row -> MediaRow(row, onOpen, ranked = row.key == ranked) }
                 }
             }
         }

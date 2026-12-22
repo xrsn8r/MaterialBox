@@ -12,8 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
-import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -21,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -32,66 +29,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.materialbox.data.HomeLayout
-import app.materialbox.data.RowStyle
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import coil3.compose.AsyncImage
 
-/** One catalog, drawn the way [style] says. */
+/** One catalog as a row of posters, numbered as a top 10 when [ranked]. */
 @Composable
-fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Modifier, style: RowStyle = RowStyle.POSTERS) {
+fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Modifier, ranked: Boolean = false) {
     Column(modifier) {
         RowTitle(row.title)
-        when (style) {
-            RowStyle.SPOTLIGHT -> Spotlight(row.items, onOpen)
-            RowStyle.RANKED -> Ranked(row.items.take(HomeLayout.TOP), onOpen)
-            RowStyle.WIDE -> LazyRow(contentPadding = RowPadding, horizontalArrangement = RowGap) {
-                items(row.items, key = { it.id }) { item -> WideCard(item, { onOpen(item) }, Modifier.width(232.dp).height(136.dp)) }
-            }
-            RowStyle.POSTERS -> LazyRow(contentPadding = RowPadding, horizontalArrangement = RowGap) {
-                items(row.items, key = { it.id }) { item -> PosterCard(item, onClick = { onOpen(item) }) }
-            }
+        if (ranked) Ranked(row.items.take(HomeLayout.TOP), onOpen)
+        else LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(row.items, key = { it.id }) { item -> PosterCard(item, onClick = { onOpen(item) }) }
         }
     }
 }
 
 private val RowPadding = PaddingValues(horizontal = 16.dp)
-private val RowGap = Arrangement.spacedBy(12.dp)
 
 @Composable
 fun RowTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-}
-
-/** Large cards that squeeze and grow as they pass the edge. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Spotlight(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
-    val state = rememberCarouselState { items.size }
-    HorizontalUncontainedCarousel(
-        state = state,
-        itemWidth = 316.dp,
-        itemSpacing = 8.dp,
-        contentPadding = RowPadding,
-        modifier = Modifier.fillMaxWidth().height(204.dp),
-    ) { i ->
-        val item = items[i]
-        val info = carouselItemDrawInfo
-        Box(Modifier.fillMaxSize().maskClip(MaterialTheme.shapes.extraLarge).clickable { onOpen(item) }) {
-            Artwork(item)
-            // The caption fades as its card is squeezed, so it's never cut off.
-            Caption(
-                item,
-                Modifier.align(Alignment.BottomStart).graphicsLayer {
-                    val open = if (info.maxSize > info.minSize) (info.size - info.minSize) / (info.maxSize - info.minSize) else 1f
-                    alpha = ((open - 0.6f) / 0.4f).coerceIn(0f, 1f)
-                    translationX = info.maskRect.left
-                },
-                large = true,
-            )
-        }
-    }
 }
 
 /** A chart: each poster stands in front of its number. */
@@ -137,14 +96,6 @@ private fun Ranked(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
 }
 
 @Composable
-private fun WideCard(item: MediaItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.clip(MaterialTheme.shapes.extraLarge).clickable(onClick = onClick)) {
-        Artwork(item)
-        Caption(item, Modifier.align(Alignment.BottomStart))
-    }
-}
-
-@Composable
 private fun Artwork(item: MediaItem) {
     AsyncImage(
         model = item.background ?: item.poster,
@@ -156,24 +107,6 @@ private fun Artwork(item: MediaItem) {
 }
 
 private val CaptionShade = Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))
-
-@Composable
-private fun Caption(item: MediaItem, modifier: Modifier, large: Boolean = false) {
-    Column(modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Text(
-            item.title,
-            style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val facts = listOfNotNull(item.year?.take(4), item.genres.take(2).joinToString(" · ").ifBlank { null })
-        if (large && facts.isNotEmpty()) {
-            Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
 
 /**
  * Something you're part way through: tap for its page, the button to carry on straight away, and a

@@ -1,5 +1,8 @@
 package app.materialbox
 
+import androidx.compose.runtime.remember
+import app.materialbox.ui.SheetBackdrop
+import app.materialbox.ui.LocalSheetBackdrop
 import android.content.Intent
 import android.os.Bundle
 import app.materialbox.ui.LocalDarkTheme
@@ -48,7 +51,7 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         val container = (application as MaterialBoxApp).container
         setContent {
-            CompositionLocalProvider(LocalAppContainer provides container) {
+            CompositionLocalProvider(LocalAppContainer provides container, LocalSheetBackdrop provides remember { SheetBackdrop() }) {
                 // Wait for the saved Light/Dark/System choice (a few ms) so the app never flashes the wrong mode.
                 val mode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = null)
                 val pureBlack by container.settings.pureBlack.collectAsStateWithLifecycle(initialValue = null)

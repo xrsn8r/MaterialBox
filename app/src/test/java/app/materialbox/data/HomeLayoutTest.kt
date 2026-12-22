@@ -15,20 +15,13 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HomeLayoutTest {
-    private fun row(title: String, n: Int = 20, art: Boolean = true) =
-        HomeRow(title, (1..n).map { MediaItem("$title$it", "series", MediaKind.SERIES, "T$it", background = if (art) "b" else null) })
+    private fun row(title: String, n: Int = 20) =
+        HomeRow(title, (1..n).map { MediaItem("$title$it", "series", MediaKind.SERIES, "T$it") })
 
-    @Test fun oneChartOneSpotlightAndEveryThirdRowWide() {
-        val rows = listOf(row("Popular · Movie"), row("Popular · Series"), row("New"), row("A"), row("B"), row("C"), row("D"))
-        assertEquals(
-            listOf(RowStyle.RANKED, RowStyle.SPOTLIGHT, RowStyle.POSTERS, RowStyle.POSTERS, RowStyle.WIDE, RowStyle.POSTERS, RowStyle.POSTERS),
-            HomeLayout.styles(rows).values.toList(),
-        )
-    }
-
-    @Test fun rowsWithoutWideArtworkStayPosters() {
-        val rows = listOf(row("Popular", n = 6, art = false), row("A", art = false), row("B", art = false), row("Stopwatch", art = false))
-        assertEquals(setOf(RowStyle.POSTERS), HomeLayout.styles(rows).values.toSet())
+    @Test fun onlyTheFirstChartIsRanked() {
+        val rows = listOf(row("Popular · Short", n = 6), row("New"), row("Stopwatch"), row("Popular · Movie"), row("Top · Series"))
+        assertEquals("Popular · Movie", rows.first { it.key == HomeLayout.rankedKey(rows) }.title)
+        assertNull(HomeLayout.rankedKey(rows.take(3)))
     }
 
     @Test fun genresSkipYearsAndSortOrdersAndPutSharedOnesFirst() {

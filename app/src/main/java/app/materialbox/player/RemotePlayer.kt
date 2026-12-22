@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.foundation.border
 import dev.chrisbanes.haze.blur.hazeBlur
 import androidx.compose.animation.core.Spring
@@ -156,6 +157,7 @@ internal fun SwitchDeviceDialog(
                 if (onPhone != null) ListItem(
                     headlineContent = { Text("This phone") },
                     leadingContent = { Icon(Icons.Rounded.PhoneAndroid, null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     supportingContent = if (current == null) ({ Text("Playing here") }) else null,
                     modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable { onPhone() },
                 )
@@ -167,6 +169,7 @@ internal fun SwitchDeviceDialog(
                             d.now != null -> ({ Text("Playing ${d.now!!.item.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) })
                             else -> null
                         },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { Icon(deviceIcon(d), null, tint = if (d.id == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
                         modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable(enabled = d.id != current) { onPick(d) },
                     )

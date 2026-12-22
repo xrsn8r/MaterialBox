@@ -2,7 +2,6 @@ package app.materialbox.ui.screens
 
 import app.materialbox.ui.LocalPowerSave
 import app.materialbox.data.setWatchlisted
-import app.materialbox.data.RowStyle
 import app.materialbox.data.HomeLayout
 import app.materialbox.ui.components.rememberResumer
 import app.materialbox.ui.components.Resumer
@@ -197,8 +196,8 @@ fun HomeScreen(
                     }
                 }
                 val rows = arrangeByOrder(s.data.filter { it.key !in rowsHidden }, rowOrder) { it.key }
-                val styles = HomeLayout.styles(rows)
-                items(rows, key = { it.key }) { row -> MediaRow(row, onOpen, style = styles[row.key] ?: RowStyle.POSTERS) }
+                val ranked = HomeLayout.rankedKey(rows)
+                items(rows, key = { it.key }) { row -> MediaRow(row, onOpen, ranked = row.key == ranked) }
             }
         }
     }

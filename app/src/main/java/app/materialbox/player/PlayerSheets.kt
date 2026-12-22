@@ -2,6 +2,8 @@
 
 package app.materialbox.player
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ListItemDefaults
 import app.materialbox.ui.GlassSheet
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -66,6 +68,7 @@ private fun TrackRow(label: String, language: String?, selected: Boolean, onClic
     ListItem(
         onClick = onClick,
         leadingContent = { RadioButton(selected = selected, onClick = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         supportingContent = language?.takeIf { it != label }?.let { { Text(it) } },
     ) { Text(label) }
 }
@@ -113,6 +116,7 @@ internal fun EngineSheet(current: PlayerEngine, onPick: (PlayerEngine) -> Unit, 
             PlayerEngine.entries.forEach { engine ->
                 ListItem(
                     onClick = { onPick(engine) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = { RadioButton(selected = engine == current, onClick = null) },
                     supportingContent = {
                         Text(
@@ -139,7 +143,6 @@ internal fun EngineSheet(current: PlayerEngine, onPick: (PlayerEngine) -> Unit, 
 private fun PlayerSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     GlassSheet(
         onDismissRequest = onDismiss,
-        overVideo = true,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
