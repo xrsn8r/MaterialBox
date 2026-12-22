@@ -3,6 +3,12 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.13.0: "Who's watching?" matches the PIN page
+
+- The same drifting shapes and greeting, with bigger pictures in turning halos that change shape when touched.
+- The page takes on the colour of the profile you pick, and that colour washes over as the app opens.
+- Unlocking another profile no longer flashes back to the picker while it loads.
+
 ## 1.12.0: A livelier PIN page
 
 - The page takes the profile's colour, with shapes drifting behind it, a greeting and a picture that changes

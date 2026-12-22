@@ -121,17 +121,17 @@ internal fun PinEntry(
     var message by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     var wrong by remember { mutableStateOf(false) }
+    var unlocked by remember { mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
-    val burst = remember { Animatable(0f) }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val useBiometric = biometric && remember { Biometrics.available(context) }
 
-    // The profile's colour washes over the page as it opens.
-    suspend fun unlock() {
+    fun unlock() {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        burst.animateTo(1f, tween(280))
+        message = null
+        unlocked = true
         onUnlocked()
     }
     fun askBiometric() {
@@ -139,12 +139,12 @@ internal fun PinEntry(
             context,
             title = "Unlock ${possessive(profile.name)} profile",
             onFailed = { err -> if (err != null) message = err },
-        ) { scope.launch { unlock() } }
+        ) { unlock() }
     }
     LaunchedEffect(useBiometric) { if (useBiometric) askBiometric() }
 
     fun press(d: String) {
-        if (checking || pin.length >= PIN_LENGTH) return
+        if (checking || unlocked || pin.length >= PIN_LENGTH) return
         pin += d
         message = null
         if (pin.length == PIN_LENGTH) {
@@ -182,10 +182,7 @@ internal fun PinEntry(
         else -> 80.dp
     }
     val color = Color(profile.color)
-    // Turns once a minute or so. Only read while drawing; stands still in Battery Saver.
-    val spin: State<Float>? = if (LocalPowerSave.current) null else rememberInfiniteTransition(label = "pin").animateFloat(
-        0f, TURN, infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart), label = "spin",
-    )
+    val spin = rememberSpin()
 
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
@@ -195,10 +192,8 @@ internal fun PinEntry(
         },
         contentAlignment = Alignment.Center,
     ) {
-        DriftingShapes(color, spin)
-
         val header = @Composable {
-            Header(profile, color, digits = pin.length, spin = spin, message = message, size = if (wide || keySize < 80.dp) 88.dp else 104.dp)
+            Header(profile, color, digits = pin.length, spin = spin, message = message, unlocked = unlocked, size = if (wide || keySize < 80.dp) 88.dp else 104.dp)
             Spacer(Modifier.height(20.dp))
             PinSlots(pin.length, wrong, color, Modifier.offset { IntOffset(shake.value.roundToInt(), 0) })
         }
@@ -226,37 +221,53 @@ internal fun PinEntry(
             Spacer(Modifier.height(12.dp))
             other()
         }
+    }
+}
 
-        if (burst.value > 0f) Canvas(Modifier.fillMaxSize()) {
-            val b = burst.value
-            val path = MaterialShapes.Cookie9Sided.asPath()
-            shape(path, center, max(size.width, size.height) * 2.2f * b, b * 40f, color.copy(alpha = 0.85f * (1f - b * 0.4f)))
-        }
+/** Turns once a minute, for the shapes and halos. Null (standing still) in Battery Saver; read it only while drawing. */
+@Composable
+internal fun rememberSpin(): State<Float>? = if (LocalPowerSave.current) null else rememberInfiniteTransition(label = "spin").animateFloat(
+    0f, TURN, infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart), label = "spin",
+)
+
+/** The profile's colour washing over the page as it opens. */
+@Composable
+internal fun ColorBurst(progress: () -> Float, color: Color) = Canvas(Modifier.fillMaxSize()) {
+    val b = progress()
+    if (b > 0f) shape(BurstPath, center, max(size.width, size.height) * 2.2f * b, b * 40f, color.copy(alpha = 0.85f * (1f - b * 0.4f)))
+}
+
+private val BurstPath by lazy { MaterialShapes.Cookie9Sided.asPath() }
+
+/** Two shapes turning slowly around a profile picture [size] wide; [open] (0 to 1) spreads and brightens them. */
+@Composable
+internal fun Halos(color: Color, size: Dp, open: () -> Float, spin: State<Float>?, modifier: Modifier = Modifier) {
+    val inner = remember { MaterialShapes.Cookie12Sided.asPath() }
+    val outer = remember { MaterialShapes.Cookie9Sided.asPath() }
+    Canvas(modifier) {
+        val turn = (spin?.value ?: 0f) * 360f / TURN
+        val px = size.toPx()
+        val o = open()
+        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.35f + 0.25f * o), Color.Transparent), center, px * 1.05f), px * 1.05f)
+        shape(outer, center, px * (1.52f + 0.16f * o), -turn, color.copy(alpha = 0.14f + 0.1f * o))
+        shape(inner, center, px * (1.26f + 0.1f * o), turn * 2, color.copy(alpha = 0.7f), Stroke(2.dp.toPx()))
     }
 }
 
 /** The picture in its slowly turning halos, who it is, and what to do (or what went wrong). */
 @Composable
-private fun Header(profile: SyncProfile, color: Color, digits: Int, spin: State<Float>?, message: String?, size: Dp) {
+private fun Header(profile: SyncProfile, color: Color, digits: Int, spin: State<Float>?, message: String?, unlocked: Boolean, size: Dp) {
     // Each digit makes the halos open up a little.
     val open by animateFloatAsState(digits / PIN_LENGTH.toFloat(), spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "open")
     Box(Modifier.size(size * 1.75f), contentAlignment = Alignment.Center) {
-        val inner = remember { MaterialShapes.Cookie12Sided.asPath() }
-        val outer = remember { MaterialShapes.Cookie9Sided.asPath() }
-        Canvas(Modifier.matchParentSize()) {
-            val turn = (spin?.value ?: 0f) * 360f / TURN
-            val px = size.toPx()
-            drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.35f + 0.25f * open), Color.Transparent), center, px * 1.05f), px * 1.05f)
-            shape(outer, center, px * (1.52f + 0.16f * open), -turn, color.copy(alpha = 0.14f + 0.1f * open))
-            shape(inner, center, px * (1.26f + 0.1f * open), turn * 2, color.copy(alpha = 0.7f), Stroke(2.dp.toPx()))
-        }
+        Halos(color, size, { open }, spin, Modifier.matchParentSize())
         ProfileAvatar(profile, size, shape = rememberSteppingShape(AvatarShapes, digits))
     }
     Text(greeting(LocalTime.now().hour), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(profile.name, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
     AnimatedContent(message, label = "message", modifier = Modifier.padding(top = 4.dp)) { m ->
         Text(
-            m ?: "Enter your PIN",
+            m ?: if (unlocked) "Welcome back" else "Enter your PIN",
             style = MaterialTheme.typography.bodyLarge,
             color = if (m != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -365,7 +376,7 @@ private class Drifter(polygon: RoundedPolygon, val x: Float, val y: Float, val s
 
 /** Large, faint shapes in the profile's colour, turning and swaying behind everything. */
 @Composable
-private fun DriftingShapes(color: Color, spin: State<Float>?) {
+internal fun DriftingShapes(color: Color, spin: State<Float>? = rememberSpin()) {
     val shapes = remember {
         listOf(
             Drifter(MaterialShapes.Clover4Leaf, 0.02f, 0.1f, 0.62f, 1),
@@ -375,8 +386,11 @@ private fun DriftingShapes(color: Color, spin: State<Float>?) {
             Drifter(MaterialShapes.Cookie9Sided, 0.86f, 0.05f, 0.24f, 2, outline = true),
         )
     }
-    val tone = lerp(color, MaterialTheme.colorScheme.primary, 0.25f)
+    // Eases over when another profile is picked.
+    val now by animateColorAsState(color, tween(500), label = "tone")
+    val primary = MaterialTheme.colorScheme.primary
     Canvas(Modifier.fillMaxSize()) {
+        val tone = lerp(now, primary, 0.25f)
         val t = spin?.value ?: 0f
         val short = size.minDimension
         shapes.forEachIndexed { i, s ->

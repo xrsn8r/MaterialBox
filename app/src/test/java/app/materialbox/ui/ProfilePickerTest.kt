@@ -49,6 +49,7 @@ class ProfilePickerTest {
             MaterialBoxTheme(ThemeMode.DARK) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                     GradientGrainBackground(profiles.map { Color(it.color) })
+                    DriftingShapes(Color(profiles[0].color))
                     ProfileGrid(profiles, currentId = "a", switching = null) { picked = it }
                 }
             }
@@ -65,6 +66,7 @@ class ProfilePickerTest {
             MaterialBoxTheme(ThemeMode.LIGHT) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                     GradientGrainBackground(profiles.map { Color(it.color) })
+                    DriftingShapes(Color(profiles[1].color))
                     PinEntry(profiles[1], isCurrent = false, check = { pin ->
                         tried += pin
                         if (pin == "1234") PinResult.OK else PinResult.WRONG
@@ -92,6 +94,7 @@ class ProfilePickerTest {
             MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                     GradientGrainBackground(profiles.map { Color(it.color) })
+                    DriftingShapes(Color(profiles[0].color))
                     PinEntry(profiles[0], isCurrent = true, check = { PinResult.WRONG }, onUnlocked = {}, onCancel = {})
                 }
             }
@@ -104,5 +107,25 @@ class ProfilePickerTest {
 
     @Test fun greetingFollowsTheClock() {
         assertEquals(listOf("Good evening", "Good morning", "Good afternoon", "Good evening"), listOf(2, 8, 13, 21).map(::greeting))
+    }
+
+    @Test fun eightProfilesAllFitAndCanBePicked() {
+        val many = listOf("Alex", "Kids", "Sam", "Robin", "Charlie", "Guest", "Grandma", "Living room")
+            .mapIndexed { i, n -> SyncProfile("$i", n, listOf(0xFF3B82F6, 0xFF0E9F6E, 0xFFC2410C, 0xFFA855F7)[i % 4], locked = i % 3 == 1) }
+        var picked: String? = null
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.LIGHT) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    GradientGrainBackground(many.map { Color(it.color) })
+                    DriftingShapes(Color(many[0].color))
+                    ProfileGrid(many, currentId = "0", switching = null) { picked = it.name }
+                }
+            }
+        }
+        compose.waitForIdle()
+        shot("picker-many")
+        many.forEach { compose.onNodeWithContentDescription(it.name + if (it.locked) ", locked" else "").assertIsDisplayed() }
+        compose.onNodeWithContentDescription("Living room, locked").performClick()
+        assertEquals("Living room", picked)
     }
 }

@@ -204,6 +204,27 @@ class TvTest {
         assertEquals("1234", tried.first())
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun profilePickerFollowsTheRemote() {
+        val people = listOf("Alex" to 0xFF3B82F6, "Kids" to 0xFFC2410C).mapIndexed { i, (n, c) -> app.materialbox.data.sync.SyncProfile("$i", n, c) }
+        var highlighted: String? = null
+        var picked: String? = null
+        tv {
+            Box(Modifier.fillMaxSize()) {
+                app.materialbox.ui.ProfileGrid(people, "0", null, onHighlight = { highlighted = it.name }) { picked = it.name }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Alex").requestFocus()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        assertEquals("Kids", highlighted)
+        shot("tv-picker")
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals("Kids", picked)
+    }
+
     /**
      * The real Home: moving down to the last catalog lands its title right under the hero, with no
      * half-hidden row above it, and the artwork stays above the rows.
