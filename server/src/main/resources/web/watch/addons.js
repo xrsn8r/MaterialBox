@@ -1,28 +1,55 @@
 // Everything about titles comes from the profile's own addons, asked directly from this browser.
 // The rules match shared/…/ContentMapping.kt, so a title has the same ID and labels on every device.
 import { library } from './store.js';
+import { Refused, waitOf } from './link.js';
 
 const manifests = new Map();
-const cache = new Map();
+const memory = new Map();
+const STORE = 'addons', FRESH = 60 * 60_000, KEEP = 7 * 24 * 60 * 60_000;
+const resting = new Map(); // sites that asked for fewer requests, and until when
+
+// At most a few requests at a time, however many catalogs there are.
+let busy = 0;
+const waiting = [];
+async function turn() { if (busy >= 4) await new Promise((r) => waiting.push(r)); else busy++; }
+const done = () => { const next = waiting.shift(); next ? next() : busy--; };
 
 async function getJson(url, { timeout = 25_000 } = {}) {
-  const res = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(timeout) });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  return res.json();
+  await turn();
+  try {
+    const { origin } = new URL(url), until = resting.get(origin) || 0;
+    if (until > Date.now()) throw new Refused(429, Math.ceil((until - Date.now()) / 1000));
+    const res = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(timeout) });
+    if (res.status === 429) { const wait = waitOf(res); resting.set(origin, Date.now() + wait * 1000); throw new Refused(429, wait); }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } finally { done(); }
 }
-/** Catalogs and details are kept for ten minutes, so going back is instant. */
+
+/** Kept in the browser for an hour, so reloading or going back doesn't ask the addons again. After that, only used if they don't answer. */
 function cached(url) {
-  const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < 600_000) return hit.data;
-  const data = getJson(url);
-  cache.set(url, { at: Date.now(), data });
-  data.catch(() => cache.delete(url));
+  const hit = memory.get(url);
+  if (hit && Date.now() - hit.at < FRESH) return hit.data;
+  const data = (async () => {
+    const store = await self.caches?.open(STORE).catch(() => null), old = await store?.match(url).catch(() => null);
+    const at = +(old?.headers.get('x-at') || 0);
+    if (old && Date.now() - at < FRESH) return old.json();
+    try {
+      const got = await getJson(url);
+      store?.put(url, new Response(JSON.stringify(got), { headers: { 'x-at': String(Date.now()) } })).catch(() => {});
+      return got;
+    } catch (e) { if (old) return old.json(); throw e; }
+  })();
+  memory.set(url, { at: Date.now(), data });
+  data.catch(() => memory.delete(url));
   return data;
 }
+export async function forget() { memory.clear(); manifests.clear(); found.clear(); await self.caches?.delete(STORE).catch(() => {}); }
+self.caches?.open(STORE).then(async (s) => { for (const k of await s.keys()) { const r = await s.match(k); if (Date.now() - +r?.headers.get('x-at') > KEEP) s.delete(k); } }).catch(() => {});
 
 export async function installed() {
   const list = await Promise.all(library.addonUrls.map(async (url) => {
-    if (!manifests.has(url)) manifests.set(url, getJson(url).then((m) => ({ url, base: url.replace(/\/manifest\.json$/, ''), m })));
+    if (!manifests.has(url)) manifests.set(url, cached(url).then((m) => ({ url, base: url.replace(/\/manifest\.json$/, ''), m })));
     return manifests.get(url).catch(() => { manifests.delete(url); return null; });
   }));
   return list.filter(Boolean);
@@ -134,8 +161,17 @@ export function neighbour(d, ep, step) {
 
 export const quality = (t) => { const m = /2160|4k|uhd|1440|1080|720|576|480|360/i.exec(t); return !m ? null : /4k|uhd/i.test(m[0]) ? 2160 : +m[0]; };
 
-export async function streams(d, ep) {
-  const failed = [];
+/** Links found for an episode stay good for a few minutes, so changing your mind doesn't ask every addon again. */
+const found = new Map();
+export async function streams(d, ep, again = false) {
+  const hit = found.get(ep.videoId);
+  if (!again && hit && Date.now() - hit.at < 10 * 60_000) return hit.result;
+  const result = await findStreams(d, ep);
+  if (result.options.length) found.set(ep.videoId, { at: Date.now(), result });
+  return result;
+}
+async function findStreams(d, ep) {
+  const failed = []; let limited = null;
   const lists = await Promise.all((await installed()).map(async (a) => {
     const r = resource(a, 'stream');
     if (!r) return [];
@@ -150,12 +186,12 @@ export async function streams(d, ep) {
             subtitles: (s.subtitles || []).filter((x) => x?.url), quality: quality(`${label} ${detail}`) };
         });
         if (list.length) return list;
-      } catch { broke = true; }
+      } catch (e) { broke = true; if (e instanceof Refused) limited = e; }
     }
     if (broke) failed.push(a.m.name);
     return [];
   }));
-  return { options: lists.flat().map((o, i) => [o, i]).sort(([a, i], [b, j]) => (b.quality || 0) - (a.quality || 0) || i - j).map(([o]) => o), failed };
+  return { options: lists.flat().map((o, i) => [o, i]).sort(([a, i], [b, j]) => (b.quality || 0) - (a.quality || 0) || i - j).map(([o]) => o), failed, limited };
 }
 
 /** What this browser may struggle with, from the stream's own description. */

@@ -1,6 +1,7 @@
 // The full-window player. A file is repackaged in the browser when it can be read (sound and
 // subtitles then always work), and handed to the browser as it is when it can't.
-import { authHeader, library, local } from './store.js';
+import { library, local } from './store.js';
+import { Link, Refused, Unreadable } from './link.js';
 import * as addons from './addons.js';
 import { RemuxPlayer, Unplayable, canRemux } from './remux.js';
 import { MkvSubtitles, parseFile } from './mkvsubs.js';
@@ -66,7 +67,11 @@ class Session {
     for (const e of ['play', 'pause']) on(v, e, () => { this.playButton.replaceChildren(icon(v.paused ? 'play' : 'pause')); this.playButton.setAttribute('aria-label', v.paused ? 'Play' : 'Pause'); if (v.paused) this.save(); this.wake(); });
     on(v, 'volumechange', () => this.volume.replaceChildren(icon(v.muted ? 'muted' : 'volume')));
     on(v, 'ended', () => { this.save(); if (this.next && library.setting('autoplay_next', true) !== false && this.duration > 180) this.playNext(); else if (this.live) this.wake(true); });
-    on(v, 'error', () => { if (!this.remux) this.failed(new Unplayable("This browser can't play this file.")); });
+    on(v, 'error', () => { if (!this.native) return;
+      // The browser gave up on a playlist: read it ourselves.
+      if (this.playlist && !this.unreadable && !this.started) this.convert(false);
+      else this.failed(new Unplayable("This browser can't play this file."));
+    });
     on(document, 'keydown', (e) => this.key(e));
     on(root, 'pointermove', (e) => { if (e.pointerType === 'mouse') this.wake(); });
     on(root, 'click', (e) => {
@@ -91,45 +96,43 @@ class Session {
 
   async start() {
     this.loadFiles();
-    const { url } = this.option, playlist = /\.m3u8(\?|$)/i.test(url);
-    if (!/^https:/i.test(url) && location.protocol === 'https:' && !playlist) return local.get('relay') === '1' ? this.convert(true) : this.blocked('This link isn’t secure (http), so the browser won’t open it.');
-    if (playlist || !canRemux()) return this.direct();
-    const relay = local.get('relay') === '1', needs = this.option.headers && Object.keys(this.option.headers).length;
-    if (needs) return relay ? this.convert(true) : this.blocked('This site expects something browsers can’t send.');
-    // Ask for two bytes first: quicker to find out than letting the video fail.
-    let res;
-    try { res = await fetch(url, { headers: { Range: 'bytes=0-1' }, referrerPolicy: 'no-referrer', credentials: 'omit' }); res.body?.cancel(); } catch { /* not readable from a page */ }
-    if (!this.live) return;
-    if (res?.ok) return this.convert(false);
-    if (res) return this.failed(new Error(`The link doesn't work any more (error ${res.status}).`));
-    if (relay) return this.convert(true);
-    this.direct(true);
+    // Never spin for ever: some sites just don't answer.
+    setTimeout(() => { if (this.live && !this.started && this.notice.hidden) this.tell("This stream is taking a long time to start.", pill('Pick another stream', () => this.another(), { cls: 'filled' }), pill('Keep waiting', () => { this.notice.hidden = true; this.busy.hidden = false; })); }, 30_000);
+    const { url, headers } = this.option, relay = local.get('relay') === '1';
+    this.playlist = /\.m3u8(\?|$)/i.test(url);
+    if (headers && Object.keys(headers).length) return relay ? this.convert(true) : this.blocked('This site expects something browsers can’t send.');
+    if (!/^https:/i.test(url) && location.protocol === 'https:') return relay ? this.convert(true) : this.blocked('This link isn’t secure (http), so the browser won’t open it.');
+    if (!canRemux()) return this.direct();
+    if (this.playlist && this.video.canPlayType('application/vnd.apple.mpegurl')) return this.direct();
+    this.convert(false);
   }
 
   async convert(relayed) {
-    this.relayed = relayed;
-    const url = relayed ? new URL('/api/relay', location.href).href : this.option.url;
-    const headers = relayed ? { ...authHeader(), 'X-Relay-Url': this.option.url, ...(this.option.headers && { 'X-Relay-Headers': JSON.stringify(this.option.headers) }) } : undefined;
+    this.relayed = relayed; this.native = false;
+    const link = (this.link = new Link(this.option.url, { relay: relayed, headers: this.option.headers }));
     const embedded = new MkvSubtitles();
     embedded.onTracks = (tracks) => {
       for (const t of tracks) this.subs.push({ ...t, label: [languageName(t.language), t.name].filter(Boolean).join(' · ') });
       this.chooseSubtitles();
     };
     try {
-      this.remux = new RemuxPlayer(this.video, url, { headers, fetchFn: embedded.fetch, onError: (e) => this.failed(e) });
+      const url = await link.open();
+      if (!this.live) return link.drop();
+      this.remux = new RemuxPlayer(this.video, url, { fetchFn: embedded.through(link.fetch), onError: (e) => this.failed(e) });
       await this.remux.open({ start: this.from, pickAudio: (tracks) => this.pickAudio(tracks) });
       if (this.live) this.video.play().catch(() => this.wake(true));
     } catch (e) {
+      link.drop();
       this.remux?.close(); this.remux = null;
       if (!this.live) return;
-      // The browser may still manage by itself (Safari with some MP4s).
-      if (e instanceof Unplayable || relayed) this.failed(e); else this.direct();
+      if (e instanceof Unreadable && !relayed) return local.get('relay') === '1' ? this.convert(true) : this.direct(true);
+      this.failed(e);
     }
   }
 
   /** Straight from the site. [unreadable]: the page can't look inside, so sound may be missing. */
   direct(unreadable = false) {
-    this.unreadable = unreadable;
+    this.unreadable = unreadable; this.native = true;
     const v = this.video;
     v.src = this.option.url;
     if (this.from) v.addEventListener('loadedmetadata', () => { v.currentTime = this.from; }, { once: true });
@@ -152,9 +155,10 @@ class Session {
   failed(e) {
     if (!this.live) return;
     console.warn('Playback failed', e);
-    if (this.unreadable && !this.started) return this.blocked('This site doesn’t let browsers read its files.');
-    const text = e instanceof Unplayable || /link/.test(e.message) ? e.message : 'The stream stopped working.';
-    this.tell(text, pill('Pick another stream', () => this.another(), { cls: 'filled' }), this.started && pill('Try again', () => this.again()));
+    this.lastError = String(e?.message || e).replace(/https?:\/\/\S+/g, '(link)');
+    if (!this.relayed && ((this.unreadable && !this.started) || e instanceof Unreadable)) return this.blocked('This site doesn’t let browsers read its files.');
+    const text = e instanceof Unplayable || e instanceof Refused ? e.message : 'The stream stopped working.';
+    this.tell(text, pill('Pick another stream', () => this.another(), { cls: 'filled' }), pill('Try again', () => this.again()));
   }
   blocked(why) { if (this.live) { this.stuck = true; this.offerRelay(why, true); } }
   offerRelay(why, stuck = false) {
@@ -162,7 +166,14 @@ class Session {
       pill('Use my server', () => { local.set('relay', '1'); this.again(); }, { cls: 'filled' }),
       stuck ? pill('Pick another stream', () => this.another()) : pill('Not now', () => { this.notice.hidden = true; }));
   }
-  tell(text, ...buttons) { this.busy.hidden = true; this.notice.replaceChildren(el('p', { text }), el('div', { class: 'buttons' }, buttons.filter(Boolean))); this.notice.hidden = false; this.wake(true); }
+  tell(text, ...buttons) { this.busy.hidden = true; this.notice.replaceChildren(el('p', { text }), el('div', { class: 'buttons' }, buttons.filter(Boolean)), el('button', { class: 'details', text: 'Copy details', onclick: () => this.copyDetails() })); this.notice.hidden = false; this.wake(true); }
+  /** For reporting a problem: what happened, without the link itself (it can hold keys). */
+  copyDetails() {
+    const host = (u) => { try { return new URL(u).host; } catch { return '?'; } }, { option: o, video: v, link } = this;
+    const text = JSON.stringify({ said: this.notice.querySelector('p')?.textContent, stream: o.label, from: host(o.url), led: link && host(link.final), type: /\.(\w{2,5})(\?|$)/.exec(o.url)?.[1], secure: /^https:/.test(o.url), headers: Object.keys(o.headers || {}),
+      way: this.native ? 'browser' : 'repackaged', relayed: !!this.relayed, requests: link?.requests, lookups: link?.lookups, error: this.lastError || v.error?.message, ready: v.readyState, at: v.currentTime, browser: navigator.userAgent }, null, 1);
+    navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => toast("Couldn't copy"));
+  }
   again() { play({ ...this, start: this.video.currentTime || this.from, languages: this.want }); }
   async another() {
     const { options } = await addons.streams(this.details, this.episode);
@@ -269,7 +280,7 @@ class Session {
   end() {
     this.saveLast();
     this.abort.abort(); clearTimeout(this.idle);
-    this.remux?.close();
+    this.link?.drop(); this.remux?.close();
     this.video.pause(); this.video.removeAttribute('src'); this.video.load();
     root.replaceChildren(); root.hidden = true; root.classList.remove('idle');
     document.body.classList.remove('playing');

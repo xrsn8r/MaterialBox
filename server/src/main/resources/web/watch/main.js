@@ -46,12 +46,13 @@ const person = (p) => el('span', { class: 'person', '--person': argb(p.color), t
 
 async function account() {
   const pick = await dialog(profile.name, (close) => choices([
-    ['Switch profile', 'switch'], ['Playback', 'playback'], ['Manage profiles, addons and devices', 'manage'], ['Sign out', 'out'],
+    ['Switch profile', 'switch'], ['Playback', 'playback'], ['Refresh catalogs', 'refresh', null, 'They refresh by themselves every hour'], ['Manage profiles, addons and devices', 'manage'], ['Sign out', 'out'],
   ], close));
   if (pick === 'switch') { profile = null; library.clear(); location.hash = ''; route(); }
   if (pick === 'manage') location.href = '../';
   if (pick === 'out') { await signOut(); profile = null; location.hash = ''; route(); }
   if (pick === 'playback') playbackSettings();
+  if (pick === 'refresh') { await addons.forget(); route(); }
 }
 
 async function playbackSettings() {
@@ -172,16 +173,26 @@ async function homePage(live) {
   const slots = rows.map(() => el('div', { class: 'slot' }));
   rest.replaceChildren(...slots);
   const heroHidden = new Set(library.setting('hero_hidden_catalogs', []));
-  const loaded = await Promise.all(rows.map(async (r, i) => {
-    const got = await r.load();
-    if (live()) got ? slots[i].replaceWith(row(got.title, got.items.map((x) => poster(x)))) : slots[i].remove();
-    return got;
-  }));
+  // Rows are fetched as they come near the screen, not all at once.
+  let left = rows.length, any = false;
+  const fetched = rows.map(() => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; });
+  const near = new IntersectionObserver((seen) => {
+    for (const x of seen) if (x.isIntersecting) { near.unobserve(x.target); load(slots.indexOf(x.target)); }
+  }, { rootMargin: '500px' });
+  const load = async (i) => {
+    const got = await rows[i].load();
+    if (!live()) { near.disconnect(); return; }
+    got ? slots[i].replaceWith(row(got.title, got.items.map((x) => poster(x)))) : slots[i].remove();
+    any ||= !!got; fetched[i].go(got);
+    if (!--left && !any) rest.replaceChildren(message("Couldn't load your catalogs", 'Your addons may be offline, or asking for fewer requests. Give it a minute.', pill('Try again', route, { cls: 'filled' })));
+  };
+  slots.forEach((x) => near.observe(x));
+  const forHero = rows.map((r, i) => [r, i]).filter(([r]) => !heroHidden.has(r.key)).slice(0, 3);
+  for (const [, i] of forHero) if (i > 2) { near.unobserve(slots[i]); load(i); }
+  const some = (await Promise.all(forHero.map(([, i]) => fetched[i].p))).filter(Boolean).flatMap((r) => r.items.slice(0, 3));
   if (!live()) return;
-  const some = loaded.filter((r) => r && !heroHidden.has(r.key)).flatMap((r) => r.items.slice(0, 3));
   const seen = new Set(), featured = some.filter((i) => i.background && !seen.has(i.id) && seen.add(i.id)).slice(0, 8);
   if (featured.length) hero(top, featured);
-  if (!loaded.some(Boolean)) rest.replaceChildren(message("Couldn't load your catalogs", 'Your addons may be offline.', pill('Try again', route, { cls: 'filled' })));
 }
 
 function hero(into, items) {
@@ -213,9 +224,11 @@ function heading(x) {
 
 function searchPage(query, live) {
   const results = el('div', { 'aria-live': 'polite' });
-  let timer, latest = 0;
+  let timer, latest = 0, last = '';
   const run = async (q) => {
     const mine = ++latest;
+    if (q.trim() === last) return;
+    last = q.trim();
     if (q.trim().length < 2) { results.replaceChildren(); return; }
     results.replaceChildren(el('div', { class: 'spinner' }));
     history.replaceState(null, '', '#search/' + encodeURIComponent(q.trim()));
@@ -224,7 +237,7 @@ function searchPage(query, live) {
     if (mine !== latest || !live()) return;
     results.replaceChildren(...(rows.length ? rows.map((r) => row(r.title, r.items.map((x) => poster(x)))) : [message('Nothing found', `None of your addons have “${q.trim()}”.`)]));
   };
-  const input = el('input', { type: 'search', placeholder: 'Movies, shows and anime', 'aria-label': 'Search', value: query, enterkeyhint: 'search', oninput: () => { clearTimeout(timer); timer = setTimeout(() => run(input.value), 450); } });
+  const input = el('input', { type: 'search', placeholder: 'Movies, shows and anime', 'aria-label': 'Search', value: query, enterkeyhint: 'search', oninput: () => { clearTimeout(timer); timer = setTimeout(() => run(input.value), 800); }, onkeydown: (e) => { if (e.key === 'Enter') { clearTimeout(timer); run(input.value); } } });
   page.replaceChildren(el('h1', { class: 'screen', text: 'Search' }), el('label', { class: 'search' }, icon('search'), input), results);
   redraw = null;
   if (query) run(query); else if (matchMedia('(hover: hover)').matches) input.focus();
@@ -305,14 +318,16 @@ async function pickStream(d, ep) {
   const at = library.resumeAt(d.item.id, ep.videoId);
   const choice = await dialog(heading, (close) => {
     const box = el('div', {}, el('div', { class: 'spinner' }), el('p', { class: 'center', text: 'Asking your addons…' }));
-    addons.streams(d, ep).then(({ options, failed }) => {
+    const ask = (again) => addons.streams(d, ep, again).then(({ options, failed, limited }) => {
       const good = options.filter((o) => !addons.warning(o)), hard = options.filter((o) => addons.warning(o));
       const one = (o) => el('button', { class: 'stream', onclick: () => close({ option: o, options }) }, el('b', { text: o.label }), o.detail && el('small', { text: o.detail }), addons.warning(o) && el('small', { class: 'warn', text: addons.warning(o) }));
       box.replaceChildren(...[
-        failed.length && el('p', { class: 'warn', text: `No answer from ${failed.join(', ')}.` }),
+        failed.length && el('p', { class: 'warn', text: limited ? limited.message : `No answer from ${failed.join(', ')}.` }),
         !options.length && message('No streams', 'None of your addons have a direct link for this.'),
-        ...good.map(one), hard.length && el('h3', { text: 'May not play in this browser' }), ...hard.map(one)].filter(Boolean));
+        ...good.map(one), hard.length && el('h3', { text: 'May not play in this browser' }), ...hard.map(one),
+        options.length && el('div', { class: 'buttons' }, pill('Search again', () => { box.replaceChildren(el('div', { class: 'spinner' })); ask(true); }))].filter(Boolean));
     }, (e) => box.replaceChildren(message("Couldn't get streams", e.message)));
+    ask(false);
     return box;
   });
   if (!choice) return;

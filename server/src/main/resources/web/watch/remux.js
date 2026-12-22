@@ -18,16 +18,16 @@ const loadAc3 = () => (ac3Ready ??= import('./lib/1.66.5/ac3.js').then((m) => m.
 
 export class RemuxPlayer {
   /** @param {HTMLVideoElement} video */
-  constructor(video, url, { headers, fetchFn, onError } = {}) {
+  constructor(video, url, { fetchFn, onError } = {}) {
     this.video = video;
     this.onError = onError || (() => {});
     this.input = new mb.Input({
       formats: mb.ALL_FORMATS,
       source: new mb.UrlSource(url, {
-        requestInit: { referrerPolicy: 'no-referrer', ...(headers && { headers }) },
         fetchFn,
         maxCacheSize: 48 * 1024 * 1024,
-        getRetryDelay: (tries) => (tries < 4 ? 2 ** tries * 0.5 : null),
+        // A dropped connection is tried again; a site that says no isn't.
+        getRetryDelay: (tries, e) => (tries < 4 && !e?.status ? 2 ** tries * 0.5 : null),
       }),
     });
     this.run = 0; // raised by every seek or track change, so older loops stop

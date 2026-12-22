@@ -10,9 +10,10 @@ export class MkvSubtitles {
   #pieces = []; #useless = false; #byNumber = new Map(); #scale = 1e6; #seen = new Set();
 
   /** A fetch that shows every response to the reader on its way through. */
-  fetch = async (input, init) => {
-    const res = await fetch(input, init);
+  through = (get) => async (input, init) => {
+    const res = await get(input, init);
     if (!res.ok || !res.body) return res;
+    if (!/matroska|webm|octet-stream|^$/i.test(res.headers.get('content-type') || '')) return res;
     const start = +(/bytes (\d+)-/.exec(res.headers.get('content-range') || '')?.[1] ?? 0);
     const feed = this.piece(start);
     const body = res.body.pipeThrough(new TransformStream({

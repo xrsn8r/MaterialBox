@@ -3,6 +3,17 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.18.1: gentler on addons in the browser
+
+- Web: starting a video asked the addon for its link about six times, and again after every seek, which could get you
+  rate limited. The link is now looked up once.
+- Web: catalogs load as you scroll to them and are kept for an hour, and streams found for an episode are kept for ten
+  minutes. (Refresh catalogs is under your profile picture.)
+- Web: when a site asks for fewer requests, MaterialBox stops and says how long to wait.
+- Web: HLS playlists (.m3u8) play in more browsers, and also through your server for sites that need it.
+- Web: a stream that won't start says so after 30 seconds, and problems have a "Copy details" button.
+- Sync server 1.7.1 (update it with `server/update.sh`).
+
 ## 1.18.0: MaterialBox in the browser
 
 - MaterialBox now runs in a web browser, from your sync server: open your server's address and choose Watch. It works

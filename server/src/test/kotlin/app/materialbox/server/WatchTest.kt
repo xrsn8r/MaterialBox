@@ -83,9 +83,12 @@ class WatchTest {
         assertEquals(HttpStatusCode.PartialContent, res.status)
         assertEquals("234", res.bodyAsText())
         assertEquals("bytes 2-4/10", res.headers["Content-Range"])
+        assertEquals("$site/file", res.headers["X-Relay-Final"])
         // Never served as a page from this server's own address.
         assertEquals("application/octet-stream", res.headers["Content-Type"])
-        assertEquals(HttpStatusCode.BadGateway, client.get("/api/relay") { bearerAuth(token); header("X-Relay-Url", "$site/gone") }.status)
+        val gone = client.get("/api/relay") { bearerAuth(token); header("X-Relay-Url", "$site/gone") }
+        assertEquals(HttpStatusCode.BadGateway, gone.status)
+        assertEquals("404", gone.headers["X-Relay-Status"])
     }
 
     @Test fun relayNeedsSignInAndStaysOffThePrivateNetwork() = withSite(false) { client, token, site ->

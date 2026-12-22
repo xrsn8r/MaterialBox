@@ -45,6 +45,10 @@ class Relay(private val allowPrivate: Boolean = false) {
             return call.respond(HttpStatusCode.BadGateway, ApiError("Couldn't reach the file's site"))
         }
         val body = res.body()
+        // Where the link led, so the page needn't have it looked up again for every piece.
+        call.response.header("X-Relay-Final", res.uri().toASCIIString())
+        call.response.header("X-Relay-Status", res.statusCode().toString())
+        res.headers().firstValue(HttpHeaders.RetryAfter).ifPresent { call.response.header(HttpHeaders.RetryAfter, it) }
         // 401 would sign the page out.
         if (res.statusCode() !in 200..299) {
             body.close()

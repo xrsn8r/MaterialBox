@@ -22,7 +22,7 @@ export const authHeader = () => { const t = get(TOKEN); return t ? { Authorizati
 export const signedIn = () => !!get(TOKEN);
 export const accept = (login) => set(TOKEN, login.token);
 export const lastProfile = () => get(PROFILE);
-export async function signOut() { await api('POST', '/logout').catch(() => {}); set(TOKEN, null); set(PROFILE, null); library.clear(); }
+export async function signOut() { await api('POST', '/logout').catch(() => {}); set(TOKEN, null); set(PROFILE, null); library.clear(); await self.caches?.delete('addons').catch(() => {}); }
 
 /** This browser's own choices. */
 export const local = { get: (k) => get('mb_' + k), set: (k, v) => set('mb_' + k, v) };

@@ -177,5 +177,6 @@ dialog .content { overflow-y: auto; padding: 4px 12px 20px; } dialog .chips { pa
 .cues p { white-space: pre-line; text-shadow: 0 0 4px #000, 0 0 4px #000, 0 2px 6px #000; } .cues .italic { font-style: italic; }
 .upnext { position: absolute; right: 24px; bottom: 120px; }
 .idle .upnext { bottom: 40px; }
+.details { color: var(--muted); font-size: 14px; justify-self: start; text-decoration: underline; }
 .notice { position: absolute; inset: 0; margin: auto; width: min(440px, calc(100vw - 32px)); height: fit-content; background: var(--bg); color: var(--text); border-radius: 28px; padding: 24px; display: grid; gap: 18px; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } .spinner { animation-duration: 2s !important; } }
