@@ -44,9 +44,7 @@ class JsonPrefStore(private val file: File) : PrefStore {
     private fun save(map: Map<String, Any>) {
         file.parentFile?.mkdirs()
         val obj = JsonObject(map.mapValues { (_, v) -> encode(v) })
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(obj.toString())
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        file.writeAtomically(obj.toString())
     }
 
     private fun encode(v: Any): JsonElement = when (v) {

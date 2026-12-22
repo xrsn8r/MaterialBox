@@ -147,4 +147,11 @@ class ProgressRecorder(private val library: LibraryRepository, private val simkl
         // No-op when not signed in to Simkl.
         if (library.record(entry)) simkl.markWatched(item, episode?.season ?: 0, episode?.number ?: 0, isMovie)
     }
+
+    /** Marks episodes of [item] watched or unwatched by hand, here and (when signed in) on Simkl. */
+    suspend fun setWatched(item: MediaItem, episodes: List<EpisodeItem>, watched: Boolean) {
+        if (episodes.isEmpty()) return
+        library.setWatched(item.id, episodes.map { it.videoId }, watched)
+        simkl.setEpisodesWatched(item, episodes.map { it.season to it.number }, watched)
+    }
 }

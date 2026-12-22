@@ -7,11 +7,11 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.drop
 import app.materialbox.ui.components.toUi
 import app.materialbox.data.explain
-import app.materialbox.ui.components.EpisodeMark
-import app.materialbox.data.setEpisodesWatched
+import app.materialbox.data.EpisodeMark
 import app.materialbox.data.model.ScoreRating
 import app.materialbox.data.setWatchlisted
 import app.materialbox.data.DownloadRecord
+import app.materialbox.data.Downloads
 import android.net.Uri
 import app.materialbox.data.model.ExtraInfo
 import androidx.compose.foundation.layout.size
@@ -62,7 +62,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
     }
 
     fun markEpisodes(details: Details, mark: EpisodeMark) {
-        container.appScope.launch { container.setEpisodesWatched(details.item, mark.episodes, mark.watched) }
+        container.appScope.launch { container.progress.setWatched(details.item, mark.episodes, mark.watched) }
     }
 
     /** TMDB extras (credits, studios, trailers…); null until loaded or without a TMDB key. */
@@ -164,16 +164,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
     /** The downloaded copy of an episode as a stream option, if it has finished. */
     private fun offlineOption(details: Details, episode: EpisodeItem): StreamOption? {
         val (record, file) = container.downloads.completedFile(downloads.value, details.item.id, episode.videoId) ?: return null
-        return StreamOption(
-            addonName = "Downloaded",
-            label = "Play offline",
-            detail = record.fileName,
-            url = Uri.fromFile(file).toString(),
-            infoHash = null,
-            headers = emptyMap(),
-            subtitles = record.subtitles,
-            quality = null,
-        )
+        return Downloads.asStream(record, Uri.fromFile(file).toString())
     }
 
     fun openStreams(details: Details, episode: EpisodeItem, auto: Boolean = false) {

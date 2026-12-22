@@ -25,6 +25,8 @@ fun main() {
     val port = System.getenv("MB_PORT")?.toIntOrNull() ?: 8080
 
     val store = Store(File(dataDir, "materialbox.db"))
+    // Left by restore.sh.
+    File(dataDir, "restored").let { if (it.exists()) { store.afterRestore(); it.delete() } }
     if (System.getenv("MB_PASSWORD_RESET") in setOf("1", "true", "yes")) {
         store.setMeta("password_hash", null)
         println("Password reset: the password in .env is the account password again.")

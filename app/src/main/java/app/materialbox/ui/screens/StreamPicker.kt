@@ -6,7 +6,7 @@ import androidx.compose.material3.TextButton
 import app.materialbox.data.StreamInfo
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.Download
-import app.materialbox.data.DownloadRepository
+import app.materialbox.data.Downloads
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.background
@@ -118,7 +118,7 @@ internal fun StreamPickerSheet(
                                 showAddon = manyAddons,
                                 isBest = isBest,
                                 onClick = { onChoose(option) },
-                                onDownload = if (option.addonName != "Downloaded" && DownloadRepository.canDownload(option)) {
+                                onDownload = if (option.addonName != Downloads.SOURCE && Downloads.canDownload(option)) {
                                     { onDownload(option) }
                                 } else null,
                             )
@@ -141,7 +141,7 @@ internal fun StreamPickerSheet(
 @Composable
 private fun StreamRow(option: StreamOption, showAddon: Boolean, isBest: Boolean, onClick: () -> Unit, onDownload: (() -> Unit)?) {
     val info = remember(option) { StreamInfo.of(option) }
-    val offline = option.addonName == "Downloaded"
+    val offline = option.addonName == Downloads.SOURCE
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,

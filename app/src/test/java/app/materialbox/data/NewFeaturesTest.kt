@@ -85,8 +85,8 @@ class CalendarTest {
 
 class DownloadNameTest {
     @Test fun safeFileNames() {
-        assertEquals("Frieren - S1 E2.mkv", DownloadRepository.fileName("Frieren", "S1 · E2", "https://x/a/b.MKV?token=1"))
-        assertEquals("Re Zero - Episode 3.mp4", DownloadRepository.fileName("Re:Zero", "Episode 3", "https://x/v.mp4"))
-        assertEquals("Movie - Movie.mkv", DownloadRepository.fileName("Movie", "Movie", "https://x/resolve/abc"))
+        assertEquals("Frieren - S1 E2.mkv", Downloads.fileName("Frieren", "S1 · E2", "https://x/a/b.MKV?token=1"))
+        assertEquals("Re Zero - Episode 3.mp4", Downloads.fileName("Re:Zero", "Episode 3", "https://x/v.mp4"))
+        assertEquals("Movie - Movie.mkv", Downloads.fileName("Movie", "Movie", "https://x/resolve/abc"))
     }
 }

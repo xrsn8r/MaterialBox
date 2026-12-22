@@ -21,7 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.List
 import app.materialbox.data.StreamPrefs
 import androidx.compose.material.icons.rounded.CloudOff
 import kotlinx.coroutines.flow.filter
-import app.materialbox.ui.components.episodeMarks
+import app.materialbox.data.episodeMarks
 import app.materialbox.ui.components.EpisodeActionsSheet
 import app.materialbox.ui.components.PosterCard
 import app.materialbox.data.resolveRelated

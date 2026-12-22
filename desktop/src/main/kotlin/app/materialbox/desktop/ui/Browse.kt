@@ -314,6 +314,23 @@ fun Modifier.onEnter(action: () -> Unit) = onPreviewKeyEvent { e ->
 
 @Composable
 fun LibraryScreen(nav: Nav) {
+    Column(Modifier.fillMaxSize().padding(top = TopBarHeight)) {
+        ScreenTitle("Library", Modifier.padding(horizontal = PageMargin))
+        Row(Modifier.padding(horizontal = PageMargin).padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LibraryTab.entries.forEach { t -> Pill(nav.libraryTab == t, t.label) { nav.libraryTab = t } }
+        }
+        Box(Modifier.weight(1f)) {
+            when (nav.libraryTab) {
+                LibraryTab.TITLES -> LibraryTitles(nav)
+                LibraryTab.CALENDAR -> CalendarTab(nav)
+                LibraryTab.DOWNLOADS -> DownloadsTab(nav)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryTitles(nav: Nav) {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val history by c.library.history.collectAsState(emptyList())
@@ -325,8 +342,7 @@ fun LibraryScreen(nav: Nav) {
         Empty("Your library is empty", "Titles you start watching and ones you save to your watchlist show up here, and sync with your other devices.")
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = TopBarHeight, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        item { ScreenTitle("Library", Modifier.padding(horizontal = PageMargin)) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         if (cont.isNotEmpty()) item {
             ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
                 ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {

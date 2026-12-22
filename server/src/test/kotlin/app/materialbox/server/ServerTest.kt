@@ -302,4 +302,27 @@ class ServerTest {
         assertNull(pairing.find(p.code))
         assertEquals(Pairing.Poll.Gone, pairing.poll(p.secret))
     }
+
+    /** A device that had read further than the backup goes still gets everything after it's restored, every time. */
+    @Test fun devicesReadARestoredBackupFromTheStart() {
+        val dir = java.nio.file.Files.createTempDirectory("mbrestore").toFile()
+        fun change(key: String, at: Long) = SyncRecord("k", key, kotlinx.serialization.json.JsonPrimitive(key), at, false)
+        val backup = Store(java.io.File(dir, "a.db")).use { s ->
+            s.sync("p", 0, listOf(change("one", 1), change("two", 2)))
+            s.backup(dir)
+        }
+        var since = 500L
+        repeat(2) { n ->
+            val file = backup.copyTo(java.io.File(dir, "r$n.db"))
+            Store(file).use { s ->
+                assertEquals(0, s.sync("p", since, emptyList()).changes.size)
+                s.afterRestore(1_000_000_000_000L + n * 60_000)
+                val got = s.sync("p", since, emptyList())
+                assertEquals(listOf("one", "two"), got.changes.map { it.key })
+                since = s.sync("p", got.seq, listOf(change("later", 3))).seq
+                assertEquals(0, s.sync("p", since, emptyList()).changes.size)
+            }
+        }
+        Store(java.io.File(dir, "empty.db")).use { it.afterRestore(); assertEquals(0, it.sync("p", 0, emptyList()).changes.size) }
+    }
 }

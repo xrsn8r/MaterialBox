@@ -169,7 +169,7 @@ internal fun WatchTogetherSheet(onDismiss: () -> Unit) {
             }
             when {
                 status == LiveStatus.UNSUPPORTED -> Text(
-                    "Your sync server needs updating for this. On the VPS run: git pull, then docker compose up -d --build.",
+                    "Your sync server needs updating for this. On the VPS, run update.sh in its server folder.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 status != LiveStatus.ONLINE -> Text(

@@ -8,31 +8,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.StreamOption
-import app.materialbox.data.model.SubtitleTrack
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
-
-@Serializable
-data class DownloadRecord(
-    val id: Long,
-    val item: MediaItem,
-    val videoId: String,
-    val episodeLabel: String,
-    val episodeTitle: String?,
-    val fileName: String,
-    val subtitles: List<SubtitleTrack> = emptyList(),
-    val addedAt: Long,
-)
-
-data class DownloadStatus(val state: State, val bytes: Long, val total: Long) {
-    enum class State { QUEUED, RUNNING, PAUSED, DONE, FAILED, MISSING }
-    val progress: Float get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f
-}
 
 /**
  * Episode/movie downloads through Android's DownloadManager: progress in a notification, survives
@@ -56,9 +37,9 @@ class DownloadRepository(private val context: Context) {
 
     suspend fun enqueue(item: MediaItem, videoId: String, episodeLabel: String, episodeTitle: String?, option: StreamOption): DownloadRecord {
         val url = option.url ?: error("This stream can't be downloaded")
-        require(canDownload(option)) { "Streaming playlists (HLS) can't be downloaded. Pick another stream." }
+        require(Downloads.canDownload(option)) { "Streaming playlists (HLS) can't be downloaded. Pick another stream." }
         folder.mkdirs()
-        val fileName = fileName(item.title, episodeLabel, url)
+        val fileName = Downloads.fileName(item.title, episodeLabel, url)
         val request = DownloadManager.Request(Uri.parse(url))
             .setTitle(item.title)
             .setDescription(episodeLabel)
@@ -114,21 +95,5 @@ class DownloadRepository(private val context: Context) {
         runCatching { dm.remove(record.id) }
         runCatching { fileOf(record).delete() }
         context.dataStore.edit { prefs -> prefs[key] = json.encodeToString(serializer, decode(prefs[key]).filterNot { it.id == record.id }) }
-    }
-
-    companion object {
-        fun canDownload(option: StreamOption): Boolean {
-            val url = option.url ?: return false
-            val path = Uri.parse(url).path.orEmpty().lowercase()
-            return !path.endsWith(".m3u8") && !path.endsWith(".mpd") && url.startsWith("http")
-        }
-
-        /** "Title - S1 · E2.mkv", with characters unsafe in file names replaced. */
-        fun fileName(title: String, episodeLabel: String, url: String): String {
-            val ext = Regex("\\.(mkv|mp4|webm|avi|mov|m4v|ts)$", RegexOption.IGNORE_CASE)
-                .find(url.substringBefore('?').substringBefore('#'))?.groupValues?.get(1)?.lowercase() ?: "mkv"
-            val base = "$title - $episodeLabel".replace(Regex("[\\\\/:*?\"<>|·]+"), " ").replace(Regex("\\s+"), " ").trim().take(120)
-            return "$base.$ext"
-        }
     }
 }

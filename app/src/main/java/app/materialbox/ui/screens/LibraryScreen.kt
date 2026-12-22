@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.materialbox.data.CalendarEntry
+import app.materialbox.data.calendarDay
 import app.materialbox.data.DownloadStatus
 import app.materialbox.player.PlaybackHandoff
 import app.materialbox.player.PlaybackRequest
@@ -283,7 +284,6 @@ private fun Header(text: String, count: Int? = null) {
 }
 
 
-private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -306,14 +306,8 @@ private fun CalendarTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Un
             LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
                 list.groupBy { it.date }.forEach { (date, day) ->
                     item(key = "d-$date") {
-                        val name = when (date) {
-                            today -> "Today"
-                            today.plusDays(1) -> "Tomorrow"
-                            today.minusDays(1) -> "Yesterday"
-                            else -> date.format(dayFormat)
-                        }
                         Text(
-                            name,
+                            calendarDay(date, today),
                             style = MaterialTheme.typography.titleMedium,
                             color = if (date < today) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -396,8 +390,8 @@ private fun DownloadsTab(contentPadding: PaddingValues, onPlay: () -> Unit) {
                 supportingContent = {
                     Column {
                         Text(listOfNotNull(r.episodeLabel, r.episodeTitle).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(statusText(st), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (st != null && st.state in setOf(DownloadStatus.State.RUNNING, DownloadStatus.State.QUEUED, DownloadStatus.State.PAUSED)) {
+                        Text(st?.let { if (done) "${it.text} · tap to play" else it.text }.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (st?.active == true) {
                             LinearProgressIndicator(progress = { st.progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                         }
                     }
@@ -411,20 +405,6 @@ private fun DownloadsTab(contentPadding: PaddingValues, onPlay: () -> Unit) {
         }
     }
 }
-
-private fun statusText(st: DownloadStatus?): String {
-    fun size(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(b / (1L shl 30).toDouble()) else "${b / (1L shl 20)} MB"
-    return when (st?.state) {
-        null -> ""
-        DownloadStatus.State.QUEUED -> "Waiting…"
-        DownloadStatus.State.RUNNING -> if (st.total > 0) "${size(st.bytes)} of ${size(st.total)}" else "${size(st.bytes)}…"
-        DownloadStatus.State.PAUSED -> "Paused (waiting for a connection)"
-        DownloadStatus.State.DONE -> "Downloaded · ${size(st.total)} · tap to play"
-        DownloadStatus.State.FAILED -> "Failed. The link may have expired; delete and download again."
-        DownloadStatus.State.MISSING -> "File missing"
-    }
-}
-
 
 /** How the watchlist is ordered. */
 enum class WatchlistSort(val label: String) {

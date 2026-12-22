@@ -1,28 +1,25 @@
 // MaterialBox sync server: one account with profiles, syncing the library between devices.
-// Versions are stable releases at least two weeks old (checked 2026-12-20).
 plugins {
-    kotlin("jvm") version "2.5.0"
-    kotlin("plugin.serialization") version "2.5.0"
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     application
 }
 
-val ktor = "3.6.2"
-
 dependencies {
-    implementation("io.ktor:ktor-server-core:$ktor")
-    implementation("io.ktor:ktor-server-netty:$ktor")
-    implementation("io.ktor:ktor-server-content-negotiation:$ktor")
-    implementation("io.ktor:ktor-serialization-kotlinx-json:$ktor")
-    implementation("io.ktor:ktor-server-auth:$ktor")
-    implementation("io.ktor:ktor-server-status-pages:$ktor")
-    implementation("io.ktor:ktor-server-rate-limit:$ktor")
-    implementation("io.ktor:ktor-server-websockets:$ktor")
-    implementation("org.xerial:sqlite-jdbc:3.54.1.0")
-    implementation("org.slf4j:slf4j-simple:2.0.20")
+    implementation(libs.ktor.server.core)
+    implementation(libs.ktor.server.netty)
+    implementation(libs.ktor.server.content.negotiation)
+    implementation(libs.ktor.serialization.json)
+    implementation(libs.ktor.server.auth)
+    implementation(libs.ktor.server.status.pages)
+    implementation(libs.ktor.server.rate.limit)
+    implementation(libs.ktor.server.websockets)
+    implementation(libs.sqlite.jdbc)
+    implementation(libs.slf4j.simple)
 
     testImplementation(kotlin("test"))
-    testImplementation("io.ktor:ktor-server-test-host:$ktor")
-    testImplementation("io.ktor:ktor-client-content-negotiation:$ktor")
+    testImplementation(libs.ktor.server.test.host)
+    testImplementation(libs.ktor.client.content.negotiation)
 }
 
 kotlin { jvmToolchain(21) }

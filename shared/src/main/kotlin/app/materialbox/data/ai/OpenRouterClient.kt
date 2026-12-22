@@ -42,6 +42,10 @@ data class AiModel(
     val structured: Boolean = false,
     val lowEffort: Boolean = false,
     val limitsTokens: Boolean = false,
+    /** The longest answer it can give, in tokens (0 when unlisted); null for a model saved before 1.17.0. */
+    val maxAnswer: Int? = null,
+    /** Can answer without thinking first. */
+    val canSkipThinking: Boolean = false,
 ) {
     val free: Boolean get() = promptPrice == 0.0 && completionPrice == 0.0
     /** "Latest" aliases move to each maker's newest version by themselves. */
@@ -66,7 +70,10 @@ private const val TYPICAL_PROMPT = 3_000
 private const val TYPICAL_ANSWER = 4_000
 
 /** Something OpenRouter refused, in words that say what to do about it. */
-class AiException(message: String) : IOException(message)
+open class AiException(message: String) : IOException(message)
+
+/** The answer was cut off or never came: thinking counts towards the limit, and can use it all. */
+class OutOfRoomException(val cost: Double?) : AiException("The model used up its answer length before finishing. Try again, or choose another model.")
 
 data class AiAnswer(val text: String, val cost: Double?)
 
@@ -83,8 +90,17 @@ class OpenRouterClient(http: OkHttpClient, private val json: Json) {
     /** Every model that can answer in text (no key needed). */
     suspend fun models(): List<AiModel> = OpenRouterParser.models(json.parseToJsonElement(send(request("models").build())))
 
-    suspend fun ask(key: String, model: AiModel, system: String, user: String, schema: JsonObject): AiAnswer {
-        val body = OpenRouterParser.body(model, system, user, schema).toString().toRequestBody("application/json".toMediaType())
+    /** If thinking leaves no room for the answer, asks once more without it. */
+    suspend fun ask(key: String, model: AiModel, system: String, user: String, schema: JsonObject): AiAnswer = try {
+        askOnce(key, model, system, user, schema, think = true)
+    } catch (e: OutOfRoomException) {
+        if (!model.canSkipThinking) throw e
+        val second = askOnce(key, model, system, user, schema, think = false)
+        second.copy(cost = if (e.cost == null && second.cost == null) null else (e.cost ?: 0.0) + (second.cost ?: 0.0))
+    }
+
+    private suspend fun askOnce(key: String, model: AiModel, system: String, user: String, schema: JsonObject, think: Boolean): AiAnswer {
+        val body = OpenRouterParser.body(model, system, user, schema, think).toString().toRequestBody("application/json".toMediaType())
         val raw = send(request("chat/completions", key).post(body).build())
         return OpenRouterParser.answer(json.parseToJsonElement(raw))
     }
@@ -115,7 +131,8 @@ class OpenRouterClient(http: OkHttpClient, private val json: Json) {
 
 /** Reading and writing OpenRouter's JSON. Pure; unit-tested. */
 object OpenRouterParser {
-    private const val MAX_TOKENS = 8_000
+    /** Includes the model's thinking. The answer itself is around 3,000. */
+    private const val MAX_TOKENS = 16_000
 
     private fun JsonElement?.obj() = this as? JsonObject
     private fun JsonElement?.arr() = this as? JsonArray
@@ -141,18 +158,21 @@ object OpenRouterParser {
             structured = "structured_outputs" in takes,
             lowEffort = "reasoning" in takes && efforts?.contains("low") == true,
             limitsTokens = "max_tokens" in takes,
+            maxAnswer = (m["top_provider"].obj()?.get("max_completion_tokens") as? JsonPrimitive)?.intOrNull ?: 0,
+            canSkipThinking = "reasoning" in takes && efforts?.contains("none") == true,
         )
     }
 
-    fun body(model: AiModel, system: String, user: String, schema: JsonObject): JsonObject = buildJsonObject {
+    fun body(model: AiModel, system: String, user: String, schema: JsonObject, think: Boolean = true): JsonObject = buildJsonObject {
         put("model", model.id)
         putJsonArray("messages") {
             addJsonObject { put("role", "system"); put("content", system) }
             addJsonObject { put("role", "user"); put("content", user) }
         }
-        if (model.limitsTokens) put("max_tokens", MAX_TOKENS)
+        if (model.limitsTokens) put("max_tokens", when (val most = model.maxAnswer) { null -> 8_000; 0 -> MAX_TOKENS; else -> most.coerceAtMost(MAX_TOKENS) })
         // Suggestions don't need long (and costly) deliberation.
-        if (model.lowEffort) putJsonObject("reasoning") { put("effort", "low"); put("exclude", true) }
+        if (!think) putJsonObject("reasoning") { put("effort", "none") }
+        else if (model.lowEffort) putJsonObject("reasoning") { put("effort", "low"); put("exclude", true) }
         if (model.structured) {
             putJsonObject("response_format") {
                 put("type", "json_schema")
@@ -168,11 +188,10 @@ object OpenRouterParser {
         (root.obj()?.get("error").obj() ?: choice?.get("error").obj())?.let { e ->
             throw AiException(explain((e["code"] as? JsonPrimitive)?.intOrNull ?: 0, e["message"].text()))
         }
+        val cost = (root.obj()?.get("usage").obj()?.get("cost") as? JsonPrimitive)?.doubleOrNull
         val text = choice?.get("message").obj()?.get("content").text()?.takeIf { it.isNotBlank() }
-        if (text == null || choice?.get("finish_reason").text() == "length") {
-            throw AiException("The model ran out of room before finishing. Try again, or choose another model.")
-        }
-        return AiAnswer(text, (root.obj()?.get("usage").obj()?.get("cost") as? JsonPrimitive)?.doubleOrNull)
+        if (text == null || choice?.get("finish_reason").text() == "length") throw OutOfRoomException(cost)
+        return AiAnswer(text, cost)
     }
 
     fun errorMessage(root: JsonElement): String? = root.obj()?.get("error").obj()?.get("message").text()

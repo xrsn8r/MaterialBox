@@ -1,0 +1,9 @@
+# Only what the server build needs, from the repository root.
+*
+!gradlew
+!gradle
+!server
+server/build
+server/.gradle
+server/.kotlin
+server/.env

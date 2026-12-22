@@ -1,5 +1,7 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.desktop.defaultDownloadDir
+import javax.swing.JFileChooser
 import app.materialbox.data.TmdbRepository
 import app.materialbox.data.arrangeByOrder
 import app.materialbox.data.SubEdge
@@ -136,6 +138,7 @@ internal fun SettingsScreen(initial: SettingsCategory = SettingsCategory.APPEARA
                         item { Card("Player") { PlaybackSection() } }
                         item { Card("Streams") { StreamsSection() } }
                         item { Card("Anime openings") { SkipSection() } }
+                        item { Card("Downloads") { DownloadsSection() } }
                     }
                     SettingsCategory.SUBTITLES -> item { Card("Subtitles") { SubtitlesSection() } }
                     SettingsCategory.ADDONS -> item { Card("Addons") { AddonsSection() } }
@@ -556,6 +559,25 @@ private fun PlaybackSection() {
     LanguageRow("Anime subtitles", langs.animeSubs, LanguageOptions.subtitles) { scope.launch { c.settings.setDefaultLanguages(langs.copy(animeSubs = it)) } }
     LanguageRow("Shows & movies audio", langs.otherAudio, LanguageOptions.audio) { scope.launch { c.settings.setDefaultLanguages(langs.copy(otherAudio = it)) } }
     LanguageRow("Shows & movies subtitles", langs.otherSubs, LanguageOptions.subtitles) { scope.launch { c.settings.setDefaultLanguages(langs.copy(otherSubs = it)) } }
+}
+
+@Composable
+private fun DownloadsSection() {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val dir by c.settings.downloadDir.collectAsState("")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Save to")
+            Hint(dir.ifBlank { defaultDownloadDir().path })
+        }
+        OutlinedButton(onClick = {
+            val picker = JFileChooser(dir.ifBlank { defaultDownloadDir().path }).apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "Save downloads to" }
+            if (picker.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) scope.launch { c.settings.setDownloadDir(picker.selectedFile.absolutePath) }
+        }) { Text("Choose…") }
+        if (dir.isNotBlank()) TextButton(onClick = { scope.launch { c.settings.setDownloadDir("") } }) { Text("Use default") }
+    }
+    Hint("For new downloads. Ones you already have stay where they are.")
 }
 
 @Composable

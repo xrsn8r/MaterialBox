@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import kotlinx.coroutines.flow.first
 import app.materialbox.player.Episodes
 import app.materialbox.data.live.LiveClient
 import kotlinx.coroutines.delay
@@ -26,7 +27,9 @@ class LiveDesktop(private val c: AppContainer, private val live: LiveClient) {
         // What's playing, for the phone's remote. Checked twice a second; only real changes are sent.
         c.scope.launch {
             var wasPlaying = false
+            // Asleep until something plays.
             while (true) {
+                if (!wasPlaying && !c.player.playing) c.player.now.first { it != null && c.player.playing }
                 val st = c.player.mpvState?.value
                 val cur = c.player.currentItem()
                 if (st != null && st.running && cur != null && st.durationMs > 0) {

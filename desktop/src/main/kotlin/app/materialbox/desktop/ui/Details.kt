@@ -1,5 +1,20 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.PointerMatcher
+import androidx.compose.foundation.onClick
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import app.materialbox.data.episodeMarks
+import app.materialbox.data.EpisodeMark
+import app.materialbox.data.Downloads
+import app.materialbox.data.DownloadStatus
 import app.materialbox.player.Episodes
 import app.materialbox.data.LibraryRepository
 import app.materialbox.data.StreamRanking
@@ -86,6 +101,8 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     var picking by remember(item.id) { mutableStateOf<EpisodeItem?>(null) }
     val watched by c.library.watched.collectAsState(emptySet())
     val history by c.library.history.collectAsState(emptyList())
+    val records by c.downloads.records.collectAsState()
+    val downloads by c.downloads.statuses.collectAsState()
     val watchlist by c.library.watchlist.collectAsState(emptyList())
     // Rotten Tomatoes, Metacritic, Letterboxd… from MDBList, when a key is set.
     val ratings by produceState(emptyList<ScoreRating>(), item.id) {
@@ -93,7 +110,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     }
 
     LaunchedEffect(item.id) {
-        runCatching { c.content.details(item) }
+        c.details(item)
             .onSuccess { d ->
                 details = d
                 val resume = history.firstOrNull { it.item.id == item.id }
@@ -164,7 +181,11 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                         eps.forEach { ep ->
                             val done = LibraryRepository.watchedKey(item.id, ep.videoId) in watched
                             val progress = history.firstOrNull { it.item.id == item.id && it.videoId == ep.videoId }?.progress
-                            EpisodeCard(ep, d, done, progress) { picking = ep }
+                            val download = records.firstOrNull { it.item.id == item.id && it.videoId == ep.videoId }?.let { downloads[it.id] }
+                            val seen = eps.filter { LibraryRepository.watchedKey(item.id, it.videoId) in watched }.mapTo(HashSet()) { it.videoId }
+                            EpisodeCard(ep, d, done, progress, download, episodeMarks(ep, eps, seen), onMark = { mark ->
+                                c.scope.launch { c.progress.setWatched(d.item, mark.episodes, mark.watched) }
+                            }) { picking = ep }
                         }
                     }
                 }
@@ -211,10 +232,20 @@ private fun playTarget(d: Details, resume: WatchEntry?, watched: Set<String>): P
     return next to (next?.let { "Play ${Episodes.label(d, it)}" } ?: "Play")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EpisodeCard(ep: EpisodeItem, d: Details, done: Boolean, progress: Float?, onClick: () -> Unit) {
+internal fun EpisodeCard(
+    ep: EpisodeItem, d: Details, done: Boolean, progress: Float?, download: DownloadStatus?,
+    marks: List<EpisodeMark>, onMark: (EpisodeMark) -> Unit, onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
-    Column(Modifier.width(280.dp).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
+    var menu by remember { mutableStateOf(false) }
+    Column(
+        Modifier.width(280.dp).hoverGrow(interaction)
+            .clickable(interaction, indication = null, onClick = onClick)
+            // Right-click opens the same menu as the ⋮ button.
+            .onClick(matcher = PointerMatcher.mouse(PointerButton.Secondary)) { menu = true },
+    ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
             AsyncImage(ep.thumbnail ?: d.background, null, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (done) Icon(Icons.Rounded.CheckCircle, "Watched", Modifier.align(Alignment.TopEnd).padding(8.dp), tint = Color.White)
@@ -225,8 +256,33 @@ private fun EpisodeCard(ep: EpisodeItem, d: Details, done: Boolean, progress: Fl
             )
         }
         Spacer(Modifier.height(8.dp))
-        Text("${ep.number}. ${ep.title}", fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${ep.number}. ${ep.title}", Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (download != null) DownloadBadge(download)
+            Box {
+                IconButton(onClick = { menu = true }, Modifier.size(32.dp)) { Icon(Icons.Rounded.MoreVert, "Episode options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                DropdownMenu(menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
+                    marks.forEach { mark ->
+                        DropdownMenuItem(
+                            text = { Text(if (mark.episodes.size > 1) "${mark.label} (${mark.episodes.size})" else mark.label) },
+                            leadingIcon = { Icon(if (mark.watched) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null) },
+                            onClick = { menu = false; onMark(mark) },
+                        )
+                    }
+                }
+            }
+        }
         ep.overview?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** A small tick for a downloaded episode, or a ring while it downloads. */
+@Composable
+private fun DownloadBadge(st: DownloadStatus) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    when {
+        st.state == DownloadStatus.State.DONE -> Icon(Icons.Rounded.DownloadDone, "Downloaded", Modifier.size(18.dp), tint = tint)
+        st.active -> CircularProgressIndicator(progress = { st.progress }, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
     }
 }
 
@@ -237,12 +293,15 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
     val prefs by c.settings.streamPrefs.collectAsState(null)
     var result by remember(ep.videoId) { mutableStateOf<StreamRepository.Result?>(null) }
     var showAll by remember(ep.videoId) { mutableStateOf(false) }
+    val offline = remember(ep.videoId) { c.downloads.offline(d.item.id, ep.videoId) }
+    var note by remember(ep.videoId) { mutableStateOf<String?>(null) }
     // One-tap play: when on, start the best match straight away; the list only shows if nothing fits.
     var oneTapTried by remember(ep.videoId) { mutableStateOf(false) }
     LaunchedEffect(ep.videoId) { result = c.streams.streams(c.addons.addons.first(), d, ep) }
     LaunchedEffect(result, prefs) {
-        val r = result ?: return@LaunchedEffect
         val p = prefs ?: return@LaunchedEffect
+        if (p.oneTap && offline != null && !oneTapTried) { oneTapTried = true; onPick(offline, false); return@LaunchedEffect }
+        val r = result ?: return@LaunchedEffect
         if (oneTapTried) return@LaunchedEffect
         oneTapTried = true
         if (p.oneTap) StreamRanking.pick(r.options, p, c.settings.streamHabit.first())?.let { onPick(it, false) }
@@ -252,7 +311,18 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(max = 760.dp),
         title = { Text(if (d.movie != null) d.item.title else "${d.item.title} · ${Episodes.label(d, ep)}") },
-        text = {
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            note?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // Playable at once, before the addons answer (or without a connection).
+            if (offline != null) Surface(onClick = { onPick(offline, false) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Rounded.DownloadDone, null)
+                    Column {
+                        Text("Play the downloaded copy", fontWeight = FontWeight.Medium)
+                        offline.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
             val r = result
             when {
                 r == null -> Box(Modifier.fillMaxWidth().height(160.dp), Alignment.Center) { CircularProgressIndicator() }
@@ -287,12 +357,17 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
                                     )
                                     if (flags.isNotEmpty()) Text(flags.joinToString("   "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                 }
+                                if (Downloads.canDownload(o)) IconButton(onClick = {
+                                    c.scope.launch {
+                                        note = runCatching { c.downloads.enqueue(d, ep, o) }.fold({ "Downloading. Follow it in Library → Downloads." }, { it.message ?: "Couldn't start the download" })
+                                    }
+                                }) { Icon(Icons.Rounded.Download, "Download") }
                             }
                         }
                     }
                 }
             }
-        },
+        } },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         dismissButton = {
             val r = result

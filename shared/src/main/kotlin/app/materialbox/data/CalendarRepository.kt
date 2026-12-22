@@ -15,6 +15,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 data class CalendarEntry(val item: MediaItem, val episode: EpisodeItem, val label: String, val date: LocalDate)
 
@@ -70,4 +71,14 @@ class CalendarRepository(
                 ?: runCatching { LocalDate.parse(released.take(10)) }.getOrNull()
         }
     }
+}
+
+private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
+
+/** "Today", "Tomorrow", "Yesterday" or "Wed 24 Dec". */
+fun calendarDay(date: LocalDate, today: LocalDate = LocalDate.now()): String = when (date) {
+    today -> "Today"
+    today.plusDays(1) -> "Tomorrow"
+    today.minusDays(1) -> "Yesterday"
+    else -> date.format(dayFormat)
 }

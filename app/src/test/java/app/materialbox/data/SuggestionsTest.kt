@@ -62,16 +62,22 @@ class SuggestionsTest {
     /** Stands in for OpenRouter and an addon whose search knows a few titles. */
     private inner class World(var answer: String, var code: Int = 200) {
         val asked = CopyOnWriteArrayList<String>()
+        /** Given before [answer], one per question. */
+        val early = ArrayDeque<String>()
         val store = MemoryStore()
         val addonTitles = listOf("Dark" to "2017", "Severance" to "2022", "Pluto" to "2023", "Mushi-Shi" to "2005", "Andor" to "2022", "Silo" to "2023")
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             val url = chain.request().url
             val (status, body) = when {
                 url.host == "openrouter.ai" -> {
-                    assertEquals("Bearer sk-test", chain.request().header("Authorization"))
+                    if (!url.encodedPath.endsWith("/models")) assertEquals("Bearer sk-test", chain.request().header("Authorization"))
                     chain.request().body?.let { b -> asked += Buffer().also(b::writeTo).readUtf8() }
                     if (code != 200) code to """{"error":{"code":$code,"message":"no"}}"""
-                    else 200 to (if (url.encodedPath.endsWith("/key")) "{}" else answer)
+                    else 200 to when {
+                        url.encodedPath.endsWith("/key") -> "{}"
+                        url.encodedPath.endsWith("/models") -> javaClass.classLoader!!.getResource("openrouter_models.json")!!.readText()
+                        else -> early.removeFirstOrNull() ?: answer
+                    }
                 }
                 else -> {
                     val q = url.pathSegments.last().removeSuffix(".json").substringAfter("search=")
@@ -170,6 +176,30 @@ class SuggestionsTest {
         val latest = modelSections(models, "").first().second
         assertEquals(latest.sortedBy { it.estimate }, latest)
         assertEquals(listOf("google/gemini-4-neon"), modelSections(models, "gemini neon").single().second.map { it.id })
+    }
+
+    /** DeepSeek's thinking used the whole allowance and the user got an error instead of suggestions. */
+    @Test fun thinkingThatUsesUpTheAnswerIsSwitchedOff() = runBlocking {
+        val w = World(reply("""{"rows":[{"heading":"Top","picks":[${listOf(pick("Dark", 2017), pick("Severance", 2022), pick("Pluto", 2023)).joinToString()}]}]}"""))
+        val cut = """{"choices":[{"finish_reason":"length","message":{"content":null}}],"usage":{"cost":0.004}}"""
+        w.early += cut
+        w.watch("Frieren", "Monster", "Shogun")
+        w.repo.saveKey("sk-test")
+        // As saved by 1.16: without the newer facts about the model.
+        w.repo.setModel(model("~deepseek/deepseek-flash-latest").copy(maxAnswer = null, canSkipThinking = false))
+        w.repo.refresh()
+        assertEquals(Status.Idle, w.settle())
+        assertEquals(2, w.asked.size)
+        assertTrue("""{"effort":"low","exclude":true}""" in w.asked[0])
+        assertTrue("""{"effort":"none"}""" in w.asked[1])
+        assertEquals("both tries were paid for", 0.0061, w.repo.saved.first { it != null && it.rows.isNotEmpty() }!!.cost!!, 1e-9)
+        assertTrue("remembered for next time", w.repo.model.first()!!.canSkipThinking)
+        // One that can't stop thinking says so instead of trying forever.
+        w.asked.clear(); w.early += cut
+        w.repo.setModel(model("~z-ai/glm-latest:free"))
+        w.repo.refresh()
+        assertTrue(w.settle() is Status.Failed)
+        assertEquals(1, w.asked.size)
     }
 
     @Test fun requestsAskOnlyForWhatTheModelSupports() {

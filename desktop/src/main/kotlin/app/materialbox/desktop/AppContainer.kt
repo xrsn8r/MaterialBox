@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.CalendarRepository
 import app.materialbox.data.ai.SuggestionsRepository
 import app.materialbox.data.ai.OpenRouterClient
 import app.materialbox.player.forPlayback
@@ -57,6 +58,9 @@ fun dataDir(): File {
     return (if (appData != null) File(appData, "MaterialBox") else File(System.getProperty("user.home"), ".materialbox")).apply { mkdirs() }
 }
 
+/** Videos\MaterialBox in the user's folder. */
+fun defaultDownloadDir() = File(System.getProperty("user.home"), "Videos${File.separator}MaterialBox")
+
 class AppContainer(dir: File = dataDir()) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val http: OkHttpClient = OkHttpClient.Builder()
@@ -81,9 +85,15 @@ class AppContainer(dir: File = dataDir()) {
     val progress = ProgressRecorder(library, simkl)
     val mdblist = MdbListRepository(prefs, http)
     val suggestions = SuggestionsRepository(prefs, OpenRouterClient(http, stremio.json), content, library, dir, stremio.json, scope)
+    val calendar = CalendarRepository(content, library)
+    val downloads = DesktopDownloads(http, stremio.json, scope, dir) { settings.downloadDir.first().ifBlank { null }?.let(::File) ?: defaultDownloadDir() }
     val updates = DesktopUpdater(http, scope)
     val live = LiveClient(http, stremio.json, scope, "desktop") { sync.liveCredentials() }
     val liveDesktop = LiveDesktop(this, live).also { it.start() }
+
+    /** A title's details from its addon, or (offline) as they were when an episode was downloaded. */
+    suspend fun details(item: MediaItem): Result<Details> =
+        runCatching { content.details(item) }.recoverCatching { downloads.details(item.id) ?: throw it }
 
     private fun deviceName(): String {
         val host = runCatching { InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() && it != "localhost" }
@@ -236,6 +246,8 @@ class PlaybackController(private val c: AppContainer) {
 
     /** Plays [target] with the stream most like [like] (same addon and resolution), within the stream filters. */
     private suspend fun playLike(details: Details, target: EpisodeItem, like: StreamOption): String? {
+        // A downloaded copy plays from this computer.
+        c.downloads.offline(details.item.id, target.videoId)?.let { play(details, target, it, startMs = 0); return null }
         val options = runCatching { c.streams.streams(c.addons.addons.first(), details, target).options }.getOrNull()
             ?: return "Couldn't find streams for that episode"
         val pick = StreamMatcher.forEpisode(like, options, c.settings.streamPrefs.first())
@@ -246,11 +258,12 @@ class PlaybackController(private val c: AppContainer) {
 
     /** "Play here" from the phone: finds [item]'s episode, picks a stream and plays it. */
     suspend fun open(item: MediaItem, videoId: String, positionMs: Long, hint: StreamHabit?): String? {
-        val details = runCatching { c.content.details(item) }.getOrNull() ?: return "Couldn't load ${item.title}"
+        val details = c.details(item).getOrNull() ?: return "Couldn't load ${item.title}"
         val episode = details.movie?.takeIf { it.videoId == videoId }
             ?: details.seasons.flatMap { it.episodes }.firstOrNull { it.videoId == videoId }
             ?: details.movie
             ?: return "Couldn't find that episode"
+        c.downloads.offline(item.id, episode.videoId)?.let { play(details, episode, it, startMs = positionMs.coerceAtLeast(0)); return null }
         val addons = c.addons.addons.first()
         if (addons.isEmpty()) return "Add an addon on this computer first"
         val options = runCatching { c.streams.streams(addons, details, episode).options }.getOrNull() ?: return "Couldn't find streams for ${item.title}"

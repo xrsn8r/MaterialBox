@@ -1,7 +1,7 @@
 # Releasing MaterialBox
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a version tag is pushed.
-Each release publishes a signed `MaterialBox-<version>.apk` (arm64, for the Pixel 9 Pro) and `SHA256SUMS.txt`.
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). The tests, the signed APKs and the Windows
+installer run side by side, and the release appears only once all of them are done, with every file attached.
 
 ## One-time setup: signing key
 
@@ -77,3 +77,10 @@ MB_KEY_PASSWORD=...
 
 then run `./gradlew :app:assembleRelease`. Without it, local release builds fall back to the debug key (fine for testing,
 but such an APK can't update a store-signed install).
+
+## Library updates
+
+Every version used by the three builds is in `gradle/libs.versions.toml`, and they share the Gradle wrapper in the
+repository root (`./gradlew -p desktop …`, `./gradlew -p server …`). Once a month Dependabot opens one pull request
+with the updates that have been out for at least two weeks. If its checks are green it can be merged; the updates go
+out with the next release.

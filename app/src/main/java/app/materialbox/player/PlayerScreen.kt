@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.data.Downloads
 import app.materialbox.ui.glassTint
 import app.materialbox.ui.LocalPowerSave
 import androidx.compose.foundation.layout.widthIn
@@ -10,9 +11,8 @@ import app.materialbox.ui.rememberOtherDevices
 import app.materialbox.ui.WatchTogetherSheet
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
-import app.materialbox.ui.components.episodeMarks
+import app.materialbox.data.episodeMarks
 import app.materialbox.ui.components.EpisodeActionsSheet
-import app.materialbox.data.setEpisodesWatched
 import android.os.Build
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
@@ -282,7 +282,7 @@ fun PlayerScreen(
             EpisodeActionsSheet(
                 title = Episodes.label(d, ep) + " · " + ep.title,
                 marks = episodeMarks(ep, season, info.progress.watched),
-                onMark = { mark -> container.appScope.launch { container.setEpisodesWatched(d.item, mark.episodes, mark.watched) } },
+                onMark = { mark -> container.appScope.launch { container.progress.setWatched(d.item, mark.episodes, mark.watched) } },
                 onDismiss = { episodeActions = null },
             )
         }
@@ -552,7 +552,7 @@ fun PlayerScreen(
             val sendTo: (LiveDevice) -> Unit = { d ->
                 val src = request.source
                 val facts = src?.let { StreamFacts.of(it) }
-                val hint = src?.takeIf { it.addonName != "Downloaded" }?.let { StreamHabit(it.addonName, facts?.quality, facts?.source) }
+                val hint = src?.takeIf { it.addonName != Downloads.SOURCE }?.let { StreamHabit(it.addonName, facts?.quality, facts?.source) }
                 ui.sheet = null
                 if (playOn(d, request.item, request.videoId, controller.state.value.positionMs, hint, container.live)) {
                     controller.pause()

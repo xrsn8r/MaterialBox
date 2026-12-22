@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import app.materialbox.data.Downloads
 import app.materialbox.AppContainer
 import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
@@ -50,7 +51,7 @@ object PlaybackPlanner {
      */
     suspend fun forEpisode(container: AppContainer, current: PlaybackRequest, details: Details, episode: EpisodeItem): PlaybackRequest? {
         container.downloads.completedFile(container.downloads.records.first(), details.item.id, episode.videoId)?.let { (record, file) ->
-            val local = StreamOption("Downloaded", "Play offline", record.fileName, Uri.fromFile(file).toString(), null, emptyMap(), record.subtitles, null)
+            val local = Downloads.asStream(record, Uri.fromFile(file).toString())
             return request(container, details, episode, local).copy(engine = current.engine)
         }
         val addons = container.addons.addons.first()

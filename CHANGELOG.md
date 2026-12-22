@@ -3,6 +3,18 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.17.0: Windows downloads, calendar and watched marking
+
+- Windows: download an episode or movie with the button next to a stream. Downloads carry on after a lost connection
+  or closing the app, play offline, and are saved to Videos\MaterialBox (change it in Settings → Playback).
+- Windows: the Library has a Calendar of new episodes of your shows, and a Downloads page.
+- Windows: right-click an episode, or use its ⋮ button, to mark it, everything up to it, or the season as watched.
+- Suggestions: models that think a lot no longer run out of room. If thinking uses up the answer, MaterialBox asks
+  again without it.
+- Windows: a smaller installer, and the app rests when nothing is playing.
+- Sync server 1.6.0: updates are a quick download with `server/update.sh`, backups can be put back with
+  `server/restore.sh`, and it restarts itself after running out of memory.
+
 ## 1.16.1: For you always shows on TV
 
 - TV Home: the For you and Continue watching rows no longer end up out of sight above the catalogs when they load

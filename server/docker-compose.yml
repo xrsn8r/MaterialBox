@@ -1,19 +1,34 @@
 # MaterialBox sync server: the API, plus Caddy for HTTPS (certificates are fetched and renewed
-# automatically for MB_DOMAIN). Settings live in .env (copy .env.example).
+# automatically for MB_DOMAIN). Settings live in .env (copy .env.example). Update with ./update.sh.
+x-logs: &logs
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
 services:
   server:
-    build: .
+    <<: *logs
+    # Built by GitHub Actions; add --build to build it here instead.
+    image: ghcr.io/xrsn8r/materialbox-server:latest
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
     restart: unless-stopped
     env_file: .env
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - materialbox-data:/data
     expose:
       - "8080"
 
   caddy:
+    <<: *logs
     image: caddy:2
     restart: unless-stopped
-    env_file: .env
+    # Only the domain: Caddy has no use for the password.
+    environment:
+      MB_DOMAIN: ${MB_DOMAIN:?Set MB_DOMAIN in .env}
     ports:
       - "80:80"
       - "443:443"
@@ -23,7 +38,8 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
-      - server
+      server:
+        condition: service_healthy
 
 volumes:
   materialbox-data:

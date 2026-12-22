@@ -64,10 +64,11 @@ In `.env`, set `MB_DOMAIN` to your subdomain (e.g. `sync.yourdomain.com`, no `ht
 Enter, then Ctrl+X.
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
-The first build takes a few minutes. Then open `https://sync.yourdomain.com/api/health` in a
+It downloads the ready-made server and starts it. (To build it from this folder instead, which takes a few minutes,
+add `--build`.) Then open `https://sync.yourdomain.com/api/health` in a
 browser. It should show `{"ok":true,...}`. Sign in from MaterialBox → Settings → Accounts with
 that address and your password.
 
@@ -99,8 +100,10 @@ Accounts → **Sign in a device**) or under **Account → Sign in a device** on 
 **Update** to the latest version:
 
 ```bash
-cd ~/materialbox && git pull && cd server && docker compose up -d --build
+~/materialbox/server/update.sh
 ```
+
+It downloads the new version, restarts, waits until the server answers and removes the old version.
 
 **See what it's doing:** `docker compose logs -f server` (Ctrl+C to stop watching).
 
@@ -114,13 +117,20 @@ keeps the last 7. To copy them off the server:
 docker compose cp server:/data/backups ./backups
 ```
 
-To restore one, stop the server (`docker compose stop server`), copy the backup over
-`/data/materialbox.db` with `docker compose cp`, and start it again.
+Keep a copy somewhere else too, since these are lost if the whole server is: the web page's **Account → Download a
+backup** saves one to your computer.
+
+To restore, run `./restore.sh` to list the server's own backups, then `./restore.sh <name>` with one of them, or
+with the path of a file you copied to the server. What was there before is kept in `/data/before-restore`.
+
+**Is it healthy?** `docker compose ps` says `healthy` when the server is answering.
 
 ## How it works
 
 - `server` is the API (Kotlin/Ktor) with a SQLite database in the `materialbox-data` volume.
 - `caddy` serves it over HTTPS and renews the certificate on its own.
+- The server image is built and tested by GitHub Actions (`.github/workflows/server-image.yml`) whenever `server/`
+  changes. Logs are kept to 30 MB per container, and a crashed server restarts by itself.
 - Signing in exchanges the password for a device token; only a hash of each token is stored, and
   any device can be signed out individually. Password guesses are limited to 5 a minute.
 - Sync is per profile (plus an account-wide area for addons): each change carries the time it

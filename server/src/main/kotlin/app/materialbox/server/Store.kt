@@ -293,6 +293,18 @@ class Store(private val file: File) : AutoCloseable {
         target
     }
 
+    /**
+     * Call once after a backup is put back. Devices remember how far they had read, which is now
+     * further than this older copy goes; numbering everything afresh from the clock makes each
+     * device read it all again.
+     */
+    fun afterRestore(now: Long = System.currentTimeMillis()) = synchronized(lock) {
+        inTransaction {
+            conn.createStatement().use { it.executeUpdate("UPDATE records SET seq = seq + $now - (SELECT MIN(seq) FROM records)") }
+            setSeq(maxOf(now, conn.createStatement().use { st -> st.executeQuery("SELECT COALESCE(MAX(seq), 0) FROM records").use { it.next(); it.getLong(1) } }))
+        }
+    }
+
     private inline fun <T> inTransaction(block: () -> T): T {
         conn.autoCommit = false
         try {

@@ -177,7 +177,7 @@ class SuggestionsRepository(
 
     private suspend fun query(system: String, user: String, taste: Taste): Pair<List<PickRow>, Double?> {
         val key = key.first().ifBlank { throw AiException("Add your OpenRouter key in Settings first.") }
-        val model = model.first() ?: throw AiException("Choose a model in Settings first.")
+        val model = upToDate(model.first() ?: throw AiException("Choose a model in Settings first."))
         val answer = client.ask(key, model, system, user, SuggestionPrompt.schema)
         val known = taste.known.map { TitleMatch.normalize(it.title) }.toSet()
         val ids = taste.known.map { it.id }.toSet()
@@ -194,6 +194,14 @@ class SuggestionsRepository(
             }.awaitAll()
         }
         return rows to answer.cost
+    }
+
+    /** A model chosen in an older version lacks facts needed to ask it properly; looks them up once. */
+    private suspend fun upToDate(model: AiModel): AiModel {
+        if (model.maxAnswer != null) return model
+        val found = runCatching { client.models() }.getOrNull()?.firstOrNull { it.id == model.id } ?: return model
+        store.edit { it[modelPref] = json.encodeToString(AiModel.serializer(), found) }
+        return found
     }
 
     private suspend fun taste() = Taste(library.log.first(), library.watchlist.first(), library.continueHidden.first(), stored().declined)

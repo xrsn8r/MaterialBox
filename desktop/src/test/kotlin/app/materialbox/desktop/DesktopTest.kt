@@ -1,5 +1,7 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.model.EpisodeItem
+import androidx.compose.ui.unit.dp
 import app.materialbox.update.Releases
 import app.materialbox.data.TmdbRepository
 import app.materialbox.data.ThemeMode
@@ -311,6 +313,55 @@ class DesktopTest {
             scene.close()
             System.getenv("MB_SHOTS")?.let { dir -> java.io.File(dir, "desk-$name.png").writeBytes(image.encodeToData()!!.bytes) }
         }
+    }
+
+    /** The calendar, downloads and an episode's menu, drawn with real data. */
+    @Test fun libraryTabsAndEpisodeCardsDraw() = runBlocking {
+        val dir = tmp()
+        val eps = (1..4).map { EpisodeItem("tvdb:1:1:$it", 1, it, "Part $it", released = java.time.LocalDate.now().plusDays(it - 2L).toString()) }
+        val details = app.materialbox.data.model.Details(show, "series", null, null, null, "2024", null, emptyList(), null, listOf(app.materialbox.data.model.Season(1, "Season 1", eps)), null)
+        fun entry(n: Int, extra: String) = """{"record":{"id":$n,"item":{"id":"tvdb:1","type":"series","kind":"ANIME","title":"Test Show"},"videoId":"tvdb:1:1:$n","episodeLabel":"Episode $n","episodeTitle":"Part $n","fileName":"Test Show - Episode $n.mkv","addedAt":$n},"path":"${dir.path}/$n.mkv","url":"http://127.0.0.1:9/x",$extra}"""
+        dir.resolve("1.mkv").writeBytes(ByteArray(2_000_000))
+        dir.resolve("downloads.json").writeText("[${entry(1, "\"done\":true")},${entry(2, "\"done\":true")},${entry(3, "\"failure\":\"The link no longer works (error 403). Delete it and download again.\"")},${entry(4, "\"total\":900000000")}]")
+        val container = AppContainer(dir)
+        assertEquals(4, container.downloads.records.value.size)
+        fun shot(name: String, page: @androidx.compose.runtime.Composable () -> Unit) {
+            val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
+                androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides container) {
+                    app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) { androidx.compose.material3.Surface { page() } }
+                }
+            }
+            repeat(8) { scene.render(it * 200_000_000L); Thread.sleep(40) }
+            val image = scene.render(3_000_000_000L)
+            scene.close()
+            System.getenv("MB_SHOTS")?.let { d -> java.io.File(d, "desk-$name.png").writeBytes(image.encodeToData()!!.bytes) }
+        }
+        val nav = app.materialbox.desktop.ui.Nav()
+        nav.libraryTab = app.materialbox.desktop.ui.LibraryTab.DOWNLOADS
+        shot("downloads") { app.materialbox.desktop.ui.LibraryScreen(nav) }
+        val coming = app.materialbox.data.CalendarRepository.select(listOf(details), java.time.LocalDate.now(), java.time.ZoneId.of("UTC"))
+        assertEquals(4, coming.size)
+        shot("calendar") { app.materialbox.desktop.ui.CalendarList(coming) {} }
+        shot("episodes") {
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+                eps.forEach { e ->
+                    app.materialbox.desktop.ui.EpisodeCard(e, details, e.number == 1, if (e.number == 2) 0.4f else null, container.downloads.statuses.value[e.number.toLong()], app.materialbox.data.episodeMarks(e, eps, setOf(eps[0].videoId)), {}) {}
+                }
+            }
+        }
+    }
+
+    /** Marking from the menu fills in the episodes and clears them again. */
+    @Test fun episodesCanBeMarkedWatched() = runBlocking {
+        val c = AppContainer(tmp())
+        val eps = (1..3).map { EpisodeItem("tvdb:1:1:$it", 1, it, "Part $it") }
+        suspend fun watched() = eps.filter { LibraryRepository.watchedKey(show.id, it.videoId) in c.library.watched.first() }.map { it.number }
+        val upTo = app.materialbox.data.episodeMarks(eps[1], eps, emptySet()).first { it.label == "Mark watched up to here" }
+        c.progress.setWatched(show, upTo.episodes, upTo.watched)
+        assertEquals(listOf(1, 2), watched())
+        val none = app.materialbox.data.episodeMarks(eps[1], eps, setOf(eps[0].videoId, eps[1].videoId)).first { it.label == "Mark season unwatched" }
+        c.progress.setWatched(show, none.episodes, none.watched)
+        assertEquals(emptyList(), watched())
     }
 
     /** API keys and suggestions reach other devices, and one still on 1.15.0 can't delete them for everyone. */

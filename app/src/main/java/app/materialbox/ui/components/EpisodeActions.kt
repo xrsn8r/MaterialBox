@@ -24,29 +24,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
-import app.materialbox.data.model.EpisodeItem
+import app.materialbox.data.EpisodeMark
 
-/** What a long-press on an episode can mark, as the episodes affected and watched or not. */
-data class EpisodeMark(val label: String, val icon: ImageVector, val episodes: List<EpisodeItem>, val watched: Boolean)
-
-/** The marking options for [episode] in [season] (its episodes), given which are [watched] (video IDs). */
-fun episodeMarks(episode: EpisodeItem, season: List<EpisodeItem>, watched: Set<String>): List<EpisodeMark> {
-    val isWatched = episode.videoId in watched
-    val upTo = season.filter { it.number <= episode.number }
-    val marks = mutableListOf(
-        if (isWatched) EpisodeMark("Mark as unwatched", Icons.Rounded.RadioButtonUnchecked, listOf(episode), false)
-        else EpisodeMark("Mark as watched", Icons.Rounded.CheckCircle, listOf(episode), true)
-    )
-    if (upTo.size > 1 && upTo.any { it.videoId !in watched }) {
-        marks += EpisodeMark("Mark watched up to here", Icons.Rounded.VerticalAlignTop, upTo, true)
-    }
-    if (season.size > 1 && season.any { it.videoId !in watched }) {
-        marks += EpisodeMark("Mark season watched", Icons.Rounded.DoneAll, season, true)
-    }
-    if (season.size > 1 && season.count { it.videoId in watched } > if (isWatched) 1 else 0) {
-        marks += EpisodeMark("Mark season unwatched", Icons.Rounded.RemoveDone, season, false)
-    }
-    return marks
+private val EpisodeMark.icon: ImageVector get() = when (kind) {
+    EpisodeMark.Kind.WATCHED -> Icons.Rounded.CheckCircle
+    EpisodeMark.Kind.UNWATCHED -> Icons.Rounded.RadioButtonUnchecked
+    EpisodeMark.Kind.UP_TO_HERE -> Icons.Rounded.VerticalAlignTop
+    EpisodeMark.Kind.SEASON_WATCHED -> Icons.Rounded.DoneAll
+    EpisodeMark.Kind.SEASON_UNWATCHED -> Icons.Rounded.RemoveDone
 }
 
 /** Bottom sheet of [episodeMarks] for a long-pressed episode. */

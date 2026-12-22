@@ -87,6 +87,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 /** Navigation: a tab, with details pages stacked on top (Esc or Back goes back). */
 class Nav {
     var tab by mutableStateOf(Tab.HOME)
+    var libraryTab by mutableStateOf(LibraryTab.TITLES)
     val stack = mutableStateListOf<MediaItem>()
     fun open(item: MediaItem) { stack += item }
     /** The page with every suggestion and its reason, opened from Home. */

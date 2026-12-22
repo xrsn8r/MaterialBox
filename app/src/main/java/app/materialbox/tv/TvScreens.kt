@@ -325,7 +325,7 @@ internal fun TvWatchTogether() {
     val r = room
     when {
         status == LiveStatus.UNSUPPORTED ->
-            Line("Your sync server needs updating", "On the VPS: git pull, then docker compose up -d --build.")
+            Line("Your sync server needs updating", "On the VPS, run update.sh in its server folder.")
         r == null -> {
             Line("Watch in step with other devices", "Play, pause and seeking stay matched. Each device plays through its own addons.")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

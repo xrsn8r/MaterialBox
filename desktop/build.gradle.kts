@@ -1,13 +1,15 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 // MaterialBox for Windows: Compose Desktop, sharing the phone app's addon client, models and sync
-// (../shared). Playback is mpv drawing inside the app window (--wid). Versions are stable releases at least two weeks
-// old (checked 2026-12-21).
+// (../shared). Playback is mpv drawing inside the app window (--wid).
 plugins {
-    kotlin("jvm") version "2.5.0"
-    kotlin("plugin.compose") version "2.5.0"
-    kotlin("plugin.serialization") version "2.5.0"
-    id("org.jetbrains.compose") version "1.13.0"
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.compose.desktop)
 }
 
 // The same version as the phone app (CI sets MB_VERSION from version.txt).
@@ -19,22 +21,52 @@ kotlin {
     sourceSets.main { kotlin.srcDir("../shared/src/main/kotlin") }
 }
 
+/** The icon library cut down to the icons named in the app's compiled code. */
+val allIcons by configurations.creating { isTransitive = false }
+val usedIcons by tasks.registering {
+    val classes = sourceSets.main.get().output.classesDirs
+    val icons: FileCollection = allIcons
+    val out = layout.buildDirectory.file("icons/icons.jar")
+    inputs.files(classes, icons)
+    outputs.file(out)
+    doLast {
+        val name = Regex("androidx/compose/material/icons/[a-z/]+/[A-Za-z0-9_]+Kt")
+        val used = classes.asFileTree.filter { it.extension == "class" }
+            .flatMap { f -> name.findAll(f.readText(Charsets.ISO_8859_1)).map { it.value + ".class" } }.toSortedSet()
+        ZipOutputStream(out.get().asFile.outputStream()).use { zip ->
+            val (extended, core) = icons.partition { "extended" in it.name }.let { (e, c) -> ZipFile(e.single()) to ZipFile(c.single()) }
+            used.filter { core.getEntry(it) == null }.forEach { path ->
+                val entry = extended.getEntry(path) ?: error("No icon $path in the icon library")
+                zip.putNextEntry(ZipEntry(path))
+                extended.getInputStream(entry).use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            extended.close(); core.close()
+        }
+    }
+}
+
 dependencies {
+    allIcons(libs.desktop.icons.core)
+    allIcons(libs.desktop.icons.extended)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
-    implementation(compose.materialIconsExtended)
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-    implementation("com.squareup.okhttp3:okhttp:5.5.1")
-    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+    // The full icon set is 38 MB. The app is compiled against it, but only ships the icons it uses.
+    implementation(libs.desktop.icons.core)
+    compileOnly(libs.desktop.icons.extended)
+    runtimeOnly(files(usedIcons))
+    implementation(libs.kotlinx.coroutines.swing)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     // Builds a full Material palette from the chosen accent colour (same library as the phone).
-    implementation("com.materialkolor:material-color-utilities:6.1.0")
+    implementation(libs.material.color.utilities)
     // The video area's native window handle, so mpv can draw inside the app window.
-    implementation("net.java.dev.jna:jna:5.18.1")
+    implementation(libs.jna)
 
     testImplementation(kotlin("test"))
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 tasks.test {

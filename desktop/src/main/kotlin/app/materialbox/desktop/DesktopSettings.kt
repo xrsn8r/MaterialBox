@@ -18,5 +18,10 @@ class DesktopSettings(store: PrefStore) : SettingsRepository(store) {
     val mpvPath: Flow<String> = text(mpvPathKey)
     suspend fun setMpvPath(path: String) = if (path.isBlank()) store.edit { it.remove(mpvPathKey) } else put(mpvPathKey, path.trim())
 
+    private val downloadDirKey = stringKey("desktop_download_dir")
+    /** Where new downloads are saved; empty means Videos\\MaterialBox. */
+    val downloadDir: Flow<String> = text(downloadDirKey)
+    suspend fun setDownloadDir(path: String) = put(downloadDirKey, path)
+
     companion object { const val MPV_PATH = "desktop_mpv_path" }
 }
