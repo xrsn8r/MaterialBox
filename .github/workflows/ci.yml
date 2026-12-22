@@ -26,16 +26,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest
-
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug
-
-      # Minified release (debug-signed here) catches R8 problems that unit tests can't see.
-      - name: Build release APK and check it for R8 problems
+      # The minified release (debug-signed here) catches R8 problems that unit tests can't see.
+      - name: Unit tests, debug and release APKs
         run: |
-          ./gradlew :app:assembleRelease
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
           bash scripts/check-release-apk.sh
 
       - uses: actions/upload-artifact@v6
@@ -58,12 +52,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Sync server tests
-        working-directory: server
-        run: ./gradlew test installDist
+        run: ./gradlew -p server test installDist
 
       - name: Build the server Docker image
-        working-directory: server
-        run: docker build -t materialbox-server:ci .
+        run: docker build -f server/Dockerfile -t materialbox-server:ci .
 
   desktop:
     runs-on: ubuntu-latest
@@ -79,5 +71,4 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Windows app tests and build
-        working-directory: desktop
-        run: ./gradlew test createDistributable
+        run: ./gradlew -p desktop test createDistributable

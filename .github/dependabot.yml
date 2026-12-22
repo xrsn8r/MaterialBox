@@ -1,0 +1,27 @@
+# Once a month, one pull request with every library update that has been out for two weeks or more.
+# CI builds and tests all three apps on it; merging it releases nothing by itself.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 14 }
+    open-pull-requests-limit: 5
+    groups:
+      libraries:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 14 }
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /server
+    schedule: { interval: monthly }
+    ignore:
+      # The server is built for Java 21, a long-term version.
+      - dependency-name: eclipse-temurin
+        update-types: [version-update:semver-major]
