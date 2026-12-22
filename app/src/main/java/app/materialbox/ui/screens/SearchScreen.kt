@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import kotlinx.coroutines.flow.map
+import app.materialbox.data.HomeLayout
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.rounded.SearchOff
 import app.materialbox.ui.components.EmptyState
 import app.materialbox.ui.components.PosterRowsPlaceholder
@@ -17,9 +20,6 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.rememberScrollState
@@ -71,7 +71,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import androidx.compose.ui.unit.Dp
 
 class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
@@ -93,7 +92,32 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     private val _results = MutableStateFlow<UiState<List<HomeRow>>?>(null)
     val results: StateFlow<UiState<List<HomeRow>>?> = _results
 
+    /** Genres the installed addons can be browsed by, and the one being looked at. */
+    val genres: StateFlow<List<String>> = container.addons.addons.map { container.content.genres(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val browseGenre = MutableStateFlow<String?>(null)
+    private val _browse = MutableStateFlow<UiState<List<HomeRow>>?>(null)
+    val browse: StateFlow<UiState<List<HomeRow>>?> = _browse
+
+    /** What's popular, from the rows Home already loaded (nothing is fetched for this). */
+    val trending: StateFlow<HomeRow?> = container.addons.addons.map { list ->
+        val rows = container.homeCache.read(list.map { it.manifestUrl }).orEmpty()
+        rows.firstOrNull(HomeLayout::isChart)?.let { it.copy(title = "Popular now", items = it.items.take(HomeLayout.TOP)) }
+            ?: rows.firstOrNull()?.let { it.copy(items = it.items.take(HomeLayout.TOP - 1)) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     init {
+        viewModelScope.launch {
+            combine(browseGenre, retries) { g, _ -> g }.collectLatest { g ->
+                _browse.value = null
+                if (g == null) return@collectLatest
+                _browse.value = UiState.Loading
+                _browse.value = runCatching { container.content.browse(g) }.fold(
+                    { UiState.Ready(it) },
+                    { explain(it, container.network.online.value, "$g titles").toUi() },
+                )
+            }
+        }
         @OptIn(FlowPreview::class)
         viewModelScope.launch {
             combine(query.debounce(400).distinctUntilChanged(), retries) { q, _ -> q }.collectLatest { q ->
@@ -123,6 +147,10 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val recent by vm.recent.collectAsStateWithLifecycle()
     val kind by vm.kindFilter.collectAsStateWithLifecycle()
     val genre by vm.genreFilter.collectAsStateWithLifecycle()
+    val trending by vm.trending.collectAsStateWithLifecycle()
+    val genres by vm.genres.collectAsStateWithLifecycle()
+    val browseGenre by vm.browseGenre.collectAsStateWithLifecycle()
+    val browse by vm.browse.collectAsStateWithLifecycle()
     val open: (MediaItem) -> Unit = { vm.commit(); onOpen(it) }
     val context = LocalContext.current
     // Voice search through Android's speech recogniser (Google on a Pixel); no microphone permission
@@ -167,13 +195,23 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
         when (val r = results) {
-            null -> if (recent.isEmpty()) Hint("Search the catalogs of your addons.") else RecentSearches(
-                recent,
-                bottom = contentPadding.calculateBottomPadding(),
-                onPick = { vm.query.value = it },
-                onRemove = vm::forget,
-                onClear = vm::clearRecent,
-            )
+            null -> {
+                val browsing = browseGenre
+                if (browsing != null) {
+                    BackHandler { vm.browseGenre.value = null }
+                    GenrePage(browsing, browse, contentPadding.calculateBottomPadding(), onBack = { vm.browseGenre.value = null }, onRetry = vm::retry, onOpen = onOpen)
+                } else if (recent.isEmpty() && trending == null && genres.isEmpty()) {
+                    Hint("Search the catalogs of your addons.")
+                } else BrowsePage(
+                    recent, trending, genres,
+                    bottom = contentPadding.calculateBottomPadding(),
+                    onPick = { vm.query.value = it },
+                    onForget = vm::forget,
+                    onClear = vm::clearRecent,
+                    onGenre = { vm.browseGenre.value = it },
+                    onOpen = onOpen,
+                )
+            }
             UiState.Loading -> PosterRowsPlaceholder(Modifier.padding(top = 8.dp), rows = 2)
             is UiState.Error -> ErrorBox(r, onRetry = vm::retry)
             is UiState.Ready -> if (r.data.isEmpty()) {
@@ -181,7 +219,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             } else {
                 val all = r.data.flatMap { it.items }
                 val kinds = MediaKind.entries.filter { k -> all.any { it.kind == k } }
-                val genres = SearchFilters.genres(all, kind)
+                val found = SearchFilters.genres(all, kind)
                 val rows = SearchFilters.apply(r.data, kind, genre)
                 if (kinds.size > 1) {
                     FilterRow {
@@ -195,9 +233,9 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
                         }
                     }
                 }
-                if (genres.size > 1) {
+                if (found.size > 1) {
                     FilterRow {
-                        genres.forEach { g ->
+                        found.forEach { g ->
                             FilterChip(
                                 selected = genre == g,
                                 onClick = { vm.genreFilter.value = if (genre == g) null else g },
@@ -227,33 +265,6 @@ private fun FilterRow(content: @Composable () -> Unit) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) { content() }
-}
-
-@Composable
-private fun RecentSearches(
-    recent: List<String>,
-    bottom: Dp,
-    onPick: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onClear: () -> Unit,
-) {
-    LazyColumn(contentPadding = PaddingValues(bottom = bottom + 16.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Recent searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = onClear) { Text("Clear all") }
-            }
-        }
-        items(recent, key = { it }) { q ->
-            ListItem(
-                onClick = { onPick(q) },
-                leadingContent = { Icon(Icons.Rounded.History, null) },
-                trailingContent = {
-                    IconButton(onClick = { onRemove(q) }) { Icon(Icons.Rounded.Close, "Remove $q") }
-                },
-            ) { Text(q) }
-        }
-    }
 }
 
 /** Client-side filters over search results. Pure; unit-tested. */

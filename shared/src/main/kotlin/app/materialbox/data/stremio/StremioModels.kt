@@ -82,6 +82,11 @@ data class StremioCatalogDef(
     /** Accepts a search query (and needs nothing else). */
     val searchable: Boolean
         get() = ("search" in extra.map { it.name } || "search" in extraSupported) && (required - "search").isEmpty()
+
+    /** The genre parameter, if this catalog takes one and needs nothing else. */
+    val genreFilter: Extra?
+        get() = (extra.firstOrNull { it.name == "genre" } ?: if ("genre" in extraSupported) Extra("genre") else null)
+            ?.takeIf { (required - "genre").isEmpty() }
 }
 
 @Serializable

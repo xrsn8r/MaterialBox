@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.10.0: A fresh look, part two
+
+- Home rows no longer all look the same: a ranked top 10, a spotlight row of large cards, and wide cards
+  between the poster rows.
+- Continue watching has bigger artwork, a button that resumes straight away, and a long-press menu.
+- Search opens as a browse page with recent searches, what's popular and colourful genre tiles.
+
 ## 1.9.0: A fresh look, part one
 
 - Pages slide away with your finger when you swipe back, at full size, and slide in when opened.

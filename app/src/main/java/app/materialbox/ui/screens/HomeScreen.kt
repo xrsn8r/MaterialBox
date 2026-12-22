@@ -1,5 +1,13 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.setWatchlisted
+import app.materialbox.data.RowStyle
+import app.materialbox.data.HomeLayout
+import app.materialbox.ui.components.rememberResumer
+import app.materialbox.ui.components.Resumer
+import app.materialbox.ui.components.ContinueSheet
+import app.materialbox.ui.components.ContinueCard
+import app.materialbox.ui.components.RowTitle
 import app.materialbox.ui.LiveHomeSection
 import app.materialbox.ui.BatteryTip
 import app.materialbox.ui.components.PosterRowsPlaceholder
@@ -12,11 +20,6 @@ import app.materialbox.data.explain
 import app.materialbox.data.arrangeByOrder
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,15 +30,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -48,10 +48,8 @@ import androidx.compose.runtime.setValue
 import app.materialbox.ui.rememberArtworkSeed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,7 +65,6 @@ import app.materialbox.ui.components.ErrorBox
 import app.materialbox.ui.components.HeroPager
 import app.materialbox.ui.components.MediaRow
 import app.materialbox.ui.components.UiState
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -147,7 +144,8 @@ fun HomeScreen(
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val heroTrailers by LocalAppContainer.current.settings.heroTrailers.collectAsStateWithLifecycle(initialValue = false)
     val history by vm.history.collectAsStateWithLifecycle()
-    var removing by remember { mutableStateOf<MediaItem?>(null) }
+    var menuFor by remember { mutableStateOf<WatchEntry?>(null) }
+    val resumer = rememberResumer()
     BatteryTip()
     val context = LocalContext.current
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
@@ -186,7 +184,7 @@ fun HomeScreen(
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }
                 item(key = "live") { LiveHomeSection() }
-                if (history.isNotEmpty()) item { ContinueWatchingRow(history, onOpen, onRemove = { removing = it }) }
+                if (history.isNotEmpty()) item { ContinueWatchingRow(history, onOpen, resumer, onMore = { menuFor = it }) }
                 if (s.data.isEmpty()) {
                     item {
                         Text(
@@ -197,26 +195,28 @@ fun HomeScreen(
                     }
                 }
                 val rows = arrangeByOrder(s.data.filter { it.key !in rowsHidden }, rowOrder) { it.key }
-                items(rows, key = { it.key }) { row -> MediaRow(row, onOpen) }
+                val styles = HomeLayout.styles(rows)
+                items(rows, key = { it.key }) { row -> MediaRow(row, onOpen, style = styles[row.key] ?: RowStyle.POSTERS) }
             }
         }
     }
 
-    removing?.let { item ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove from Continue watching?") },
-            text = { Text("${item.title} comes back if you watch it again. Your watch history and Simkl aren't changed.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    removing = null
-                    container.appScope.launch {
-                        container.library.removeFromContinue(item.id)
-                        ContinueWatchingWidget.refresh(context.applicationContext)
-                    }
-                }) { Text("Remove") }
+    menuFor?.let { entry ->
+        val watchlist by container.library.watchlist.collectAsStateWithLifecycle(emptyList())
+        val saved = watchlist.any { it.id == entry.item.id }
+        ContinueSheet(
+            entry,
+            onWatchlist = saved,
+            onResume = { resumer.play(entry) },
+            onDetails = { onOpen(entry.item) },
+            onToggleWatchlist = { container.appScope.launch { container.setWatchlisted(entry.item, !saved) } },
+            onRemove = {
+                container.appScope.launch {
+                    container.library.removeFromContinue(entry.item.id)
+                    ContinueWatchingWidget.refresh(context.applicationContext)
+                }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+            onDismiss = { menuFor = null },
         )
     }
 }
@@ -243,37 +243,23 @@ private fun Onboarding(onOpenSettings: () -> Unit) {
 private fun ContinueWatchingRow(
     history: List<WatchEntry>,
     onOpen: (MediaItem) -> Unit,
-    onRemove: (MediaItem) -> Unit,
+    resumer: Resumer,
+    onMore: (WatchEntry) -> Unit,
 ) {
     Column {
-        Text(
-            "Continue watching",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        RowTitle("Continue watching")
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(history, key = { it.item.id }) { entry ->
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.width(240.dp)
-                        .clip(MaterialTheme.shapes.large)
-                        .combinedClickable(onClick = { onOpen(entry.item) }, onLongClick = { onRemove(entry.item) }),
-                ) {
-                    AsyncImage(
-                        model = entry.item.background ?: entry.item.poster,
-                        contentDescription = entry.item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(135.dp),
-                    )
-                    LinearProgressIndicator(progress = { entry.progress }, modifier = Modifier.fillMaxWidth())
-                    Column(Modifier.padding(12.dp)) {
-                        Text(entry.item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(entry.episodeLabel, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                    }
-                }
+                ContinueCard(
+                    entry,
+                    onOpen = { onOpen(entry.item) },
+                    onPlay = { resumer.play(entry) },
+                    busy = resumer.busyId == entry.item.id,
+                    onLongClick = { onMore(entry) },
+                )
             }
         }
     }

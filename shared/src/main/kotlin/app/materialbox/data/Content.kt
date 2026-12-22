@@ -22,6 +22,8 @@ class NoAddonsException : IOException("No addons installed")
  * Catalogs, search and details all come from the user's installed addons (e.g. an AIOStreams
  * instance); MaterialBox has no built-in metadata source.
  */
+private val NOT_GENRES = setOf("none", "all", "any", "default", "top", "popular", "new", "trending", "rating", "year")
+
 /** Where the installed addons come from (the phone's or the desktop's own storage). */
 interface AddonSource {
     val addons: Flow<List<InstalledAddon>>
@@ -98,11 +100,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         val queries = all.flatMap { addon ->
             if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
             addon.manifest.catalogs.filter { it.type in types }.mapNotNull { cat ->
-                val genreExtra = cat.extra.firstOrNull { it.name == "genre" }
-                    ?: if ("genre" in cat.extraSupported) StremioCatalogDef.Extra("genre") else null
-                genreExtra ?: return@mapNotNull null
-                // Only catalogs that need nothing but the genre.
-                if (cat.extra.any { it.isRequired && it.name != "genre" } || (cat.extraRequired - "genre").isNotEmpty()) return@mapNotNull null
+                val genreExtra = cat.genreFilter ?: return@mapNotNull null
                 // Prefer a genre the catalog lists, matched case-insensitively.
                 val options = genreExtra.options
                 val genre = if (options.isNullOrEmpty()) genres.first()
@@ -118,6 +116,31 @@ class ContentRepository(private val client: StremioClient, private val addons: A
             .filter { it.id != details.item.id }
             .distinctBy { it.id }
             .take(limit)
+    }
+
+    /** Genres the addons' catalogs can be browsed by, the ones most catalogs share first. */
+    fun genres(all: List<InstalledAddon>, limit: Int = 24): List<String> =
+        all.flatMap { addon ->
+            if (addon.manifest.resource("catalog") == null) emptyList()
+            else addon.manifest.catalogs.flatMap { cat -> cat.genreFilter?.options.orEmpty().map { it.trim() }.distinctBy { it.lowercase() } }
+        }
+            // Some catalogs put years, sort orders or "None" in the same list.
+            .filter { g -> g.length in 3..24 && g.none(Char::isDigit) && g.lowercase() !in NOT_GENRES }
+            .groupBy { it.lowercase() }.values
+            .sortedByDescending { it.size }
+            .map { it.first() }
+            .take(limit)
+
+    /** One row per catalog that lists [genre]; a failing catalog doesn't hide the others. */
+    suspend fun browse(genre: String): List<HomeRow> = coroutineScope {
+        val all = installed()
+        all.flatMap { addon ->
+            if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
+            addon.manifest.catalogs.mapNotNull { cat ->
+                val option = cat.genreFilter?.options?.firstOrNull { it.trim().equals(genre, ignoreCase = true) } ?: return@mapNotNull null
+                async { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("genre" to option)) }
+            }
+        }.awaitAll().filterNotNull()
     }
 
     /** Meta from the first addon that serves this type and ID; movies still play without one. */

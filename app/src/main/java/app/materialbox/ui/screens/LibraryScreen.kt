@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.rememberResumer
+import app.materialbox.ui.components.ContinueCard
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -190,6 +192,7 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
     val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val watchlist by container.library.watchlist.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
+    val resumer = rememberResumer()
     val watchedAll by container.library.watched.collectAsStateWithLifecycle(initialValue = emptySet())
     var kindFilter by rememberSaveable { mutableStateOf<MediaKind?>(null) }
     var unwatchedOnly by rememberSaveable { mutableStateOf(false) }
@@ -255,9 +258,13 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(history, key = { it.item.id }) { entry ->
-                            ContinueCard(entry, onOpen = { onOpen(entry.item) }) {
-                                scope.launch { container.library.remove(entry.item.id) }
-                            }
+                            ContinueCard(
+                                entry,
+                                onOpen = { onOpen(entry.item) },
+                                onPlay = { resumer.play(entry) },
+                                busy = resumer.busyId == entry.item.id,
+                                onRemove = { scope.launch { container.library.remove(entry.item.id) } },
+                            )
                         }
                     }
                 }
@@ -298,43 +305,6 @@ private fun Header(text: String, count: Int? = null) {
     }
 }
 
-
-@Composable
-private fun ContinueCard(entry: WatchEntry, onOpen: () -> Unit, onRemove: () -> Unit) {
-    Card(onClick = onOpen, shape = RoundedCornerShape(28.dp), modifier = Modifier.width(296.dp).height(176.dp)) {
-        Box(Modifier.fillMaxSize()) {
-            AsyncImage(
-                model = entry.item.background ?: entry.item.poster,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
-            FilledTonalIconButton(
-                onClick = onRemove,
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
-            ) { Icon(Icons.Rounded.Close, "Remove from Continue watching", Modifier.size(18.dp)) }
-            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(entry.item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(entry.episodeLabel, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
-                    LinearWavyProgressIndicator(
-                        progress = { entry.progress },
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, end = 12.dp),
-                        color = MaterialTheme.colorScheme.primaryFixed,
-                        trackColor = Color.White.copy(alpha = 0.25f),
-                    )
-                }
-                FilledIconButton(
-                    onClick = onOpen,
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(48.dp),
-                ) { Icon(Icons.Rounded.PlayArrow, "Continue ${entry.item.title}") }
-            }
-        }
-    }
-}
 
 private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
 
