@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import app.materialbox.player.Episodes
 import app.materialbox.data.live.LiveClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,7 @@ class LiveDesktop(private val c: AppContainer, private val live: LiveClient) {
                     live.publish(
                         LiveNowPlaying(
                             item = details.item, videoId = episode.videoId,
-                            episodeLabel = PlaybackController.label(details, episode),
+                            episodeLabel = Episodes.label(details, episode),
                             positionMs = st.positionMs, durationMs = st.durationMs, playing = !st.paused,
                             atMs = System.currentTimeMillis(),
                             hasNext = c.player.hasNext(), hasPrevious = c.player.hasPrev(),

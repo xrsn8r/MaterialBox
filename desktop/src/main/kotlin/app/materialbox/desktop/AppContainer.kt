@@ -1,5 +1,11 @@
 package app.materialbox.desktop
 
+import app.materialbox.player.forPlayback
+import app.materialbox.player.UpNextRules
+import app.materialbox.player.StreamMatcher
+import app.materialbox.player.SkipRules
+import app.materialbox.player.Episodes
+import app.materialbox.player.ProgressRecorder
 import app.materialbox.data.TmdbRepository
 import app.materialbox.data.LibraryRepository
 import app.materialbox.data.AddonRepository
@@ -15,7 +21,6 @@ import app.materialbox.data.SkipTimesRepository
 import app.materialbox.data.AnimeMapping
 import kotlinx.coroutines.withTimeoutOrNull
 import app.materialbox.data.live.LiveClient
-import app.materialbox.data.StreamFacts
 import app.materialbox.data.StreamHabit
 import app.materialbox.data.StreamRanking
 import app.materialbox.desktop.ui.Accent
@@ -23,7 +28,6 @@ import app.materialbox.desktop.ui.schemeFor
 import androidx.compose.ui.graphics.toArgb
 import app.materialbox.data.ContentRepository
 import app.materialbox.data.StreamRepository
-import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
@@ -72,6 +76,7 @@ class AppContainer(dir: File = dataDir()) {
     val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
     /** Simkl is a tracker only: watched episodes and watchlist additions are sent, nothing is read back. */
     val simkl = SimklRepository(prefs, http, anime, BuildInfo.SIMKL_CLIENT_ID)
+    val progress = ProgressRecorder(library, simkl)
     val mdblist = MdbListRepository(prefs, http)
     val updates = DesktopUpdater(http, scope)
     val live = LiveClient(http, stremio.json, scope, "desktop") { sync.liveCredentials() }
@@ -128,16 +133,16 @@ class PlaybackController(private val c: AppContainer) {
     fun setPaused(p: Boolean) { session?.setPaused(p) }
     fun seekTo(ms: Long) { session?.seekTo(ms) }
     fun seekBy(ms: Long) { session?.seekBy(ms) }
-    fun hasNext() = current?.let { (d, e, _) -> nextEpisode(d, e) != null } == true
-    fun hasPrev() = current?.let { (d, e, _) -> previousEpisode(d, e) != null } == true
+    fun hasNext() = current?.let { (d, e, _) -> Episodes.next(d, e) != null } == true
+    fun hasPrev() = current?.let { (d, e, _) -> Episodes.previous(d, e) != null } == true
     fun currentItem() = current?.let { (d, e, _) -> d to e }
 
     private suspend fun info(details: Details, episode: EpisodeItem): PlayerInfo {
         val accent = Accent.entries.firstOrNull { it.name == c.settings.accent.first() } ?: Accent.VIOLET
         val hex = "%06X".format(schemeFor(accent.seed.toInt(), true).primary.toArgb() and 0xFFFFFF)
         val sub = if (details.movie != null) details.item.year.orEmpty()
-            else listOfNotNull(label(details, episode), episode.title.takeIf { it.isNotBlank() }).joinToString(" · ")
-        return PlayerInfo(details.item.title, sub, nextEpisode(details, episode) != null, previousEpisode(details, episode) != null, hex)
+            else listOfNotNull(Episodes.label(details, episode), episode.title.takeIf { it.isNotBlank() }).joinToString(" · ")
+        return PlayerInfo(details.item.title, sub, Episodes.next(details, episode) != null, Episodes.previous(details, episode) != null, hex)
     }
 
     /** Plays [episode]; [startMs] overrides where it resumes (from a remote "Play here"). */
@@ -150,7 +155,7 @@ class PlaybackController(private val c: AppContainer) {
                 return@launch
             }
             val item = details.item
-            val label = label(details, episode)
+            val label = Episodes.label(details, episode)
             val anime = item.kind == MediaKind.ANIME
             val tracks = c.settings.showTracks(item.id).withDefaults(c.settings.defaultLanguages.first(), anime)
             val start = startMs ?: c.library.resumePosition(item.id, episode.videoId)
@@ -220,7 +225,7 @@ class PlaybackController(private val c: AppContainer) {
     /** Next (+1) or previous (-1) episode, with a stream like the one playing. */
     suspend fun playNeighbour(step: Int): String? {
         val (details, episode, option) = current ?: return "Nothing is playing"
-        val target = (if (step > 0) nextEpisode(details, episode) else previousEpisode(details, episode))
+        val target = (if (step > 0) Episodes.next(details, episode) else Episodes.previous(details, episode))
             ?: return if (step > 0) "This is the last episode" else "This is the first episode"
         session?.state?.value?.let { st -> if (st.durationMs > 0) save(details, episode, st.positionMs, st.durationMs) }
         return playLike(details, target, option)
@@ -230,8 +235,7 @@ class PlaybackController(private val c: AppContainer) {
     private suspend fun playLike(details: Details, target: EpisodeItem, like: StreamOption): String? {
         val options = runCatching { c.streams.streams(c.addons.addons.first(), details, target).options }.getOrNull()
             ?: return "Couldn't find streams for that episode"
-        val facts = StreamFacts.of(like)
-        val pick = StreamRanking.pick(options, c.settings.streamPrefs.first(), StreamHabit(like.addonName, facts.quality, facts.source))
+        val pick = StreamMatcher.forEpisode(like, options, c.settings.streamPrefs.first())
             ?: return "No playable stream for that episode"
         play(details, target, pick, startMs = 0)
         return null
@@ -263,14 +267,13 @@ class PlaybackController(private val c: AppContainer) {
         s.setSegments("[]")
         skipJob = c.scope.launch {
             val mode = c.settings.skipMode.first()
-            if (mode == SkipMode.OFF || details.item.kind != MediaKind.ANIME || details.movie != null) return@launch
-            val segs = runCatching { c.skips.segments(details.item.id, details.item.title, episode.season, episode.number) }.getOrDefault(emptyList())
+            val segs = c.skips.forPlayback(mode, details.item, episode, isMovie = details.movie != null)
             if (segs.isEmpty() || session !== s) return@launch
             if (mode == SkipMode.AUTO) {
                 val done = mutableSetOf<SkipSegment>()
                 s.state.collect { st ->
                     if (!st.running) return@collect
-                    val seg = segs.firstOrNull { it !in done && st.positionMs >= it.startMs && st.positionMs < it.endMs - 1_000 } ?: return@collect
+                    val seg = SkipRules.active(segs, st.positionMs, ignored = done) ?: return@collect
                     done += seg
                     s.seekTo(seg.endMs)
                 }
@@ -283,42 +286,20 @@ class PlaybackController(private val c: AppContainer) {
     }
 
     private suspend fun finish(details: Details, episode: EpisodeItem, end: MpvState) {
-        if (end.durationMs > 0) {
-            val pos = if (end.ended) end.durationMs else end.positionMs
-            save(details, episode, pos, end.durationMs)
-        }
+        save(details, episode, end.positionMs, end.durationMs, end.ended)
         val done = end.ended || (end.durationMs > 0 && end.positionMs.toFloat() / end.durationMs >= LibraryRepository.WATCHED_AT)
-        val next = if (done) nextEpisode(details, episode) else null
+        val next = if (done) Episodes.next(details, episode) else null
         _now.value = _now.value?.copy(finished = true, next = next)
         // Settings → Playback → Autoplay next episode: when an episode plays to the end, the next one starts.
         val like = current?.third
-        if (end.ended && next != null && like != null && c.settings.autoplayNext.first()) {
+        if (end.ended && UpNextRules.longEnough(end.durationMs) && next != null && like != null && c.settings.autoplayNext.first()) {
             c.scope.launch { playLike(details, next, like)?.let { _error.value = it } }
         }
         c.sync.requestSync(0)
     }
 
-    private suspend fun save(details: Details, episode: EpisodeItem, pos: Long, dur: Long) {
-        // First time past the watched mark: tell Simkl (no-op when not signed in).
-        if (c.library.record(WatchEntry(details.item, episode.videoId, label(details, episode), pos, dur, System.currentTimeMillis()))) {
-            runCatching { c.simkl.markWatched(details.item, episode.season, episode.number, isMovie = details.movie != null) }
-        }
+    private suspend fun save(details: Details, episode: EpisodeItem, pos: Long, dur: Long, ended: Boolean = false) {
+        c.progress.save(details.item, episode.videoId, Episodes.label(details, episode), episode, details.movie != null, pos, dur, ended)
         c.sync.requestSync(2_000)
-    }
-
-    companion object {
-        fun label(details: Details, ep: EpisodeItem): String =
-            if (details.movie != null) "Movie" else if (ep.season > 0) "S${ep.season} · E${ep.number}" else "E${ep.number}"
-
-        fun nextEpisode(details: Details, ep: EpisodeItem): EpisodeItem? = neighbour(details, ep, +1)
-        fun previousEpisode(details: Details, ep: EpisodeItem): EpisodeItem? = neighbour(details, ep, -1)
-
-        private fun neighbour(details: Details, ep: EpisodeItem, step: Int): EpisodeItem? {
-            if (details.movie != null) return null
-            val all = details.seasons.filter { (it.number == 0) == (ep.season == 0) }.sortedBy { it.number }
-                .flatMap { s -> s.episodes.sortedBy { it.number } }
-            val i = all.indexOfFirst { it.videoId == ep.videoId }
-            return if (i >= 0) all.getOrNull(i + step) else null
-        }
     }
 }

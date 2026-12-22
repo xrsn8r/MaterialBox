@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.player.Episodes
 import app.materialbox.data.LibraryRepository
 import app.materialbox.data.StreamRanking
 import androidx.compose.foundation.background
@@ -67,7 +68,6 @@ import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.StreamOption
-import app.materialbox.desktop.PlaybackController
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -191,7 +191,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     resumeAsk?.let { (e, o, at) ->
         AlertDialog(
             onDismissRequest = { resumeAsk = null },
-            title = { Text("Resume ${PlaybackController.label(d!!, e).takeIf { d.movie == null } ?: d.item.title}?") },
+            title = { Text("Resume ${Episodes.label(d!!, e).takeIf { d.movie == null } ?: d.item.title}?") },
             text = { Text("You stopped at ${clock(at)}.") },
             confirmButton = { Button(onClick = { resumeAsk = null; c.player.play(d!!, e, o, startMs = at) }) { Text("Resume from ${clock(at)}") } },
             dismissButton = { TextButton(onClick = { resumeAsk = null; c.player.play(d!!, e, o, startMs = 0) }) { Text("Start over") } },
@@ -208,9 +208,9 @@ private fun clock(ms: Long): String {
 private fun playTarget(d: Details, resume: WatchEntry?, watched: Set<String>): Pair<EpisodeItem?, String> {
     d.movie?.let { return it to if (resume != null && resume.progress > 0f) "Resume" else "Play" }
     val all = d.seasons.sortedBy { if (it.number == 0) Int.MAX_VALUE else it.number }.flatMap { it.episodes }
-    all.firstOrNull { it.videoId == resume?.videoId }?.let { return it to "Resume ${PlaybackController.label(d, it)}" }
+    all.firstOrNull { it.videoId == resume?.videoId }?.let { return it to "Resume ${Episodes.label(d, it)}" }
     val next = all.firstOrNull { LibraryRepository.watchedKey(d.item.id, it.videoId) !in watched } ?: all.firstOrNull()
-    return next to (next?.let { "Play ${PlaybackController.label(d, it)}" } ?: "Play")
+    return next to (next?.let { "Play ${Episodes.label(d, it)}" } ?: "Play")
 }
 
 @Composable
@@ -253,7 +253,7 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(max = 760.dp),
-        title = { Text(if (d.movie != null) d.item.title else "${d.item.title} · ${PlaybackController.label(d, ep)}") },
+        title = { Text(if (d.movie != null) d.item.title else "${d.item.title} · ${Episodes.label(d, ep)}") },
         text = {
             val r = result
             when {

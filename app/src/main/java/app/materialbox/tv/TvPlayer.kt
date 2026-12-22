@@ -1,8 +1,14 @@
 package app.materialbox.tv
 
+import app.materialbox.player.rememberUpNext
+import app.materialbox.player.rememberSkipState
+import app.materialbox.player.currentState
+import app.materialbox.player.UpNextRules
+import app.materialbox.player.KeepProgress
+import app.materialbox.player.ApplySavedTracks
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.flow.first
-import app.materialbox.player.withDefaults
 import androidx.compose.foundation.shape.CircleShape
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -49,7 +55,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,16 +83,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import app.materialbox.data.model.MediaKind
 import app.materialbox.data.PlayerEngine
 import app.materialbox.data.SkipMode
-import app.materialbox.data.SkipSegment
-import app.materialbox.data.WatchEntry
 import app.materialbox.player.ExoController
 import app.materialbox.player.LiveBridge
 import app.materialbox.player.RoomBubbles
 import app.materialbox.player.MpvController
-import app.materialbox.player.PlaybackPlanner
 import app.materialbox.player.PlaybackRequest
 import app.materialbox.player.TrackInfo
 import app.materialbox.player.TrackMatcher
@@ -100,8 +101,6 @@ import kotlinx.coroutines.launch
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import kotlin.math.abs
-
-private const val UP_NEXT_LEAD_MS = 30_000L
 
 /**
  * Full-screen player for the remote. With the controls hidden: OK pauses or plays (or skips an
@@ -125,7 +124,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
             }
         }
     }
-    val state by controller.state.collectAsStateWithLifecycle()
+    val state = controller.currentState()
     val activeEngine = if (controller is MpvController) PlayerEngine.MPV else PlayerEngine.EXOPLAYER
 
     // mpv sometimes can't play a file on the TV's hardware (it sits on the first frame at 0:00, often
@@ -155,121 +154,38 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
         }
     }
 
-    fun saveProgress(c: VideoController, req: PlaybackRequest) {
-        val s = c.state.value
-        if (s.durationMs <= 0) return
-        val entry = WatchEntry(req.item, req.videoId, req.episodeLabel, if (s.ended) s.durationMs else s.positionMs, s.durationMs, System.currentTimeMillis())
-        container.appScope.launch {
-            if (container.library.record(entry)) {
-                val ep = req.episode
-                container.simkl.markWatched(req.item, ep?.season ?: 0, ep?.number ?: 0, isMovie = req.details?.movie != null)
-            }
-        }
-    }
-
-    DisposableEffect(controller) {
-        val req = request
-        onDispose {
-            saveProgress(controller, req)
-            controller.release()
-        }
-    }
-    // Save every 15 s so a power cut or the TV's sleep timer doesn't lose the spot.
-    LaunchedEffect(controller) {
-        while (true) {
-            delay(15_000)
-            if (controller.state.value.isPlaying) saveProgress(controller, request)
-        }
-    }
+    KeepProgress(controller, request)
     val view = LocalView.current
     DisposableEffect(Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
 
-    // Remembered audio/subtitle picks for this show.
-    LaunchedEffect(controller) {
-        val saved = container.settings.showTracks(request.item.id)
-            .withDefaults(container.settings.defaultLanguages.first(), anime = request.item.kind == MediaKind.ANIME)
-        val pending = TrackType.entries.filter { saved.of(it) != null }.toMutableSet()
-        val deadline = System.currentTimeMillis() + 20_000
-        while (pending.isNotEmpty() && System.currentTimeMillis() < deadline) {
-            for (type in pending.toList()) {
-                val tracks = controller.tracks(type)
-                if (tracks.isEmpty()) continue
-                when (val pick = TrackMatcher.pick(tracks, saved.of(type)!!)) {
-                    is TrackMatcher.Pick.Track -> { if (tracks.none { it.id == pick.id && it.selected }) controller.selectTrack(type, pick.id); pending -= type }
-                    TrackMatcher.Pick.Off -> { if (type == TrackType.SUBTITLE) controller.selectTrack(type, null); pending -= type }
-                    TrackMatcher.Pick.None -> Unit
-                }
-            }
-            delay(500)
-        }
-    }
+    ApplySavedTracks(controller, request)
 
-    // Opening/ending skips for anime.
+    // Skip opening/ending and Up Next.
     val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
-    var segments by remember(request.videoId) { mutableStateOf(emptyList<SkipSegment>()) }
-    LaunchedEffect(request.videoId, skipMode) {
-        val ep = request.episode
-        segments = if (skipMode == SkipMode.OFF || request.item.kind != MediaKind.ANIME || ep == null) emptyList()
-        else runCatching { container.skips.segments(request.item.id, request.item.title, ep.season, ep.number) }.getOrDefault(emptyList())
-    }
-    // Segments the viewer dismissed with the X (or Back) stay hidden for this episode.
-    val dismissedSegments = remember(request.videoId) { mutableStateListOf<SkipSegment>() }
-    val activeSegment = segments.firstOrNull {
-        state.positionMs >= it.startMs && state.positionMs < it.endMs - 1_000 && it !in dismissedSegments
-    }
-    val autoSkipped = remember(request.videoId) { mutableSetOf<SkipSegment>() }
-    LaunchedEffect(activeSegment, skipMode) {
-        val seg = activeSegment ?: return@LaunchedEffect
-        if (skipMode == SkipMode.AUTO && autoSkipped.add(seg)) {
-            controller.seekTo(seg.endMs)
-            toast = seg.kind.label.replace("Skip ", "Skipped ")
-        }
-    }
-
-    // Up Next: fetched ahead from the credits (or the last 30 s), played on OK or when the episode ends.
+    val skip = rememberSkipState(controller, request, state, skipMode) { toast = it }
+    val activeSegment = skip.active(state.positionMs)
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
-    val hasNext = remember(request.videoId) { request.details?.let { d -> request.episode?.let { PlaybackPlanner.nextEpisode(d, it) } } != null }
-    val creditsAt = segments.firstOrNull { it.kind == SkipSegment.Kind.ENDING && it.startMs > state.durationMs / 2 }?.startMs
-        ?: (state.durationMs - UP_NEXT_LEAD_MS)
-    val inCredits = hasNext && state.durationMs > 0 && state.positionMs >= creditsAt
-    var next by remember(request.videoId) { mutableStateOf<PlaybackRequest?>(null) }
-    var nextLoading by remember(request.videoId) { mutableStateOf(false) }
-    var upNextDismissed by remember(request.videoId) { mutableStateOf(false) }
-    LaunchedEffect(inCredits) {
-        if (inCredits && next == null && !nextLoading) {
-            nextLoading = true
-            next = runCatching { PlaybackPlanner.next(container, request) }.getOrNull()
-            nextLoading = false
-        }
-    }
-    fun playNext() {
-        val n = next ?: return
-        saveProgress(controller, request)
-        request = n
-    }
+    val upNext = rememberUpNext(request, state, skip.segments)
+    // Played on OK, or by itself when the episode ends.
+    fun playNext() { upNext.request?.let { request = it } }
     LaunchedEffect(state.ended) {
         if (!state.ended) return@LaunchedEffect
-        saveProgress(controller, request)
-        when {
-            autoplay && next != null -> playNext()
-            autoplay && hasNext -> {
-                // Still looking for the next stream: wait for it briefly.
-                repeat(20) { if (next == null) delay(500) }
-                if (next != null) playNext() else onExit()
-            }
-            !hasNext -> onExit()
+        if (upNext.episode == null || !UpNextRules.longEnough(state.durationMs)) onExit()
+        else if (autoplay) {
+            // Still looking for the next stream: wait for it briefly.
+            if (withTimeoutOrNull(10_000) { upNext.find() } != null) playNext() else onExit()
         }
     }
-    val showUpNext = inCredits && next != null && !upNextDismissed
+    val showUpNext = upNext.request != null && upNext.visible(state, skip.segments)
     LiveBridge(
         controller = controller,
         request = request,
         skipLabel = activeSegment?.kind?.label,
         onSkip = { activeSegment?.let { controller.seekTo(it.endMs) } },
-        onSwitch = { n -> saveProgress(controller, request); request = n },
+        onSwitch = { request = it },
         onStop = onExit,
         onToast = { toast = it },
     )
@@ -320,7 +236,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
     BackHandler {
         when {
             activeSegment != null && skipMode == SkipMode.BUTTON && panel == null && !controlsVisible -> {
-                dismissedSegments.add(activeSegment); runCatching { rootFocus.requestFocus() }
+                skip.dismiss(activeSegment); runCatching { rootFocus.requestFocus() }
             }
             panel != null -> { panel = null; runCatching { playFocus.requestFocus() } }
             controlsVisible -> hide()
@@ -391,21 +307,19 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
                 duration = state.durationMs,
                 playing = state.isPlaying,
                 engine = activeEngine,
-                hasNext = hasNext,
+                hasNext = upNext.episode != null,
                 playFocus = playFocus,
                 onToggle = { controller.togglePlay(); interaction++ },
                 onSeekBy = { d -> seekStep(d > 0, 0) },
                 onTracks = { panel = it },
                 onNext = {
-                    if (next != null) playNext() else scope.launch {
+                    if (upNext.request != null) playNext() else scope.launch {
                         toast = "Finding the next episode…"
-                        next = runCatching { PlaybackPlanner.next(container, request) }.getOrNull()
-                        if (next != null) playNext() else toast = "No stream found for the next episode"
+                        if (upNext.find() != null) playNext() else toast = "No stream found for the next episode"
                     }
                 },
                 onSwitchEngine = {
                     val other = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV
-                    saveProgress(controller, request)
                     request = request.copy(engine = other, startPositionMs = controller.state.value.positionMs)
                     toast = "Switched to ${other.label}"
                 },
@@ -414,7 +328,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
 
         // Skip opening / Up next, bottom right.
         val action: Pair<String, () -> Unit>? = when {
-            showUpNext -> "Up next · ${next!!.episodeLabel}" to { playNext() }
+            showUpNext -> "Up next · ${upNext.request!!.episodeLabel}" to { playNext() }
             activeSegment != null && skipMode == SkipMode.BUTTON -> activeSegment.kind.label to {
                 controller.seekTo(activeSegment.endMs)
                 if (!controlsVisible) runCatching { rootFocus.requestFocus() }
@@ -429,7 +343,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
                         Box(
                             Modifier.size(48.dp)
                                 .tvFocus(shape = CircleShape, onClick = {
-                                    dismissedSegments.add(activeSegment)
+                                    skip.dismiss(activeSegment)
                                     runCatching { if (controlsVisible) playFocus.requestFocus() else rootFocus.requestFocus() }
                                 })
                                 .background(Color.Black.copy(alpha = 0.6f)),

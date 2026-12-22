@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.player.Episodes
 import app.materialbox.data.live.LiveDevice
 import app.materialbox.ui.playOn
 import app.materialbox.ui.DevicePickerDialog
@@ -174,7 +175,7 @@ fun DetailsScreen(
             AlertDialog(
                 onDismissRequest = { resumeAsk = null },
                 title = { Text("Resume watching?") },
-                text = { Text(DetailsViewModel.episodeLabel(d, episode) + " · stopped at " + formatClock(point)) },
+                text = { Text(Episodes.label(d, episode) + " · stopped at " + formatClock(point)) },
                 confirmButton = {
                     TextButton(onClick = { resumeAsk = null; go(d, episode, null, manualPick) }) { Text("Resume from ${formatClock(point)}") }
                 },
@@ -254,7 +255,7 @@ fun DetailsScreen(
             if (actionsFor != null && ready != null) {
                 val season = ready.seasons.firstOrNull { it.number == actionsFor.season }?.episodes.orEmpty().sortedBy { it.number }
                 EpisodeActionsSheet(
-                    title = DetailsViewModel.episodeLabel(ready, actionsFor) + " · " + actionsFor.title,
+                    title = Episodes.label(ready, actionsFor) + " · " + actionsFor.title,
                     marks = episodeMarks(actionsFor, season, watched),
                     onMark = { vm.markEpisodes(ready, it) },
                     onDismiss = { episodeActions = null },
@@ -267,7 +268,7 @@ fun DetailsScreen(
                     sheet = current,
                     onRetry = { vm.openStreams(ready, current.episode) },
                     onShowAll = vm::showAllStreams,
-                    title = DetailsViewModel.episodeLabel(ready, current.episode) +
+                    title = Episodes.label(ready, current.episode) +
                         if (ready.movie == null) " · ${current.episode.title}" else "",
                     onDismiss = vm::closeStreams,
                     onOpenSettings = { vm.closeStreams(); onOpenSettings() },
@@ -408,7 +409,7 @@ private fun DetailsContent(
                     val resuming = resume?.videoId == target.videoId && resume.positionMs > 0
                     val label = buildString {
                         append(if (resuming) "Resume" else "Play")
-                        if (details.movie == null) append("  ·  ").append(DetailsViewModel.episodeLabel(details, target))
+                        if (details.movie == null) append("  ·  ").append(Episodes.label(details, target))
                     }
                     Button(onClick = { onEpisode(target) }, modifier = Modifier.weight(1f).height(56.dp)) {
                         Icon(Icons.Rounded.PlayArrow, null)
@@ -536,7 +537,7 @@ private fun DetailsContent(
                     items(season.episodes, key = { it.videoId }) { ep ->
                         EpisodeCard(
                             episode = ep,
-                            label = DetailsViewModel.episodeLabel(details, ep),
+                            label = Episodes.label(details, ep),
                             progress = resume?.takeIf { it.videoId == ep.videoId }?.progress,
                             watched = ep.videoId in watched,
                             downloaded = ep.videoId in downloaded,

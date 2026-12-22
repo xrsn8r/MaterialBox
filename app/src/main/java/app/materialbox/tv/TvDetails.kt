@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.player.Episodes
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -152,9 +153,9 @@ private fun DetailsBody(
         val r = resume
         val current = r?.let { e -> all.firstOrNull { it.videoId == e.videoId } }
         when {
-            current != null && r.progress < 0.95f -> current to "Resume · ${PlaybackPlanner.episodeLabel(details, current)}"
-            current != null -> PlaybackPlanner.nextEpisode(details, current)?.let { it to "Play · ${PlaybackPlanner.episodeLabel(details, it)}" }
-            else -> (all.firstOrNull { it.videoId !in watched } ?: all.firstOrNull())?.let { it to "Play · ${PlaybackPlanner.episodeLabel(details, it)}" }
+            current != null && r.progress < 0.95f -> current to "Resume · ${Episodes.label(details, current)}"
+            current != null -> Episodes.next(details, current)?.let { it to "Play · ${Episodes.label(details, it)}" }
+            else -> (all.firstOrNull { it.videoId !in watched } ?: all.firstOrNull())?.let { it to "Play · ${Episodes.label(details, it)}" }
         }
     }
     var seasonIndex by remember(details) {
@@ -284,7 +285,7 @@ private fun EpisodeCard(details: Details, ep: EpisodeItem, isWatched: Boolean, p
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(PlaybackPlanner.episodeLabel(details, ep), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(Episodes.label(details, ep), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -306,7 +307,7 @@ private fun StreamPanel(
                 .padding(top = TvTopMargin, end = TvSideMargin, bottom = TvTopMargin),
         ) {
             Text(
-                if (details.movie != null) details.item.title else "${PlaybackPlanner.episodeLabel(details, episode)} · ${episode.title}",
+                if (details.movie != null) details.item.title else "${Episodes.label(details, episode)} · ${episode.title}",
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2,
             )
             Spacer(Modifier.height(12.dp))

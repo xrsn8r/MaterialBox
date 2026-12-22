@@ -7,7 +7,6 @@ import app.materialbox.ui.playOn
 import app.materialbox.ui.rememberOtherDevices
 import app.materialbox.ui.WatchTogetherSheet
 import kotlinx.coroutines.flow.first
-import app.materialbox.player.withDefaults
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -41,7 +40,6 @@ import android.content.res.Configuration
 import android.view.OrientationEventListener
 import app.materialbox.data.model.MediaItem
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.core.animateDpAsState
@@ -69,8 +67,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.ui.draw.clip
 import app.materialbox.data.SkipMode
-import app.materialbox.data.SkipSegment
-import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.EpisodeItem
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
@@ -129,7 +125,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.materialbox.data.PlayerEngine
-import app.materialbox.data.WatchEntry
 import app.materialbox.ui.LocalAppContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -200,7 +195,7 @@ fun PlayerScreen(
             }
         }
     }
-    val state by controller.state.collectAsStateWithLifecycle()
+    val state = controller.currentState()
 
     var inPip by remember { mutableStateOf(activity.isInPictureInPictureMode) }
     var controlsVisible by remember { mutableStateOf(true) }
@@ -252,28 +247,6 @@ fun PlayerScreen(
         toast = "Switched to ${engine.label}"
     }
 
-    // Takes the controller and request explicitly: when Up Next swaps episodes, the old one is
-    // saved under its own episode, not the new one.
-    fun saveProgress(c: VideoController, req: PlaybackRequest) {
-        val s = c.state.value
-        if (s.durationMs <= 0) return
-        val entry = WatchEntry(
-            item = req.item,
-            videoId = req.videoId,
-            episodeLabel = req.episodeLabel,
-            positionMs = if (s.ended) s.durationMs else s.positionMs,
-            durationMs = s.durationMs,
-            updatedAt = System.currentTimeMillis(),
-        )
-        container.appScope.launch {
-            // First time past the watched mark: sync it (no-op when not signed in to Simkl).
-            if (container.library.record(entry)) {
-                val ep = req.episode
-                container.simkl.markWatched(req.item, ep?.season ?: 0, ep?.number ?: 0, isMovie = req.details?.movie != null)
-            }
-        }
-    }
-
     // Ambient mode: sample the picture a few times a second and glow it into the black bars.
     val ambient = remember { container.playerPrefs.value.ambient }
     // Read once per player: changing it mid-playback would rebuild the video view.
@@ -309,26 +282,7 @@ fun PlayerScreen(
     var speed by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(controller, speed) { controller.setSpeed(speed) }
 
-    // Remembered audio/subtitle picks for this show, applied once the tracks appear.
-    LaunchedEffect(controller) {
-        val saved = container.settings.showTracks(request.item.id)
-            .withDefaults(container.settings.defaultLanguages.first(), anime = request.item.kind == MediaKind.ANIME)
-        val pending = TrackType.entries.filter { saved.of(it) != null }.toMutableSet()
-        val deadline = System.currentTimeMillis() + 20_000
-        while (pending.isNotEmpty() && System.currentTimeMillis() < deadline) {
-            for (type in pending.toList()) {
-                val tracks = controller.tracks(type)
-                if (tracks.isEmpty()) continue
-                when (val pick = TrackMatcher.pick(tracks, saved.of(type)!!)) {
-                    is TrackMatcher.Pick.Track -> { if (tracks.none { it.id == pick.id && it.selected }) controller.selectTrack(type, pick.id); pending -= type }
-                    TrackMatcher.Pick.Off -> { if (type == TrackType.SUBTITLE) controller.selectTrack(type, null); pending -= type }
-                    // Addon subtitles can arrive a moment after the built-in ones, so keep looking.
-                    TrackMatcher.Pick.None -> Unit
-                }
-            }
-            delay(500)
-        }
-    }
+    ApplySavedTracks(controller, request)
     fun rememberTrack(type: TrackType, track: TrackInfo?) {
         val id = request.item.id
         container.appScope.launch { container.settings.rememberTrack(id, type, TrackMatcher.choiceFor(track)) }
@@ -352,46 +306,13 @@ fun PlayerScreen(
         }
     }
 
-    // Anime openings/endings from AniSkip for this episode.
-    var segments by remember(request.videoId) { mutableStateOf(emptyList<SkipSegment>()) }
-    LaunchedEffect(request.videoId, skipMode) {
-        val ep = request.episode
-        segments = if (skipMode == SkipMode.OFF || request.item.kind != MediaKind.ANIME || ep == null) emptyList()
-        else container.skips.segments(request.item.id, request.item.title, ep.season, ep.number)
-    }
-    // Segments whose skip button was closed with the X; they stay hidden for this episode.
-    val dismissedSegments = remember(request.videoId) { mutableStateListOf<SkipSegment>() }
-    val activeSegment = segments.firstOrNull { state.positionMs >= it.startMs && state.positionMs < it.endMs - 1_000 }
-    // Automatic skipping jumps each segment once, so seeking back into it lets you watch it.
-    val autoSkipped = remember(request.videoId) { mutableSetOf<SkipSegment>() }
-    LaunchedEffect(activeSegment, skipMode) {
-        val seg = activeSegment ?: return@LaunchedEffect
-        if (skipMode == SkipMode.AUTO && autoSkipped.add(seg)) {
-            controller.seekTo(seg.endMs)
-            toast = seg.kind.label.replace("Skip ", "Skipped ")
-        }
-    }
-
-    // Up Next: shown from the ending (or the last 30 s), for shows only.
-    val nextEpisode = remember(request.videoId) { request.details?.let { d -> request.episode?.let { PlaybackPlanner.nextEpisode(d, it) } } }
-    val creditsAt = segments.firstOrNull { it.kind == SkipSegment.Kind.ENDING && it.startMs > state.durationMs / 2 }?.startMs
-        ?: (state.durationMs - UP_NEXT_LEAD_MS)
-    var upNextDismissed by remember(request.videoId) { mutableStateOf(false) }
-    val upNextVisible = nextEpisode != null && !upNextDismissed && state.error == null &&
-        state.durationMs > MIN_UP_NEXT_DURATION_MS && (state.ended || state.positionMs >= creditsAt)
-    var nextRequest by remember(request.videoId) { mutableStateOf<PlaybackRequest?>(null) }
-    var nextLoading by remember(request.videoId) { mutableStateOf(false) }
-    var nextFailed by remember(request.videoId) { mutableStateOf(false) }
-    // Find the next episode's stream as soon as the card appears, so playing it is instant.
-    LaunchedEffect(upNextVisible) {
-        if (!upNextVisible || nextRequest != null || nextLoading) return@LaunchedEffect
-        nextLoading = true
-        nextRequest = PlaybackPlanner.next(container, request)
-        nextFailed = nextRequest == null
-        nextLoading = false
-    }
+    // Skip opening/ending, and Up Next from the credits on.
+    val skip = rememberSkipState(controller, request, state, skipMode) { toast = it }
+    val activeSegment = skip.active(state.positionMs)
+    val upNext = rememberUpNext(request, state, skip.segments)
+    val upNextVisible = upNext.visible(state, skip.segments)
     fun playNext() {
-        val next = nextRequest ?: return
+        val next = upNext.request ?: return
         PlaybackHandoff.current = next
         request = next
         controlsVisible = false
@@ -406,17 +327,17 @@ fun PlayerScreen(
         onStop = onExit,
         onToast = { toast = it },
     )
-    var countdown by remember(request.videoId) { mutableIntStateOf(UP_NEXT_COUNTDOWN_S) }
+    var countdown by remember(request.videoId) { mutableIntStateOf(UpNextRules.COUNTDOWN_S) }
     LaunchedEffect(state.ended, sleep) {
         if (state.ended && sleep == SleepTimer.EndOfEpisode) {
             controller.pause()
             sleep = null
-            upNextDismissed = true
+            upNext.dismissed = true
             toast = "Sleep timer: stopped after this episode"
         }
     }
-    LaunchedEffect(upNextVisible, autoplay, nextRequest, state.isPlaying, state.ended, sleep) {
-        if (!upNextVisible || !autoplay || nextRequest == null || sleep == SleepTimer.EndOfEpisode) return@LaunchedEffect
+    LaunchedEffect(upNextVisible, autoplay, upNext.request, state.isPlaying, state.ended, sleep) {
+        if (!upNextVisible || !autoplay || upNext.request == null || sleep == SleepTimer.EndOfEpisode) return@LaunchedEffect
         // Count down while playing; once the episode has ended, finish the countdown regardless.
         while (countdown > 0) {
             delay(1_000)
@@ -509,16 +430,8 @@ fun PlayerScreen(
         onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    DisposableEffect(controller) {
-        val req = request
-        onDispose {
-            saveProgress(controller, req)
-            controller.release()
-            container.appScope.launch {
-                delay(1_000) // let the progress save land first
-                ContinueWatchingWidget.refresh(context.applicationContext)
-            }
-        }
+    KeepProgress(controller, request) {
+        ContinueWatchingWidget.refresh(context.applicationContext)
     }
 
     // Notification, lock-screen and headphone controls through a media session.
@@ -583,20 +496,6 @@ fun PlayerScreen(
         onDispose {
             activity.lifecycle.removeObserver(observer)
             activity.removeOnPictureInPictureModeChangedListener(pipListener)
-        }
-    }
-
-    // Periodic progress save so a crash or kill doesn't lose the resume point.
-    LaunchedEffect(controller) {
-        val req = request
-        var lastSaved = -1L
-        while (true) {
-            delay(10_000)
-            // Paused or stalled: nothing new to save (saves also trigger a sync).
-            val pos = controller.state.value.positionMs
-            if (pos == lastSaved) continue
-            lastSaved = pos
-            saveProgress(controller, req)
         }
     }
 
@@ -692,7 +591,7 @@ fun PlayerScreen(
         if (d == null) episodeActions = null else {
             val season = d.seasons.firstOrNull { it.number == ep.season }?.episodes.orEmpty().sortedBy { it.number }
             EpisodeActionsSheet(
-                title = PlaybackPlanner.episodeLabel(d, ep) + " · " + ep.title,
+                title = Episodes.label(d, ep) + " · " + ep.title,
                 marks = episodeMarks(ep, season, episodeProgress.watched),
                 onMark = { mark -> container.appScope.launch { container.setEpisodesWatched(d.item, mark.episodes, mark.watched) } },
                 onDismiss = { episodeActions = null },
@@ -1089,7 +988,7 @@ fun PlayerScreen(
 
                 // Skip opening/ending, bottom right above the seek bar.
                 AnimatedVisibility(
-                    visible = activeSegment != null && activeSegment !in dismissedSegments && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible && m == 0f &&
+                    visible = activeSegment != null && skipMode == SkipMode.BUTTON && !inPip && !upNextVisible && m == 0f &&
                         // The small watch-view player has no room for both: the controls win while they show.
                         (layoutFull || !controlsVisible),
                     enter = fadeIn(),
@@ -1099,7 +998,7 @@ fun PlayerScreen(
                     val seg = activeSegment
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Not wanted this time: hide the button for this segment.
-                        GlassIconButton(haze, onClick = { seg?.let { dismissedSegments += it } }, size = if (layoutFull) 40.dp else 32.dp) {
+                        GlassIconButton(haze, onClick = { seg?.let { skip.dismiss(it) } }, size = if (layoutFull) 40.dp else 32.dp) {
                             Icon(Icons.Rounded.Close, "Hide skip button", tint = Color.White, modifier = Modifier.size(if (layoutFull) 20.dp else 16.dp))
                         }
                         Row(
@@ -1125,13 +1024,13 @@ fun PlayerScreen(
                     modifier = if (layoutFull) cornerPadding else Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
                 ) {
                     UpNextCard(
-                        episode = nextEpisode,
-                        label = nextEpisode?.let { e -> request.details?.let { PlaybackPlanner.episodeLabel(it, e) } },
-                        loading = nextLoading,
-                        failed = nextFailed,
-                        countdown = if (autoplay && nextRequest != null && sleep != SleepTimer.EndOfEpisode) countdown else null,
+                        episode = upNext.episode,
+                        label = upNext.label,
+                        loading = upNext.loading,
+                        failed = upNext.failed,
+                        countdown = if (autoplay && upNext.request != null && sleep != SleepTimer.EndOfEpisode) countdown else null,
                         onPlay = ::playNext,
-                        onDismiss = { upNextDismissed = true },
+                        onDismiss = { upNext.dismissed = true },
                     )
                 }
 
@@ -1191,13 +1090,13 @@ fun PlayerScreen(
                     item = watchDetails?.item ?: request.item,
                     data = WatchData(watchDetails, suggestions),
                     upNext = if (upNextVisible) WatchUpNext(
-                        episode = nextEpisode,
-                        label = nextEpisode?.let { e -> request.details?.let { PlaybackPlanner.episodeLabel(it, e) } },
-                        loading = nextLoading,
-                        failed = nextFailed,
-                        countdown = if (autoplay && nextRequest != null && sleep != SleepTimer.EndOfEpisode) countdown else null,
+                        episode = upNext.episode,
+                        label = upNext.label,
+                        loading = upNext.loading,
+                        failed = upNext.failed,
+                        countdown = if (autoplay && upNext.request != null && sleep != SleepTimer.EndOfEpisode) countdown else null,
                         onPlay = ::playNext,
-                        onDismiss = { upNextDismissed = true },
+                        onDismiss = { upNext.dismissed = true },
                     ) else null,
                     currentVideoId = request.videoId,
                     loadingVideoId = loadingEpisode,
@@ -1272,7 +1171,6 @@ fun PlayerScreen(
                 val hint = src?.takeIf { it.addonName != "Downloaded" }?.let { StreamHabit(it.addonName, facts?.quality, facts?.source) }
                 sheet = null
                 if (playOn(d, request.item, request.videoId, controller.state.value.positionMs, hint, container.live)) {
-                    saveProgress(controller, request)
                     controller.pause()
                     RemoteSession.open(d.id, expand = true)
                     onExit()
@@ -1288,7 +1186,3 @@ fun PlayerScreen(
 
 /** Fullscreen or the portrait watch view. */
 enum class PlayerMode { FULL, WATCH, MINI }
-
-private const val UP_NEXT_LEAD_MS = 30_000L
-
-private const val MIN_UP_NEXT_DURATION_MS = 3 * 60_000L

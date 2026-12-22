@@ -25,10 +25,10 @@ class PlaybackPlannerTest {
     )
 
     @Test fun nextEpisodeCrossesSeasonsAndSkipsSpecials() {
-        assertEquals("tt1:1:2", PlaybackPlanner.nextEpisode(details, ep(1, 1))?.videoId)
-        assertEquals("tt1:2:1", PlaybackPlanner.nextEpisode(details, ep(1, 2))?.videoId)
-        assertNull(PlaybackPlanner.nextEpisode(details, ep(2, 1)))
-        assertEquals("tt1:0:2", PlaybackPlanner.nextEpisode(details, ep(0, 1))?.videoId)
+        assertEquals("tt1:1:2", Episodes.next(details, ep(1, 1))?.videoId)
+        assertEquals("tt1:2:1", Episodes.next(details, ep(1, 2))?.videoId)
+        assertNull(Episodes.next(details, ep(2, 1)))
+        assertEquals("tt1:0:2", Episodes.next(details, ep(0, 1))?.videoId)
     }
 
     @Test fun nextUnwatchedFollowsFurthestWatched() {

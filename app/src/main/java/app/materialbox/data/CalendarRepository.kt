@@ -1,10 +1,10 @@
 package app.materialbox.data
 
+import app.materialbox.player.Episodes
 import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
-import app.materialbox.player.PlaybackPlanner
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -59,7 +59,7 @@ class CalendarRepository(
                 d.seasons.filter { it.number > 0 }.flatMap { it.episodes }.mapNotNull { ep ->
                     val date = parseDate(ep.released, zone) ?: return@mapNotNull null
                     if (date < today.minusDays(DAYS_BACK) || date > today.plusDays(DAYS_AHEAD)) return@mapNotNull null
-                    CalendarEntry(d.item, ep, PlaybackPlanner.episodeLabel(d, ep), date)
+                    CalendarEntry(d.item, ep, Episodes.label(d, ep), date)
                 }
             }.sortedWith(compareBy({ it.date }, { it.item.title }, { it.episode.season }, { it.episode.number }))
 

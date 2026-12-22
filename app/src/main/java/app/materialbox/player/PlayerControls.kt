@@ -353,8 +353,6 @@ internal fun formatTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
-internal const val UP_NEXT_COUNTDOWN_S = 10
-
 @Composable
 internal fun UpNextCard(
     episode: EpisodeItem?,

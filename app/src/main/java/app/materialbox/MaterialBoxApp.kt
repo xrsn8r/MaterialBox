@@ -1,5 +1,6 @@
 package app.materialbox
 
+import app.materialbox.player.ProgressRecorder
 import app.materialbox.data.PhoneSettings
 import kotlinx.coroutines.flow.first
 import app.materialbox.BuildConfig
@@ -107,6 +108,7 @@ class AppContainer(app: Application) {
     val anime = AnimeMapping(http)
     val tmdb = TmdbRepository(prefs, http, anime)
     val simkl = SimklRepository(prefs, http, anime, BuildConfig.SIMKL_CLIENT_ID)
+    val progress = ProgressRecorder(library, simkl)
     val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
     val calendar = CalendarRepository(content, library)
     val downloads = DownloadRepository(app)

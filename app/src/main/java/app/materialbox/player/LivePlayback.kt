@@ -113,11 +113,11 @@ fun LiveBridge(
     val currentRequest by rememberUpdatedState(request)
     val hasNext = remember(request.videoId) {
         val d = request.details; val e = request.episode
-        d != null && e != null && PlaybackPlanner.nextEpisode(d, e) != null
+        d != null && e != null && Episodes.next(d, e) != null
     }
     val hasPrevious = remember(request.videoId) {
         val d = request.details; val e = request.episode
-        d != null && e != null && PlaybackPlanner.previousEpisode(d, e) != null
+        d != null && e != null && Episodes.previous(d, e) != null
     }
 
     DisposableEffect(Unit) {

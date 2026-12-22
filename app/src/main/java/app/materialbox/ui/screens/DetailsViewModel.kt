@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.player.Episodes
 import androidx.compose.material.icons.automirrored.rounded.List
 import app.materialbox.data.StreamRanking
 import kotlinx.coroutines.flow.filter
@@ -150,7 +151,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
 
     fun download(details: Details, episode: EpisodeItem, option: StreamOption, onResult: (String) -> Unit) {
         viewModelScope.launch {
-            val label = episodeLabel(details, episode)
+            val label = Episodes.label(details, episode)
             val title = if (details.movie == null) episode.title else null
             runCatching { container.downloads.enqueue(details.item, episode.videoId, label, title, option) }
                 .onSuccess { onResult("Downloading ${if (details.movie == null) label else details.item.title}") }
@@ -232,9 +233,6 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         return if (start != null) request.copy(startPositionMs = start) else request
     }
 
-    companion object {
-        fun episodeLabel(details: Details, episode: EpisodeItem): String = PlaybackPlanner.episodeLabel(details, episode)
-    }
 }
 
 /** The episode after the furthest one watched (specials aside), or the first episode if none are watched. */
