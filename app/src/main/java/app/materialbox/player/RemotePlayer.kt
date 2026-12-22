@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import app.materialbox.ui.glassTint
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.foundation.border
 import dev.chrisbanes.haze.blur.hazeBlur
@@ -244,7 +245,7 @@ private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeSta
         shadowElevation = if (glass) 0.dp else 8.dp,
         modifier = modifier.fillMaxWidth().height(64.dp).then(
             if (glass) Modifier.clip(shape)
-                .hazeBlur(HazeInput.Sources(hazeState!!), HazeMaterials.thin(MaterialTheme.colorScheme.surfaceContainer))
+                .hazeBlur(HazeInput.Sources(hazeState!!), HazeMaterials.thin(glassTint()))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
             else Modifier
         ),
@@ -253,7 +254,7 @@ private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeSta
             Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!compact) AsyncImage(
                     now?.item?.background ?: now?.item?.poster, null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.height(48.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    modifier = Modifier.height(48.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 )
                 Column(Modifier.weight(1f)) {
                     Text(now?.item?.title ?: "Nothing playing", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -405,7 +406,7 @@ private fun RemoteControls(now: NowPlaying, tick: Long, send: (RemoteCommand) ->
 @Composable
 private fun BottomAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp).alpha(if (enabled) 1f else 0.35f),
+        Modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp).alpha(if (enabled) 1f else 0.35f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(26.dp))

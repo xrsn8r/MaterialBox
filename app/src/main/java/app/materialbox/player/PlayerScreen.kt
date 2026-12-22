@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.ui.glassTint
 import app.materialbox.ui.LocalPowerSave
 import androidx.compose.foundation.layout.widthIn
 import app.materialbox.ui.playOn
@@ -364,7 +365,7 @@ fun PlayerScreen(
                     .then(
                         if (glass && m > 0f) Modifier.hazeBlur(
                             HazeInput.Sources(appHaze!!),
-                            HazeMaterials.thin(MaterialTheme.colorScheme.surfaceContainer),
+                            HazeMaterials.thin(glassTint()),
                         ) else Modifier
                     )
                     .background(lerp(Color.Black, if (glass) Color.Transparent else miniCard, m))

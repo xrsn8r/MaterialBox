@@ -97,10 +97,6 @@ import kotlin.math.roundToInt
 
 private const val PIN_LENGTH = 4
 
-/** What each digit turns into, and the shapes the profile picture steps through as they're typed. */
-private val DigitShapes = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Flower)
-private val AvatarShapes = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Clover8Leaf, MaterialShapes.SoftBurst)
-
 /** Asks for a locked profile's PIN, dressed in that profile's colour. */
 @Composable
 internal fun PinEntry(
@@ -226,12 +222,12 @@ internal fun ColorBurst(progress: () -> Float, color: Color) = Canvas(Modifier.f
     if (b > 0f) shape(BurstPath, center, max(size.width, size.height) * 2.2f * b, b * 40f, color.copy(alpha = 0.85f * (1f - b * 0.4f)))
 }
 
-private val BurstPath by lazy { MaterialShapes.Cookie9Sided.asPath() }
+private val BurstPath by lazy { PersonShape.asPath() }
 
 /** A soft edge around a profile picture [size] wide. Invisible at rest; [open] (0 to 1) grows it. */
 @Composable
 internal fun Halo(color: Color, size: Dp, open: () -> Float, modifier: Modifier = Modifier) {
-    val path = remember { MaterialShapes.Cookie9Sided.asPath() }
+    val path = remember { PersonShape.asPath() }
     Canvas(modifier) {
         val o = open()
         if (o > 0.01f) shape(path, center, size.toPx() * (1f + 0.28f * o), o * 40f, color.copy(alpha = (0.28f * o).coerceIn(0f, 1f)))
@@ -245,7 +241,7 @@ private fun Header(profile: SyncProfile, color: Color, digits: Int, message: Str
     val open by animateFloatAsState(digits / PIN_LENGTH.toFloat(), spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "open")
     Box(Modifier.size(size * 1.4f), contentAlignment = Alignment.Center) {
         Halo(color, size, { open }, Modifier.matchParentSize())
-        ProfileAvatar(profile, size, shape = rememberSteppingShape(AvatarShapes, digits))
+        ProfileAvatar(profile, size)
     }
     Text(greeting(LocalTime.now().hour), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(profile.name, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -265,7 +261,7 @@ internal fun greeting(hour: Int) = when (hour) {
     else -> "Good evening"
 }
 
-/** Four rings; each digit pops in as its own shape. */
+/** Four rings; each digit pops in as a small scalloped dot. */
 @Composable
 private fun PinSlots(filled: Int, wrong: Boolean, color: Color, modifier: Modifier) {
     val onBackground = MaterialTheme.colorScheme.onBackground
@@ -282,7 +278,7 @@ private fun PinSlots(filled: Int, wrong: Boolean, color: Color, modifier: Modifi
                 Box(
                     Modifier.size(32.dp)
                         .graphicsLayer { scaleX = on.coerceAtLeast(0f); scaleY = scaleX; rotationZ = (1f - on) * -120f }
-                        .background(fill, DigitShapes[i].toShape()),
+                        .background(fill, PersonShape.toShape()),
                 )
             }
         }
@@ -303,12 +299,12 @@ private fun Keypad(keySize: Dp, color: Color, haze: HazeState?, onDigit: (String
                     val shown by animateFloatAsState(if (arrived) 1f else 0f, tween(380, delayMillis = (x + y) * 45, easing = EaseOutBack), label = "arrive")
                     val place = Modifier.size(keySize).graphicsLayer { alpha = shown.coerceIn(0f, 1f); scaleX = 0.5f + 0.5f * shown; scaleY = scaleX }
                     when (key) {
-                        "" -> if (onFingerprint != null) PinKey(color, haze, PeopleShapes.of(0), place, onClick = onFingerprint) {
+                        "" -> if (onFingerprint != null) PinKey(color, haze, PersonShape, place, onClick = onFingerprint) {
                             Icon(Icons.Rounded.Fingerprint, "Unlock with fingerprint", Modifier.size(keySize * 0.42f))
                         } else Spacer(place)
-                        "⌫" -> PinKey(color, haze, PeopleShapes.of(2), place, onClick = onDelete) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
+                        "⌫" -> PinKey(color, haze, PersonShape, place, onClick = onDelete) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
                         else -> PinKey(
-                            color, haze, PeopleShapes.of(key.toInt()),
+                            color, haze, PersonShape,
                             if (key == "1") place.focusRequester(first) else place,
                             onClick = { onDigit(key) },
                         ) { Text(key, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold) }

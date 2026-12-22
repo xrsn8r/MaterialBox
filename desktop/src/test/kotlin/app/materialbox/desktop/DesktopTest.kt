@@ -177,6 +177,9 @@ class DesktopTest {
         assertEquals(listOf("dune", "frieren", "oshi no ko"), settings.recentSearches.first())
         settings.addRecentSearch("Suzume")
         assertEquals("[\"Suzume\",\"dune\",\"frieren\",\"oshi no ko\"]", prefs.data.first()["recent_searches"])
+        // Half-typed words on the way to a search are dropped, already saved ones too.
+        prefs.edit { it["recent_searches"] = "[\"demon\",\"demo\",\"De\",\"dune\"]" }
+        assertEquals(listOf("demon", "dune"), settings.recentSearches.first())
     }
 
     @Test fun savingProgressDoesNotReloadUnrelatedSettings() = runBlocking {

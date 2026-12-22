@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.foundation.clickable
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -112,7 +112,7 @@ internal fun PlayingElsewhereCard(onOpenRemote: (LiveDevice) -> Unit, modifier: 
             val now = d.now!!
             Surface(
                 onClick = { onOpenRemote(d) },
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -198,7 +198,7 @@ internal fun WatchTogetherSheet(onDismiss: () -> Unit) {
                 }
                 else -> {
                     val r = room!!
-                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("Room code", style = MaterialTheme.typography.labelLarge)
                             Text(r.code.chunked(3).joinToString(" "), fontSize = 34.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 4.sp)
@@ -209,7 +209,7 @@ internal fun WatchTogetherSheet(onDismiss: () -> Unit) {
                     r.members.forEach { m -> Text("• ${m.name}", style = MaterialTheme.typography.bodyMedium) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         REACTIONS.forEach { e ->
-                            Surface(onClick = { live.sendRoom(RoomMessage("react", text = e, sentAt = System.currentTimeMillis())) }, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Surface(onClick = { live.sendRoom(RoomMessage("react", text = e, sentAt = System.currentTimeMillis())) }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                                 Text(e, fontSize = 24.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
                         }
@@ -265,8 +265,8 @@ internal fun LiveHomeSection(modifier: Modifier = Modifier) {
         room?.let { r ->
             Surface(
                 onClick = { together = true },
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -95,7 +95,7 @@ internal fun Modifier.levelDrag(
 internal fun FeedbackBubble(feedback: GestureFeedback, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .background(Color.Black.copy(alpha = 0.65f), MaterialTheme.shapes.extraLarge)
+            .background(Color.Black.copy(alpha = 0.65f), MaterialTheme.shapes.large)
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),

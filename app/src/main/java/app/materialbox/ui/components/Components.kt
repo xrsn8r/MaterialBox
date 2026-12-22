@@ -1,5 +1,9 @@
 package app.materialbox.ui.components
 
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.FilledTonalIconButton
 import app.materialbox.ui.LocalPowerSave
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,6 +56,28 @@ sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Error(val message: String, val title: String = "Something went wrong", val offline: Boolean = false) : UiState<Nothing>
     data class Ready<T>(val data: T) : UiState<T>
+}
+
+/** How a picked option looks in button groups: the same soft accent as chips and the navigation bar. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun selectedColors() = ToggleButtonDefaults.colors(
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+)
+
+/** The title at the top of every screen, with a back button on pages you went into. */
+@Composable
+fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 72.dp).padding(top = 16.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (onBack != null) FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        Text(text, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -143,10 +169,10 @@ fun EmptyState(
         Box(
             Modifier
                 .size(88.dp)
-                .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(40.dp))
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
         }
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(
@@ -190,7 +216,7 @@ fun PosterRowsPlaceholder(modifier: Modifier = Modifier, rows: Int = 3, posterWi
                     Modifier.padding(start = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    repeat(4) { Placeholder(Modifier.width(posterWidth).height(posterWidth * 1.5f)) }
+                    repeat(4) { Placeholder(Modifier.width(posterWidth).height(posterWidth * 1.5f), MaterialTheme.shapes.large) }
                 }
             }
         }

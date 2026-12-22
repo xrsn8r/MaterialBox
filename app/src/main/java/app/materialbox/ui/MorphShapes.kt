@@ -49,19 +49,5 @@ fun rememberMorphShape(rest: RoundedPolygon, to: RoundedPolygon, progress: Float
     return remember(morph, progress) { MorphShape(morph, progress.coerceIn(0f, 1f)) }
 }
 
-/** The shape at [step], morphing over from the last one each time it changes. */
-@Composable
-fun rememberSteppingShape(shapes: List<RoundedPolygon>, step: Int): Shape {
-    val at by animateFloatAsState(step.coerceIn(shapes.indices).toFloat(), MaterialTheme.motionScheme.slowSpatialSpec(), label = "step")
-    val i = at.toInt().coerceIn(0, shapes.size - 2)
-    return rememberMorphShape(shapes[i], shapes[i + 1], at - i)
-}
-
-/** The shapes people are shown in, dealt out in turn so a row has some variety. */
-object PeopleShapes {
-    private val all = listOf(
-        MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Cookie6Sided,
-        MaterialShapes.Sunny, MaterialShapes.Cookie4Sided, MaterialShapes.Clover8Leaf,
-    )
-    fun of(index: Int): RoundedPolygon = all[Math.floorMod(index, all.size)]
-}
+/** The app's one decorative shape, for people: profile pictures and cast. It rounds out while held. */
+val PersonShape: RoundedPolygon = MaterialShapes.Cookie9Sided

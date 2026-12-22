@@ -146,14 +146,14 @@ class GlassAndShapesTest {
         assertEquals("nothing is captured once it's closed", 0, backdrop.sheets)
     }
 
-    @Test fun shapesMorphWhileHeldAndCastComesInShapes() {
+    @Test fun shapesMorphWhileHeld() {
         val press = MutableInteractionSource()
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK) {
                 Surface {
                     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Ana Lee", "Bo Kim", "Cy Roe", "Di Fox").forEachIndexed { i, n -> CastMember(Person(n, "Role"), i) }
+                            listOf("Ana Lee", "Bo Kim", "Cy Roe", "Di Fox").forEach { CastMember(Person(it, "Role")) }
                         }
                         Box(Modifier.size(160.dp).background(MaterialTheme.colorScheme.primary, rememberMorphShape(press, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf)))
                     }

@@ -1,8 +1,10 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
 import com.materialkolor.hct.Hct
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.ColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -46,6 +48,7 @@ fun MaterialBoxTheme(mode: ThemeMode = ThemeMode.SYSTEM, pureBlack: Boolean = fa
             colorScheme = colors,
             motionScheme = MotionScheme.expressive(),
             typography = AppTypography,
+            shapes = AppShapes,
             content = content,
         )
     }
@@ -58,24 +61,30 @@ val LocalDarkTheme = staticCompositionLocalOf { false }
 val LocalPureBlack = staticCompositionLocalOf { false }
 
 /**
- * AMOLED variant of a dark scheme: true black backgrounds; container colours pulled most of the way
- * to black so cards keep a faint tint and stay distinguishable.
+ * AMOLED variant of a dark scheme: true black behind everything, with cards and controls in the same
+ * few steps of grey on every screen (the wallpaper's own are too close to black to see).
  */
 fun ColorScheme.pureBlack(): ColorScheme {
-    fun dim(c: Color, amount: Float) = lerp(c, Color.Black, amount)
+    val tone = tones()
     return copy(
         background = Color.Black,
         surface = Color.Black,
         surfaceDim = Color.Black,
         surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = dim(surfaceContainerLow, 0.75f),
-        surfaceContainer = dim(surfaceContainer, 0.65f),
-        surfaceContainerHigh = dim(surfaceContainerHigh, 0.55f),
-        surfaceContainerHighest = dim(surfaceContainerHighest, 0.45f),
-        surfaceBright = dim(surfaceBright, 0.4f),
-        surfaceVariant = dim(surfaceVariant, 0.45f),
+        surfaceContainerLow = tone(6.0),
+        surfaceContainer = tone(8.0),
+        surfaceContainerHigh = tone(11.0),
+        surfaceContainerHighest = tone(16.0),
+        surfaceBright = tone(20.0),
+        surfaceVariant = tone(16.0),
         inverseOnSurface = Color.Black,
     )
+}
+
+/** Greys with a hint of this scheme's own hue, by lightness (0 to 100). */
+private fun ColorScheme.tones(): (Double) -> Color {
+    val ref = Hct.fromInt(surfaceContainer.toArgb())
+    return { t -> Color(Hct.from(ref.hue, ref.chroma.coerceAtMost(8.0), t).toInt()) }
 }
 
 /**
@@ -84,8 +93,7 @@ fun ColorScheme.pureBlack(): ColorScheme {
  * which made normal dark look identical to Pure black.
  */
 fun ColorScheme.standardDark(): ColorScheme {
-    val ref = Hct.fromInt(surfaceContainer.toArgb())
-    fun tone(t: Double) = Color(Hct.from(ref.hue, ref.chroma.coerceAtMost(8.0), t).toInt())
+    val tone = tones()
     return copy(
         background = tone(6.0),
         surface = tone(6.0),
@@ -99,11 +107,22 @@ fun ColorScheme.standardDark(): ColorScheme {
     )
 }
 
+/**
+ * The app's corners (see docs/DESIGN.md): 12 for thumbnails inside a card, 20 for cards and posters,
+ * 28 for sheets and dialogs. Buttons, chips and badges are pills (CircleShape).
+ */
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
+
 /** DM Sans, bold weights only: used for headers; body text keeps the system font. */
 val HeaderFont = FontFamily(
     Font(R.font.dm_sans_semibold, FontWeight.SemiBold),
     Font(R.font.dm_sans_bold, FontWeight.Bold),
-    Font(R.font.dm_sans_extrabold, FontWeight.ExtraBold),
 )
 
 /**
@@ -113,9 +132,9 @@ val HeaderFont = FontFamily(
 private val AppTypography: Typography = Typography().let { base ->
     fun TextStyle.header(weight: FontWeight) = copy(fontFamily = HeaderFont, fontWeight = weight)
     base.copy(
-        displayLarge = base.displayLarge.header(FontWeight.ExtraBold),
-        displayMedium = base.displayMedium.header(FontWeight.ExtraBold),
-        displaySmall = base.displaySmall.header(FontWeight.ExtraBold),
+        displayLarge = base.displayLarge.header(FontWeight.Bold),
+        displayMedium = base.displayMedium.header(FontWeight.Bold),
+        displaySmall = base.displaySmall.header(FontWeight.Bold),
         headlineLarge = base.headlineLarge.header(FontWeight.Bold),
         headlineMedium = base.headlineMedium.header(FontWeight.Bold),
         headlineSmall = base.headlineSmall.header(FontWeight.Bold),

@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,7 +77,7 @@ fun SubtitleStyleSettings() {
         Text("Colour", style = MaterialTheme.typography.bodyLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SubColor.entries.forEach { c ->
-                FilterChip(selected = draft.color == c, onClick = { save(draft.copy(color = c)) }, label = { Text(c.label) })
+                FilterChip(shape = CircleShape, selected = draft.color == c, onClick = { save(draft.copy(color = c)) }, label = { Text(c.label) })
             }
         }
         Text("Edge", style = MaterialTheme.typography.bodyLarge)

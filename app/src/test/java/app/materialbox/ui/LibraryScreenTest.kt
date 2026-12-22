@@ -40,7 +40,7 @@ class LibraryScreenTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun libraryShowsStatsTabsAndContinueCards() {
+    @Test fun libraryShowsTabsAndContinueCards() {
         val container = ApplicationProvider.getApplicationContext<MaterialBoxApp>().container
         runBlocking {
             val show = MediaItem("tt9100001", "series", MediaKind.ANIME, "Oshi no Ko")
@@ -55,7 +55,6 @@ class LibraryScreenTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("1 in progress · 5 saved").assertIsDisplayed()
         compose.onNodeWithText("Oshi no Ko").assertIsDisplayed()
         compose.onNodeWithContentDescription("Continue Oshi no Ko").assertIsDisplayed()
         shot("library-saved")

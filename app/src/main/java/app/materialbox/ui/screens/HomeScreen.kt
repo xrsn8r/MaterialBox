@@ -40,12 +40,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import app.materialbox.ui.rememberArtworkSeed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -136,7 +134,6 @@ fun HomeScreen(
     contentPadding: PaddingValues,
     onOpen: (MediaItem) -> Unit,
     onOpenSettings: () -> Unit,
-    onThemeSeed: (Int?) -> Unit,
 ) {
     val container = LocalAppContainer.current
     val vm = viewModel { HomeViewModel(container) }
@@ -153,11 +150,6 @@ fun HomeScreen(
     val heroHidden by vm.heroHidden.collectAsStateWithLifecycle()
     val rowOrder by vm.rowOrder.collectAsStateWithLifecycle()
     val rowsHidden by vm.rowsHidden.collectAsStateWithLifecycle()
-
-    // The app's colours follow the artwork of the hero currently on screen.
-    var heroBackdrop by remember { mutableStateOf<String?>(null) }
-    val seed = rememberArtworkSeed(heroBackdrop)
-    LaunchedEffect(seed) { onThemeSeed(seed) }
 
     if (needsAddon) {
         Onboarding(onOpenSettings)
@@ -180,7 +172,7 @@ fun HomeScreen(
             ) {
                 val featured = featuredItems(s.data.filter { it.key !in heroHidden })
                 if (featured.isNotEmpty()) {
-                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }, trailers = heroTrailers && !powerSave && !PlayerSession.active) }
+                    item(key = "hero") { HeroPager(featured, onOpen, trailers = heroTrailers && !powerSave && !PlayerSession.active) }
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }

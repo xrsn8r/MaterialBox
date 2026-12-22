@@ -62,7 +62,7 @@ data class NavBarItem(val label: String, val icon: ImageVector, val selectedIcon
 val NavBarControlHeight = 64.dp
 
 /** Side margin of the bar, and the gap between its pieces. */
-val NavBarSideMargin = 20.dp
+val NavBarSideMargin = 16.dp
 val NavBarGap = 12.dp
 
 /**

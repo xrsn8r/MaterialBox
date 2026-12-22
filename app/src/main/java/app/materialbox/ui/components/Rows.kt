@@ -56,7 +56,7 @@ fun RowTitle(text: String, modifier: Modifier = Modifier) {
 /** A chart: each poster stands in front of its number. */
 @Composable
 private fun Ranked(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
-    LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(items, key = { _, it -> it.id }) { i, item ->
             Box(
                 Modifier
@@ -68,9 +68,9 @@ private fun Ranked(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
                 Text(
                     "${i + 1}",
                     style = TextStyle(
-                        brush = Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))),
+                        color = MaterialTheme.colorScheme.outlineVariant,
                         fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 150.sp,
                         lineHeight = 150.sp,
                         letterSpacing = (-12).sp,
@@ -128,7 +128,7 @@ fun ContinueCard(
         modifier
             .width(312.dp)
             .height(184.dp)
-            .clip(MaterialTheme.shapes.extraLarge)
+            .clip(MaterialTheme.shapes.large)
             .combinedClickable(
                 onClick = onOpen,
                 onLongClickLabel = "More options",
@@ -156,7 +156,10 @@ fun ContinueCard(
                     Box(Modifier.fillMaxWidth(entry.progress.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primaryFixed, CircleShape))
                 }
             }
-            FilledIconButton(onClick = { if (!busy) onPlay() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(52.dp)) {
+            FilledIconButton(onClick = { if (!busy) onPlay() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp),
+                // Controls on artwork are always white, whatever the picture or theme.
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black),
+            ) {
                 if (busy) LoadingIndicator(Modifier.size(32.dp), color = LocalContentColor.current)
                 else Icon(Icons.Rounded.PlayArrow, "Continue ${entry.item.title}", Modifier.size(28.dp))
             }

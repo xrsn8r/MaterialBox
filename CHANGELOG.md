@@ -3,6 +3,15 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.14.0: One design throughout
+
+- Every screen now follows the same rules for colour, corners, glass, titles and margins (see docs/DESIGN.md).
+- Home keeps your wallpaper's accent instead of changing colour with every banner. A title's own page and the
+  player still take their colours from the artwork.
+- Search has a title and plain genre tiles, and no longer saves half-typed words as recent searches.
+- Pure black: cards and fields are easier to see, in the same few greys everywhere.
+- Profile pictures and cast photos share one shape. Other decorative shapes are gone.
+
 ## 1.13.1: Cleaner profile and PIN pages
 
 - The drifting shapes, outlines and mixed background colours are gone. Both pages now have one soft glow in the

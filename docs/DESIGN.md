@@ -1,0 +1,33 @@
+# MaterialBox design
+
+Minimal and quiet, so the artwork is what you notice. When adding a screen, use these before inventing anything.
+
+## Colour
+- **Canvas:** the plain theme background. No decorative gradients, glows or patterns. A fade is only for keeping
+  text readable over artwork. (The profile and PIN pages have one soft light from the top, in that person's colour.)
+- **Accent:** `primary` is for the main action, switches, links and progress. Anything selected uses
+  `secondaryContainer` (chips, tabs, navigation; `selectedColors()` for button groups).
+- **Cards and fields:** `surfaceContainerHigh`. No coloured cards.
+- **Artwork colours** (`ArtworkTheme`) only inside a title: its details page, the player and the remote.
+- **On top of artwork,** text and controls are white (or the theme's text colour in the Home banner).
+
+## Shape
+| Use | Shape |
+|---|---|
+| Buttons, chips, badges, search | Pill (`CircleShape`) |
+| Thumbnails inside a card | 12dp (`shapes.medium`) |
+| Cards, posters, tiles | 20dp (`shapes.large`) |
+| Sheets and dialogs | 28dp (`shapes.extraLarge`) |
+| People: profiles and cast | `PersonShape`, and nothing else uses it |
+
+## Glass
+Only for things that float over content: navigation, sheets, headers, the mini-player, player controls and the PIN
+keys. Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a solid colour in Battery Saver.
+
+## Layout and type
+- 16dp page margins (the navigation bar too), 12dp between cards, 20dp between rows.
+- Every page starts with `ScreenTitle`; rows and sections use `RowTitle` or `titleLarge`. Headings are DM Sans Bold
+  and come from the theme, without their own weights.
+
+## Motion
+Things move when touched or when something changes. Nothing drifts or spins on its own.

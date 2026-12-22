@@ -1,27 +1,20 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.selectedColors
+import androidx.compose.foundation.shape.CircleShape
+import app.materialbox.ui.components.ScreenTitle
 import app.materialbox.ui.components.rememberResumer
 import app.materialbox.ui.components.ContinueCard
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material3.Surface
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.animation.core.animateFloatAsState
@@ -82,8 +75,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -118,21 +109,8 @@ import java.time.ZoneId
 @Composable
 fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onPlay: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val container = LocalAppContainer.current
-    val inProgress by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
-    val saved by container.library.watchlist.collectAsStateWithLifecycle(initialValue = emptyList())
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)) {
-            Text("Library", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                listOfNotNull(
-                    inProgress.size.takeIf { it > 0 }?.let { "$it in progress" },
-                    saved.size.takeIf { it > 0 }?.let { "$it saved" },
-                ).joinToString(" · ").ifEmpty { "Your shows, history and downloads" },
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        ScreenTitle("Library", Modifier.padding(horizontal = 16.dp))
         LibraryTabs(tab) { tab = it }
         when (tab) {
             0 -> SavedTab(contentPadding, onOpen)
@@ -167,6 +145,7 @@ private fun LibraryTabs(selected: Int, onSelect: (Int) -> Unit) {
             val on = i == selected
             val weight by animateFloatAsState(if (on) 2.2f else 1f, label = "tab weight")
             ToggleButton(
+                colors = selectedColors(),
                 checked = on,
                 onCheckedChange = { onSelect(i) },
                 shapes = when (i) {
@@ -298,10 +277,8 @@ private fun SyncNote(text: String) {
 @Composable
 private fun Header(text: String, count: Int? = null) {
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        if (count != null) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-            Text("$count", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-        }
+        Text(text, style = MaterialTheme.typography.titleLarge)
+        if (count != null) Text("$count", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -338,7 +315,7 @@ private fun CalendarTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Un
                         Text(
                             name,
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (date < today) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            color = if (date < today) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
@@ -475,6 +452,7 @@ private fun LibraryFilters(
         item {
             Box {
                 FilterChip(
+                    shape = CircleShape,
                     selected = sort != WatchlistSort.ADDED,
                     onClick = { menu = true },
                     label = { Text(sort.label) },
@@ -493,9 +471,9 @@ private fun LibraryFilters(
         }
         val kinds = listOf(null to "All", MediaKind.ANIME to "Anime", MediaKind.SERIES to "Shows", MediaKind.MOVIE to "Movies")
         items(kinds, key = { it.second }) { (k, label) ->
-            FilterChip(selected = kind == k, onClick = { onKind(k) }, label = { Text(label) })
+            FilterChip(shape = CircleShape, selected = kind == k, onClick = { onKind(k) }, label = { Text(label) })
         }
-        item { FilterChip(selected = unwatched, onClick = { onUnwatched(!unwatched) }, label = { Text("Not started") }) }
+        item { FilterChip(shape = CircleShape, selected = unwatched, onClick = { onUnwatched(!unwatched) }, label = { Text("Not started") }) }
     }
 }
 

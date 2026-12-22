@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.selectedColors
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -74,7 +75,7 @@ internal fun DetailsHeader(
     val threshold = with(LocalDensity.current) { HEADER_AFTER.toPx() }
     val open by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > threshold } }
     val p by animateFloatAsState(if (open) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "header")
-    BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
         val width = HEADER_HEIGHT + (maxWidth - HEADER_HEIGHT) * p.coerceIn(0f, 1f)
         Row(
             Modifier.width(width).height(HEADER_HEIGHT).frosted(haze),
@@ -160,6 +161,7 @@ internal fun DetailsActions(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             actions.forEachIndexed { i, a ->
                 ToggleButton(
+                    colors = selectedColors(),
                     checked = a.on,
                     onCheckedChange = { a.onClick() },
                     shapes = when {
@@ -221,7 +223,7 @@ internal fun RatingTile(source: String, value: String, accent: Color) {
 internal fun SeasonPicker(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(labels.size) { i ->
-            ToggleButton(checked = i == selected, onCheckedChange = { onSelect(i) }, shapes = ToggleButtonDefaults.shapesFor(52.dp)) { Text(labels[i]) }
+            ToggleButton(colors = selectedColors(), checked = i == selected, onCheckedChange = { onSelect(i) }, shapes = ToggleButtonDefaults.shapesFor(52.dp)) { Text(labels[i]) }
         }
     }
 }

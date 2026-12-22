@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.graphics.Color
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,10 +16,14 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
 
+/** The one tint for glass, so everything that floats matches. */
+@Composable
+internal fun glassTint(): Color = with(MaterialTheme.colorScheme) { if (LocalPureBlack.current) surfaceContainerHighest else surfaceContainerHigh }
+
 /** Frosted glass over the app: Haze blur on Android 16+ (API 36), a translucent surface elsewhere and in Battery Saver. */
 @Composable
 internal fun Modifier.frosted(hazeState: HazeState, shape: Shape = CircleShape): Modifier {
-    val tint = MaterialTheme.colorScheme.surfaceContainer
+    val tint = glassTint()
     val base = clip(shape)
     val filled = if (Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current) base.hazeBlur(HazeInput.Sources(hazeState), HazeMaterials.thin(tint))
     else base.background(tint.copy(alpha = 0.94f))

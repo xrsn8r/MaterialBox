@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.ScreenTitle
 import kotlinx.coroutines.flow.map
 import app.materialbox.data.HomeLayout
 import androidx.activity.compose.BackHandler
@@ -171,7 +172,13 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
         }
     }
 
+    val browsing = browseGenre?.takeIf { results == null }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        ScreenTitle(
+            browsing ?: "Search",
+            Modifier.padding(horizontal = 16.dp),
+            onBack = browsing?.let { { vm.browseGenre.value = null } },
+        )
         TextField(
             value = query,
             onValueChange = { vm.query.value = it },
@@ -189,17 +196,18 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { vm.commit() }),
             colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
             ),
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         )
         when (val r = results) {
             null -> {
-                val browsing = browseGenre
                 if (browsing != null) {
                     BackHandler { vm.browseGenre.value = null }
-                    GenrePage(browsing, browse, contentPadding.calculateBottomPadding(), onBack = { vm.browseGenre.value = null }, onRetry = vm::retry, onOpen = onOpen)
+                    GenrePage(browsing, browse, contentPadding.calculateBottomPadding(), onRetry = vm::retry, onOpen = onOpen)
                 } else if (recent.isEmpty() && trending == null && genres.isEmpty()) {
                     Hint("Search the catalogs of your addons.")
                 } else BrowsePage(
@@ -223,9 +231,10 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
                 val rows = SearchFilters.apply(r.data, kind, genre)
                 if (kinds.size > 1) {
                     FilterRow {
-                        FilterChip(selected = kind == null, onClick = { vm.kindFilter.value = null; vm.genreFilter.value = null }, label = { Text("All") })
+                        FilterChip(shape = CircleShape, selected = kind == null, onClick = { vm.kindFilter.value = null; vm.genreFilter.value = null }, label = { Text("All") })
                         kinds.forEach { k ->
                             FilterChip(
+                                shape = CircleShape,
                                 selected = kind == k,
                                 onClick = { vm.kindFilter.value = if (kind == k) null else k; vm.genreFilter.value = null },
                                 label = { Text(SearchFilters.kindLabel(k)) },
@@ -237,6 +246,7 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
                     FilterRow {
                         found.forEach { g ->
                             FilterChip(
+                                shape = CircleShape,
                                 selected = genre == g,
                                 onClick = { vm.genreFilter.value = if (genre == g) null else g },
                                 label = { Text(g) },

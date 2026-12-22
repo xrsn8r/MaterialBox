@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import android.os.Build
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
@@ -224,7 +225,7 @@ internal fun ProfileGrid(
                     // They pop in one after another.
                     val shown by animateFloatAsState(if (arrived) 1f else 0f, tween(420, delayMillis = i * 80, easing = EaseOutBack), label = "arrive")
                     ProfileChoice(
-                        p, i, avatar, current = p.id == currentId, busy = switching == p.id, enabled = switching == null,
+                        p, avatar, current = p.id == currentId, busy = switching == p.id, enabled = switching == null,
                         onHighlight = { onHighlight(p) },
                         modifier = Modifier.graphicsLayer { alpha = shown.coerceIn(0f, 1f); scaleX = 0.5f + 0.5f * shown; scaleY = scaleX }
                             .then(if (p.id == startId) Modifier.focusRequester(start) else Modifier),
@@ -241,7 +242,6 @@ internal fun ProfileGrid(
 @Composable
 private fun ProfileChoice(
     p: SyncProfile,
-    index: Int,
     avatar: Dp,
     current: Boolean,
     busy: Boolean,
@@ -269,10 +269,10 @@ private fun ProfileChoice(
         Box(Modifier.size(avatar * 1.45f), contentAlignment = Alignment.Center) {
             Halo(color, avatar, { open }, Modifier.matchParentSize())
             Box {
-                ProfileAvatar(p, avatar, ring = focused, busy = busy, shape = rememberMorphShape(press, PeopleShapes.of(index), PeopleShapes.of(index + 1)))
+                ProfileAvatar(p, avatar, ring = focused, busy = busy, shape = rememberMorphShape(press, PersonShape, MaterialShapes.Circle))
                 if (p.locked) Box(
                     Modifier.align(Alignment.BottomEnd).size(34.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialShapes.Cookie9Sided.toShape()),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Lock, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface) }
             }
@@ -280,7 +280,7 @@ private fun ProfileChoice(
         Text(
             p.name,
             style = if (avatar < 90.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-            fontWeight = if (current || focused) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (current || focused) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
     }
@@ -288,7 +288,7 @@ private fun ProfileChoice(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false, shape: Shape = MaterialShapes.Cookie9Sided.toShape()) {
+internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false, shape: Shape = PersonShape.toShape()) {
     val base = Color(p.color)
     Box(
         Modifier.size(size)
@@ -303,7 +303,7 @@ internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy
     }
 }
 
-/** Soft light in the profile's colour from the top, with a fainter one behind the keys for their glass to catch. It eases over when another profile is picked. */
+/** Soft light in the profile's colour from the top. It eases over when another profile is picked. */
 @Composable
 internal fun ProfileBackground(color: Color, modifier: Modifier = Modifier) {
     val bg = MaterialTheme.colorScheme.background
@@ -313,15 +313,13 @@ internal fun ProfileBackground(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier.fillMaxSize()) {
         drawRect(bg)
         val r = maxOf(size.width, size.height) * 0.62f
-        val glow = if (dark) 0.3f else 0.22f
+        val glow = if (dark) 0.22f else 0.16f
         drawRect(
             Brush.radialGradient(
                 0f to now.copy(alpha = glow), 0.5f to now.copy(alpha = glow * 0.35f), 1f to now.copy(alpha = 0f),
                 center = Offset(size.width / 2, 0f), radius = r,
             ),
         )
-        val low = Offset(size.width / 2, size.height * 0.72f)
-        drawRect(Brush.radialGradient(listOf(now.copy(alpha = glow * 0.9f), now.copy(alpha = 0f)), low, r * 0.8f))
         // Just enough grain to stop the glow from showing bands.
         drawRect(grain, alpha = 0.05f, blendMode = BlendMode.Overlay)
     }

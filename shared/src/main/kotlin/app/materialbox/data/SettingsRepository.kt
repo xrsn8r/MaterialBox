@@ -96,7 +96,10 @@ open class SettingsRepository(protected val store: PrefStore) {
     /** A JSON list. Windows used to save plain lines, and sync could mix the two, so both are read. */
     private fun decodeSearches(raw: String?): List<String> = raw?.lines().orEmpty()
         .flatMap { line -> (if (line.startsWith("[")) decode(searchList, line) else null) ?: listOf(line) }
-        .filter { it.isNotBlank() }.distinctBy { it.lowercase() }.take(MAX_RECENT_SEARCHES)
+        .filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+        // "de" and "demo" were only on the way to "demon".
+        .let { all -> all.filterIndexed { i, q -> all.take(i).none { it.startsWith(q, ignoreCase = true) } } }
+        .take(MAX_RECENT_SEARCHES)
     private val searchList = ListSerializer(String.serializer())
 
     private suspend fun editSearches(change: (List<String>) -> List<String>) = store.edit {

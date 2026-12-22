@@ -183,7 +183,7 @@ private fun EpisodesFolder(
     val episodes = remember(season) { season.episodes.sortedBy { it.number } }
     val chevron by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
 
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column {
             Row(
                 Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
@@ -236,6 +236,7 @@ internal fun SeasonChips(seasons: List<Season>, selected: Int, onSelect: (Int) -
     LazyRow(contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(seasons, key = { it.number }) { s ->
             FilterChip(
+                shape = CircleShape,
                 selected = s.number == selected,
                 onClick = { onSelect(s.number) },
                 label = { Text(s.label, color = if (dark && s.number != selected) Color.White else Color.Unspecified) },
@@ -318,7 +319,7 @@ private fun ShowDetails(item: MediaItem, details: Details?, modifier: Modifier =
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (banner != null) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.extraLarge)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large)) {
                 AsyncImage(model = banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(
                     Modifier.fillMaxSize().background(
@@ -342,12 +343,12 @@ private fun ShowDetails(item: MediaItem, details: Details?, modifier: Modifier =
             if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             rating?.takeIf { it.isNotBlank() }?.let {
                 Row(
-                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 10.dp, vertical = 4.dp),
+                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.Rounded.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
-                    Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Icon(Icons.Rounded.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
@@ -466,7 +467,7 @@ fun EpisodeOverlayPanel(
 @Composable
 private fun UpNextRow(upNext: WatchUpNext, modifier: Modifier = Modifier) {
     val ep = upNext.episode ?: return
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) {
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
                 AsyncImage(model = ep.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -475,16 +476,16 @@ private fun UpNextRow(upNext: WatchUpNext, modifier: Modifier = Modifier) {
                 Text(
                     upNext.countdown?.let { "Up next in $it" } ?: "Up next",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     listOfNotNull(upNext.label, ep.title).joinToString(" · "),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (upNext.failed) Text("No stream found", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                if (upNext.failed) Text("No stream found", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             }
             Column(horizontalAlignment = Alignment.End) {
                 if (upNext.loading) LoadingIndicator(Modifier.size(32.dp))

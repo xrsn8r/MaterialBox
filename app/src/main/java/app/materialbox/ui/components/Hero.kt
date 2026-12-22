@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -113,7 +112,6 @@ fun HeroPager(
     items: List<MediaItem>,
     onOpen: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
-    onCurrentBackdrop: (String?) -> Unit = {},
     trailers: Boolean = false,
 ) {
     val height = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
@@ -137,7 +135,7 @@ fun HeroPager(
     Box(modifier.fillMaxWidth().height(height)) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             HeroPage(
-                items[page % size], onOpen, current = page == pager.currentPage, onCurrentBackdrop,
+                items[page % size], onOpen,
                 trailer = trailers && page == pager.settledPage,
                 onTrailerPlaying = { trailerPlaying = it },
                 // How far this page is from settled (0 = centred, 1 = a full page away); read while drawing.
@@ -175,8 +173,6 @@ private const val LOOPS = 1000
 private fun HeroPage(
     item: MediaItem,
     onOpen: (MediaItem) -> Unit,
-    current: Boolean,
-    onCurrentBackdrop: (String?) -> Unit,
     trailer: Boolean = false,
     onTrailerPlaying: (Boolean) -> Unit = {},
     distance: () -> Float = { 0f },
@@ -196,7 +192,6 @@ private fun HeroPage(
     val trailerAlpha by animateFloatAsState(if (playing) 1f else 0f, tween(800), label = "trailer")
     val art = rememberTmdbArt(item)
     val backdrop = item.background ?: art?.backdrop ?: item.poster
-    LaunchedEffect(current, backdrop) { if (current) onCurrentBackdrop(backdrop) }
     val logo = item.logo ?: art?.logo
     val surface = MaterialTheme.colorScheme.surface
 
@@ -267,9 +262,9 @@ private fun HeroPage(
                     style = MaterialTheme.typography.labelLarge,
                     color = onSurface,
                     modifier = Modifier
-                        .background(surface.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                        .border(1.dp, onSurface.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .background(surface.copy(alpha = 0.5f), CircleShape)
+                        .border(1.dp, onSurface.copy(alpha = 0.6f), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
             Button(

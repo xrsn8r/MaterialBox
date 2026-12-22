@@ -1,10 +1,9 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.PersonShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.toShape
-import androidx.compose.material3.MaterialShapes
-import app.materialbox.ui.PeopleShapes
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -110,7 +109,7 @@ internal fun EpisodeCard(
     onLongClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val shape = MaterialTheme.shapes.extraLarge
+    val shape = MaterialTheme.shapes.large
     Column(
         Modifier
             .width(312.dp)
@@ -138,7 +137,7 @@ internal fun EpisodeCard(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                    .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
                     .padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 14.dp),
             ) {
@@ -146,7 +145,7 @@ internal fun EpisodeCard(
                 Text(episode.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!watched) progress?.let { done ->
                     Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
-                        Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary, CircleShape))
+                        Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primaryFixed, CircleShape))
                     }
                 }
             }
@@ -158,7 +157,7 @@ internal fun EpisodeCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(12.dp)
-                        .background(MaterialTheme.colorScheme.secondaryContainer, MaterialShapes.Cookie9Sided.toShape())
+                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
                         .padding(6.dp)
                         .size(18.dp),
                 )
@@ -171,7 +170,7 @@ internal fun EpisodeCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp)
-                        .background(MaterialTheme.colorScheme.primary, MaterialShapes.Cookie9Sided.toShape())
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
                         .padding(6.dp)
                         .size(18.dp),
                 )
@@ -192,10 +191,10 @@ internal fun EpisodeCard(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun CastMember(person: Person, index: Int) {
+internal fun CastMember(person: Person) {
     Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(92.dp).clip(PeopleShapes.of(index).toShape()).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            Modifier.size(92.dp).clip(PersonShape.toShape()).background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
             // Initials show until (or instead of) the photo.

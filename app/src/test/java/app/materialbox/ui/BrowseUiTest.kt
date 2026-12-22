@@ -1,5 +1,26 @@
 package app.materialbox.ui
 
+import kotlinx.coroutines.runBlocking
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.hazeSource
+import app.materialbox.ui.screens.SettingsScreen
+import app.materialbox.ui.screens.SettingsCategory
+import app.materialbox.ui.screens.LibraryScreen
+import app.materialbox.ui.components.ScreenTitle
+import app.materialbox.ui.components.HeroPager
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -127,5 +148,59 @@ class BrowseUiTest {
         shot("browse")
         compose.onNodeWithText("Comedy").performClick()
         assertEquals("Comedy", genre)
+    }
+
+    /** Every tab side by side, to check they look like one app. */
+    @Test fun allTabsShareOneDesign() {
+        val tab = mutableIntStateOf(0)
+        val mode = mutableStateOf(ThemeMode.DARK)
+        runBlocking {
+            app.container.library.record(WatchEntry(items[0], "v", "S1 · E3", 600_000, 1_440_000, 1L))
+            items.drop(1).forEach { app.container.library.setWatchlisted(it, true) }
+        }
+        val nav = listOf("Home" to Icons.Rounded.Home, "Library" to Icons.Rounded.VideoLibrary, "Settings" to Icons.Rounded.Settings).map { (n, i) -> NavBarItem(n, i, i) }
+        val room = PaddingValues(bottom = 90.dp)
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides app.container) {
+                MaterialBoxTheme(mode.value, pureBlack = true) {
+                    Surface(Modifier.fillMaxSize()) {
+                        val haze = rememberHazeState()
+                        Box {
+                            Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                                when (tab.intValue) {
+                                    0 -> Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                        HeroPager(items.take(3).map { it.copy(rating = "8.6", runtime = "24min") }, {}, Modifier.height(430.dp))
+                                        ContinueCard(WatchEntry(items[0], "v", "S1 · E3", 600_000, 1_440_000, 1L), {}, {}, Modifier.padding(start = 16.dp))
+                                        MediaRow(HomeRow("New this week", items), {})
+                                    }
+                                    1 -> Column(Modifier.statusBarsPadding()) {
+                                        ScreenTitle("Search", Modifier.padding(horizontal = 16.dp))
+                                        BrowsePage(
+                                            listOf("frieren", "one piece"), HomeRow("Popular now", items.take(10)),
+                                            listOf("Action", "Comedy", "Drama", "Fantasy", "Horror", "Romance", "Science fiction", "Sports", "Mystery"),
+                                            80.dp, {}, {}, {}, {}, {},
+                                        )
+                                    }
+                                    2 -> LibraryScreen(room, {}, {})
+                                    3 -> SettingsScreen(room)
+                                    else -> SettingsScreen(room, SettingsCategory.PLAYBACK)
+                                }
+                            }
+                            FloatingNavBar(nav, listOf(0, -1, 1, 2, 2)[tab.intValue], {}, tab.intValue == 1, {}, haze, Modifier.align(Alignment.BottomCenter))
+                        }
+                    }
+                }
+            }
+        }
+        for (m in listOf(ThemeMode.DARK, ThemeMode.LIGHT)) for (t in 0..4) {
+            compose.runOnIdle { mode.value = m; tab.intValue = t }
+            compose.waitForIdle()
+            shot("all-${m.name.lowercase()}-$t")
+            // Every page but Home (which opens on its artwork) starts with the same title.
+            listOf(null, "Search", "Library", "Settings", "Playback")[t]?.let { title ->
+                val at = compose.onAllNodesWithText(title)[0].fetchSemanticsNode().boundsInRoot
+                if (t != 4) assertEquals("$title starts at the page margin", 16 * 3f, at.left, 1f)
+            }
+        }
     }
 }

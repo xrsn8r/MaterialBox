@@ -164,11 +164,6 @@ fun AppRoot(
         nav.navigate(SettingsCategoryRoute(SettingsCategory.ADDONS.name))
     }
 
-    // Home (and the nav bar over it) takes its colours from the hero artwork; other screens keep the
-    // wallpaper theme, including while they slide over Home.
-    var homeSeed by remember { mutableStateOf<Int?>(null) }
-    val onHome = destination?.hasRoute(HomeRoute::class) == true
-
     val slides = rememberPageSlides { entry ->
         if (entry.destination.hasRoute(SearchRoute::class)) pillTabs.size
         else pillTabs.indexOfFirst { entry.destination.hasRoute(it.routeClass) }
@@ -189,16 +184,7 @@ fun AppRoot(
             predictivePopExitTransition = slides.swipeExit,
         ) {
             composable<HomeRoute> {
-                ArtworkTheme(homeSeed) {
-                    Page(slides, tab = "home") {
-                        HomeScreen(
-                            contentPadding = padding,
-                            onOpen = openDetails,
-                            onOpenSettings = openAddonSettings,
-                            onThemeSeed = { homeSeed = it },
-                        )
-                    }
-                }
+                Page(slides, tab = "home") { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings) }
             }
             composable<SearchRoute> { Page(slides, tab = "search") { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
             composable<LibraryRoute> { Page(slides, tab = "library") { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
@@ -227,21 +213,19 @@ fun AppRoot(
 
         // The bar rises and sinks with the tab page it belongs to, so it follows a back swipe too.
         val barShown by remember(showBar) { derivedStateOf { slides.navBarFraction(showBar) > 0f } }
-        if (barShown) ArtworkTheme(if (onHome) homeSeed else null) {
-            FloatingNavBar(
-                items = pillTabs.map { it.item },
-                selectedIndex = tabIndex,
-                onSelect = { openTab(pillTabs[it].route) },
-                searchSelected = onSearch,
-                onSearch = { openTab(SearchRoute) },
-                hazeState = hazeState,
-                compact = compactNow,
-                onExpand = { navCompact = false },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .graphicsLayer { translationY = (1f - slides.navBarFraction(showBar)) * size.height },
-            )
-        }
+        if (barShown) FloatingNavBar(
+            items = pillTabs.map { it.item },
+            selectedIndex = tabIndex,
+            onSelect = { openTab(pillTabs[it].route) },
+            searchSelected = onSearch,
+            onSearch = { openTab(SearchRoute) },
+            hazeState = hazeState,
+            compact = compactNow,
+            onExpand = { navCompact = false },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .graphicsLayer { translationY = (1f - slides.navBarFraction(showBar)) * size.height },
+        )
 
         SnackbarHost(
             snackbar,

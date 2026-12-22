@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.ScreenTitle
 import app.materialbox.ui.BatterySettings
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -20,16 +21,10 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -117,7 +112,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { SettingsHeader(category, onBack) }
+        item { ScreenTitle(category?.title ?: "Settings", onBack = onBack.takeIf { category != null }) }
         when (category) {
             null -> item { CategoryList(onOpenCategory) }
             SettingsCategory.APPEARANCE -> {
@@ -444,28 +439,13 @@ private val categoryGroups = listOf(
     listOf(SettingsCategory.ADVANCED, SettingsCategory.ABOUT),
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SettingsHeader(category: SettingsCategory?, onBack: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (category != null) {
-            FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        }
-        Text(category?.title ?: "Settings", style = MaterialTheme.typography.headlineLarge)
-    }
-}
-
 @Composable
 private fun CategoryList(onOpen: (SettingsCategory) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         categoryGroups.forEach { group ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 group.forEachIndexed { i, cat ->
-                    val big = 24.dp
+                    val big = 20.dp
                     val small = 6.dp
                     val shape = RoundedCornerShape(
                         topStart = if (i == 0) big else small, topEnd = if (i == 0) big else small,
@@ -482,10 +462,7 @@ private fun CategoryList(onOpen: (SettingsCategory) -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            Box(
-                                Modifier.size(44.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) { Icon(cat.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                            Icon(cat.icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Column(Modifier.weight(1f)) {
                                 Text(cat.title, style = MaterialTheme.typography.titleMedium)
                                 Text(cat.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -511,7 +488,6 @@ private fun SectionTitle(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleMedium.copy(fontFamily = HeaderFont, fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 16.dp),
     )
 }
@@ -532,7 +508,7 @@ private fun DefaultLanguageSettings() {
     Column(Modifier.fillMaxWidth()) {
         rows.forEachIndexed { i, (label, value) ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { editing = i }.padding(vertical = 10.dp),
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { editing = i }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

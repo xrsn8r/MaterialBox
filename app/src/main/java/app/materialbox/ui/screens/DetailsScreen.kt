@@ -486,7 +486,7 @@ internal fun DetailsContent(
             item { SectionHeader("Cast") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(extra.cast, key = { _, it -> it.name + it.role }) { i, it -> CastMember(it, i) }
+                    itemsIndexed(extra.cast, key = { _, it -> it.name + it.role }) { i, it -> CastMember(it) }
                 }
             }
         }

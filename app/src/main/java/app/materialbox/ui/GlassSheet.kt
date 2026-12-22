@@ -68,8 +68,7 @@ fun GlassSheet(
         onDispose { backdrop.sheets-- }
     }
     val shape = BottomSheetDefaults.ExpandedShape
-    // Pure black darkens the containers so far that the glass would look like a black panel.
-    val tint = if (LocalPureBlack.current) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh
+    val tint = glassTint()
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,

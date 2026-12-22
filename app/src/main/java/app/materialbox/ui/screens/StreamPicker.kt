@@ -1,8 +1,6 @@
 package app.materialbox.ui.screens
 
-import androidx.compose.material3.toShape
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.foundation.shape.CircleShape
 import app.materialbox.ui.GlassSheet
 import androidx.compose.material3.TextButton
 import app.materialbox.data.StreamInfo
@@ -146,24 +144,14 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, isBest: Boolean,
     val offline = option.addonName == "Downloaded"
     Surface(
         onClick = onClick,
-        shape = if (isBest) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
-        color = when {
-            isBest || offline -> MaterialTheme.colorScheme.primaryContainer
-            // See-through, so the glass behind it shows.
-            else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
-        },
+        shape = MaterialTheme.shapes.large,
+        // See-through, so the glass behind it shows.
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isBest) 0.9f else 0.55f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (isBest) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(
-                        Icons.Rounded.PlayArrow, null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary, MaterialShapes.Cookie9Sided.toShape()).padding(4.dp),
-                    )
-                    Text("Best match", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
+                if (isBest) Text("Best match", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val badge = if (offline) "Offline" else info.quality
                     badge?.let {
@@ -173,8 +161,8 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, isBest: Boolean,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier
-                                .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 2.dp),
                         )
                     }
                     Text(
