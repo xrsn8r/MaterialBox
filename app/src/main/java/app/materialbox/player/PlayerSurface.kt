@@ -2,46 +2,55 @@
 
 package app.materialbox.player
 
-import kotlinx.coroutines.flow.first
-import androidx.compose.ui.layout.layout
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.wrapContentSize
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.view.LayoutInflater
 import android.view.Surface
-import android.view.TextureView
-import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import app.materialbox.R
-import androidx.media3.ui.SubtitleView
-import androidx.media3.ui.CaptionStyleCompat
-import app.materialbox.data.SubtitleStyle
-import app.materialbox.data.SubEdge
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.ui.layout.ContentScale
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.TextureView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
-import kotlin.math.roundToInt
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import app.materialbox.R
+import app.materialbox.data.SubEdge
+import app.materialbox.data.SubtitleStyle
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * The picture. With ambient mode on, both engines draw into a TextureView (readable, so the glow can
@@ -220,4 +229,51 @@ internal fun applySubtitleStyle(view: SubtitleView, style: SubtitleStyle) {
     view.setBottomPaddingFraction(style.bottomPercent / 100f)
     // Our style wins over colours/sizes embedded in plain subtitle files.
     view.setApplyEmbeddedFontSizes(false)
+}
+
+/** Ambient mode: samples the picture a few times a second and blends it into the glow for the black bars. */
+@Composable
+internal fun rememberAmbientGlow(controller: VideoController, view: TextureView?, active: Boolean): ImageBitmap? {
+    var glow by remember { mutableStateOf<ImageBitmap?>(null) }
+    val blender = remember(controller) { GlowBlender() }
+    LaunchedEffect(view, controller, active) {
+        if (view == null || !active) return@LaunchedEffect
+        var last = System.currentTimeMillis()
+        while (true) {
+            val now = System.currentTimeMillis()
+            sampleFrame(view)?.let { frame ->
+                blender.add(frame, elapsedMs = now - last)?.let { glow = it.asImageBitmap() }
+            }
+            last = now
+            // Each sample is a GPU read-back. The blend takes seconds, so 4 a second is plenty.
+            delay(if (controller.state.value.isPlaying) 250 else 2_000)
+        }
+    }
+    return glow
+}
+
+/** While [active], keeps the content laid out at [width] x [height] and scales it to fit the space. */
+@Composable
+internal fun Modifier.scaledInsteadOfResized(active: Boolean, width: Dp, height: Dp): Modifier {
+    val density = LocalDensity.current
+    val frozenW = with(density) { width.roundToPx() }
+    val frozenH = with(density) { height.roundToPx() }
+    return layout { measurable, constraints ->
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        if (!active || frozenW <= 0 || frozenH <= 0) {
+            val placeable = measurable.measure(Constraints.fixed(w, h))
+            layout(w, h) { placeable.place(0, 0) }
+        } else {
+            val placeable = measurable.measure(Constraints.fixed(frozenW, frozenH))
+            val scale = minOf(w.toFloat() / frozenW, h.toFloat() / frozenH)
+            layout(w, h) {
+                placeable.placeWithLayer(((w - frozenW * scale) / 2f).toInt(), ((h - frozenH * scale) / 2f).toInt()) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        }
+    }
 }
