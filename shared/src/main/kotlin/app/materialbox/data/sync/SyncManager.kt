@@ -94,6 +94,7 @@ class SyncManager(
     private val sinceProfileKey = longKey("sync_since_profile")
     private val sinceAccountKey = longKey("sync_since_account")
     private val lastSyncKey = longKey("sync_last")
+    private val codecKey = longKey("sync_codec")
     private val profilesKey = stringKey("sync_profiles")
     private val askKey = booleanKey("sync_ask_profile")
 
@@ -305,7 +306,7 @@ class SyncManager(
         try {
             syncScope(SyncScope.ACCOUNT, "_account", sinceAccountKey)
             syncScope(SyncScope.PROFILE, profile, sinceProfileKey)
-            store.edit { it[lastSyncKey] = System.currentTimeMillis() }
+            store.edit { it[lastSyncKey] = System.currentTimeMillis(); it[codecKey] = SyncCodec.VERSION }
             publish(store.data.first(), syncing = false, error = null)
         } catch (e: SyncException) {
             if (e.message == UNAUTHORIZED) {
@@ -327,10 +328,10 @@ class SyncManager(
     private suspend fun syncScope(scope: SyncScope, remote: String, sinceKey: PrefKey<Long>) {
         val prefs = store.data.first()
         val values = prefs
-        val snapshot = loadSnapshot(scope)
+        val snapshot = loadSnapshot(scope).filterKeys { SyncCodec.knows(it.kind, it.key, scope) }
         val current = SyncCodec.records(values, scope, json)
-        val outgoing = SyncDiff.localChanges(current, snapshot, System.currentTimeMillis())
-        var since = prefs[sinceKey] ?: 0
+        val outgoing = SyncDiff.localChanges(current, snapshot, System.currentTimeMillis()).filterNot(SyncCodec::isStrayDeletion)
+        var since = if ((prefs[codecKey] ?: 0) < SyncCodec.VERSION) 0 else prefs[sinceKey] ?: 0
         val pulled = mutableListOf<SyncRecord>()
         // Send in chunks; keep asking while the server says there's more.
         val chunks = outgoing.chunked(500).ifEmpty { listOf(emptyList()) }
@@ -339,7 +340,7 @@ class SyncManager(
             val chunk = chunks.getOrElse(index) { emptyList() }
             val reply = authed("POST", "/api/sync", json.encodeToString(SyncBody.serializer(), SyncBody(remote, since, chunk)))
                 .let { json.decodeFromString(SyncReply.serializer(), it) }
-            pulled += reply.changes
+            pulled += reply.changes.filter { SyncCodec.knows(it.kind, it.key, scope) }
             since = reply.seq
             index++
             if (index >= chunks.size && !reply.more) break
@@ -347,7 +348,7 @@ class SyncManager(
         val nextSnapshot = SyncDiff.nextSnapshot(snapshot, outgoing, pulled)
         // Apply only what came from elsewhere (our own pushes are already on the phone).
         val ours = outgoing.associateBy { SyncCodec.Id(it.kind, it.key) }
-        val foreign = pulled.filter { r -> ours[SyncCodec.Id(r.kind, r.key)]?.let { it.updatedAt != r.updatedAt || it.deleted != r.deleted } ?: true }
+        val foreign = pulled.filterNot(SyncCodec::isStrayDeletion).filter { r -> ours[SyncCodec.Id(r.kind, r.key)]?.let { it.updatedAt != r.updatedAt || it.deleted != r.deleted } ?: true }
         var changed = emptySet<String>()
         store.edit { p ->
             if (foreign.isNotEmpty()) {
@@ -430,6 +431,6 @@ class SyncManager(
         }
 
         /** Preference names that must never leave the phone (sign-in state). */
-        val PRIVATE_PREFS = setOf("sync_server", "sync_token", "sync_profile", "sync_profile_name", "sync_since_profile", "sync_since_account", "sync_last", "sync_profiles", "sync_ask_profile")
+        val PRIVATE_PREFS = setOf("sync_server", "sync_token", "sync_profile", "sync_profile_name", "sync_since_profile", "sync_since_account", "sync_last", "sync_profiles", "sync_ask_profile", "sync_codec")
     }
 }

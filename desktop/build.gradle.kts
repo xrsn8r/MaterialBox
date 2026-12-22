@@ -59,6 +59,8 @@ val generateBuildInfo by tasks.registering {
     }
 }
 kotlin.sourceSets.main { kotlin.srcDir(generateBuildInfo) }
+// The heading font, shared with the phone app.
+tasks.processResources { from("../app/src/main/res/font") { into("font") } }
 
 compose.desktop {
     application {

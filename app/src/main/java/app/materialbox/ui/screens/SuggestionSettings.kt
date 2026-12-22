@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.ai.modelSections
+import app.materialbox.data.ai.SuggestionsRepository
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,7 +10,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -69,8 +70,7 @@ internal fun SuggestionSettings() {
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
-            "Get suggestions from an AI model you choose, through your own OpenRouter account. They're based on what you've watched and saved, " +
-                "and only titles your addons have are shown.",
+            SuggestionsRepository.ABOUT,
             style = MaterialTheme.typography.bodyMedium,
         )
         KeyRow(hasKey)
@@ -98,8 +98,7 @@ internal fun SuggestionSettings() {
             }
         }
         Text(
-            "Each refresh and each question sends the titles you've watched, saved and turned down to OpenRouter and the model's provider. " +
-                "Your name, profiles and addons aren't sent. Every profile on this phone uses this key, and it isn't synced to your other devices.",
+            SuggestionsRepository.PRIVACY,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -118,6 +117,7 @@ private fun KeyRow(hasKey: Boolean) {
     val scope = rememberCoroutineScope()
     val field = rememberTextFieldState()
     val uriHandler = LocalUriHandler.current
+    val isTv = LocalAppContainer.current.isTv
     var checking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     fun save(key: String) {
@@ -142,8 +142,9 @@ private fun KeyRow(hasKey: Boolean) {
             Text(
                 "Create a key at openrouter.ai → Keys. You can give it a spending limit there.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { uriHandler.openUri("https://openrouter.ai/settings/keys") },
+                color = if (isTv) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                // A TV has no browser to open it in.
+                modifier = if (isTv) Modifier else Modifier.clickable { uriHandler.openUri(SuggestionsRepository.KEYS_URL) },
             )
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
@@ -182,22 +183,6 @@ private fun ModelSheet(current: String?, load: suspend () -> List<AiModel>, onPi
             }
         }
     }
-}
-
-/** Each maker's newest models first, then free ones, then everything; or whatever matches the search. */
-internal fun modelSections(models: List<AiModel>, query: String): List<Pair<String, List<AiModel>>> {
-    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-    if (words.isNotEmpty()) {
-        val found = models.filter { m -> words.all { it in m.name.lowercase() || it in m.id.lowercase() } }
-        return if (found.isEmpty()) emptyList() else listOf("Results" to found)
-    }
-    val (free, paid) = models.partition { it.free }
-    val (latest, rest) = paid.partition { it.latest && ':' !in it.id && it.estimate != null }
-    return listOf(
-        "Newest from each maker, cheapest first" to latest.sortedBy { it.estimate },
-        "Free, with daily limits" to free.sortedBy { it.name.lowercase() },
-        "All models" to rest.sortedBy { it.name.lowercase() },
-    ).filter { it.second.isNotEmpty() }
 }
 
 @Composable

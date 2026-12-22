@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
@@ -39,7 +38,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -117,13 +115,13 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                     Column(Modifier.padding(start = 40.dp, top = 150.dp, end = 40.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         val logo = d?.logo ?: item.logo ?: art?.logo
                         if (logo != null) AsyncImage(logo, item.title, Modifier.heightIn(max = 120.dp).widthIn(max = 460.dp), filterQuality = FilterQuality.High, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
-                        else Text(item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                        else Text(item.title, style = MaterialTheme.typography.displaySmall)
                         val facts = listOfNotNull(d?.year ?: item.year, d?.runtime, (d?.rating ?: item.rating)?.let { "★ $it" }) + (d?.genres ?: item.genres).take(4)
                         if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (ratings.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ratings.forEach { r ->
-                                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Box(Modifier.size(8.dp).clip(CircleShape).background(Color(r.accent)))
                                         Text(r.source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(r.value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -156,7 +154,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                 item {
                     Row(Modifier.padding(horizontal = 40.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (d.seasons.size > 1) d.seasons.forEach { s ->
-                            FilterChip(selected = season == s.number, onClick = { season = s.number }, label = { Text(s.label) })
+                            Pill(season == s.number, s.label) { season = s.number }
                         }
                     }
                 }
@@ -217,7 +215,7 @@ private fun playTarget(d: Details, resume: WatchEntry?, watched: Set<String>): P
 private fun EpisodeCard(ep: EpisodeItem, d: Details, done: Boolean, progress: Float?, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Column(Modifier.width(280.dp).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
             AsyncImage(ep.thumbnail ?: d.background, null, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (done) Icon(Icons.Rounded.CheckCircle, "Watched", Modifier.align(Alignment.TopEnd).padding(8.dp), tint = Color.White)
             if (progress != null && progress > 0f && !done) LinearProgressIndicator(
@@ -271,11 +269,11 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
                     if (shown.isEmpty()) item { Text("Your stream filters hide all ${r.options.size} streams.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(shown) { o ->
                         val info = StreamInfo.of(o)
-                        Surface(onClick = { onPick(o, true) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Surface(onClick = { onPick(o, true) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 info.quality?.let {
-                                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                                        Text(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                                        Text(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                                     }
                                     Spacer(Modifier.width(12.dp))
                                 }

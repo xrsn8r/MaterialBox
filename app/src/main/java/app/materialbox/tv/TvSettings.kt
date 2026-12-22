@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import androidx.compose.material.icons.rounded.AutoAwesome
+import app.materialbox.ui.screens.SuggestionSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -49,7 +50,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -78,6 +78,7 @@ import app.materialbox.ui.ProfilePickerTrigger
 enum class TvSettingsCategory(val title: String, val summary: String, val icon: ImageVector) {
     APPEARANCE("Appearance", "Pure black", Icons.Rounded.Palette),
     HOME("Home screen", "Rows and banner", Icons.Rounded.Home),
+    SUGGESTIONS("Suggestions", "AI picks through OpenRouter", Icons.Rounded.AutoAwesome),
     PLAYBACK("Playback", "Players, streams, skipping, languages", Icons.Rounded.PlayCircle),
     SUBTITLES("Subtitles", "Size, colour, edge and position", Icons.Rounded.ClosedCaption),
     ADDONS("Addons", "Catalogs and streams", Icons.Rounded.Extension),
@@ -106,7 +107,7 @@ fun TvSettings() {
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 10.dp))
+            Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 10.dp))
             TvSettingsCategory.entries.forEach { c ->
                 CategoryItem(c, selected == c, onFocus = { selected = c }) { runCatching { content.requestFocus() } }
             }
@@ -120,10 +121,11 @@ fun TvSettings() {
                             .testTag("tv-settings-content"),
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
-                        Text(selected.title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(selected.title, style = MaterialTheme.typography.headlineSmall)
                         when (selected) {
                             TvSettingsCategory.APPEARANCE -> AppearancePage()
                             TvSettingsCategory.HOME -> HomePage()
+                            TvSettingsCategory.SUGGESTIONS -> SuggestionSettings()
                             TvSettingsCategory.PLAYBACK -> PlaybackPage()
                             TvSettingsCategory.SUBTITLES -> SubtitleStyleSettings()
                             TvSettingsCategory.ADDONS -> AddonsPage()
@@ -154,8 +156,8 @@ private fun CategoryItem(c: TvSettingsCategory, selected: Boolean, onFocus: () -
     }
     Row(
         Modifier.fillMaxWidth()
-            .tvFocus(RoundedCornerShape(16.dp), scale = 1.03f, onFocus = { focused = it; if (it) onFocus() }, onClick = onClick)
-            .background(bg, RoundedCornerShape(16.dp))
+            .tvFocus(MaterialTheme.shapes.large, scale = 1.03f, onFocus = { focused = it; if (it) onFocus() }, onClick = onClick)
+            .background(bg, MaterialTheme.shapes.large)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -210,7 +212,7 @@ private fun HomePage() {
                 )
                 if (index > 0) TvButton("Up") { move(-1) }
                 if (index < rows.lastIndex) TvButton("Down") { move(1) }
-                TvButton(if (shown) "Shown" else "Hidden", primary = shown) { scope.launch { container.settings.setRowShown(key, !shown) } }
+                TvButton(if (shown) "Shown" else "Hidden", selected = shown) { scope.launch { container.settings.setRowShown(key, !shown) } }
             }
         }
     }
@@ -220,7 +222,7 @@ private fun HomePage() {
             val shown = key !in heroHidden
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TvButton(if (shown) "In banner" else "Not in banner", primary = shown) { scope.launch { container.settings.setInHero(key, !shown) } }
+                TvButton(if (shown) "In banner" else "Not in banner", selected = shown) { scope.launch { container.settings.setInHero(key, !shown) } }
             }
         }
     }
@@ -380,7 +382,7 @@ private fun AboutPage() {
 @Composable
 internal fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.titleLarge)
         content()
     }
 }
@@ -403,7 +405,7 @@ internal fun Choice(label: String, options: List<String>, selected: Int, onSelec
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(240.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            options.forEachIndexed { i, o -> TvButton(o, primary = i == selected) { onSelect(i) } }
+            options.forEachIndexed { i, o -> TvButton(o, selected = i == selected) { onSelect(i) } }
         }
     }
 }

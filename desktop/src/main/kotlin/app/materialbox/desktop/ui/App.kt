@@ -1,5 +1,8 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.foundation.Image
 import app.materialbox.data.ThemeMode
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.NavigationRailItem
@@ -25,8 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
@@ -88,8 +89,14 @@ class Nav {
     var tab by mutableStateOf(Tab.HOME)
     val stack = mutableStateListOf<MediaItem>()
     fun open(item: MediaItem) { stack += item }
-    fun back(): Boolean = if (stack.isEmpty()) false else { stack.removeAt(stack.lastIndex); true }
-    fun go(t: Tab) { stack.clear(); tab = t }
+    /** The page with every suggestion and its reason, opened from Home. */
+    var forYou by mutableStateOf(false)
+    fun back(): Boolean = when {
+        stack.isNotEmpty() -> { stack.removeAt(stack.lastIndex); true }
+        forYou -> { forYou = false; true }
+        else -> false
+    }
+    fun go(t: Tab) { stack.clear(); forYou = false; tab = t }
 }
 
 @Composable
@@ -168,8 +175,9 @@ internal fun Main() {
         Row(Modifier.fillMaxSize()) {
             SideRail(nav)
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                AnimatedContent(nav.stack.lastOrNull() to nav.tab, transitionSpec = { fadeIn() togetherWith fadeOut() }) { (top, tab) ->
+                AnimatedContent(Triple(nav.stack.lastOrNull(), nav.forYou, nav.tab), transitionSpec = { fadeIn() togetherWith fadeOut() }) { (top, forYou, tab) ->
                     if (top != null) DetailsScreen(top, nav)
+                    else if (forYou) ForYouScreen(nav)
                     else when (tab) {
                         Tab.HOME -> HomeScreen(nav)
                         Tab.SEARCH -> SearchScreen(nav)
@@ -194,19 +202,24 @@ internal fun Main() {
             }
         }
         if (playError == null) liveNotice?.let { msg ->
-            Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.inverseSurface) {
+            Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface) {
                 Text(msg, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
             }
         }
         playError?.let { msg ->
-            Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer) {
+            Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface) {
                 Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(msg, color = MaterialTheme.colorScheme.onErrorContainer)
-                    TextButton(onClick = { c.player.clearError(); if (msg.contains("Settings")) nav.go(Tab.SETTINGS) }) { Text("OK") }
+                    Text(msg, color = MaterialTheme.colorScheme.inverseOnSurface)
+                    TextButton(onClick = { c.player.clearError(); if (msg.contains("Settings")) nav.go(Tab.SETTINGS) }) { Text("OK", color = MaterialTheme.colorScheme.inversePrimary) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun rememberAppIcon() = remember {
+    BitmapPainter(object {}.javaClass.getResourceAsStream("/icon.png")!!.use { org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap() }, filterQuality = FilterQuality.High)
 }
 
 /** Space at the top of pages, below the window's caption buttons. */
@@ -220,18 +233,16 @@ private fun SideRail(nav: Nav) {
     val account by c.sync.state.collectAsState()
     NavigationRail(
         Modifier.fillMaxHeight().windowDrag(LocalWindowChrome.current),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.background,
         header = {
             Spacer(Modifier.height(20.dp))
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
-                Icon(Icons.Rounded.PlayArrow, "MaterialBox", tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+            Image(rememberAppIcon(), "MaterialBox", Modifier.size(44.dp))
             Spacer(Modifier.height(20.dp))
         },
     ) {
         Tab.entries.forEach { t ->
             NavigationRailItem(
-                selected = nav.tab == t && nav.stack.isEmpty(),
+                selected = nav.tab == t,
                 onClick = { nav.go(t) },
                 icon = { Icon(t.icon, null) },
                 label = { Text(t.label) },
@@ -245,7 +256,7 @@ private fun SideRail(nav: Nav) {
             }
         }
         account.profileName?.let { name ->
-            Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
+            Box(Modifier.size(36.dp).clip(PersonShape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
                 Text(name.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp).widthIn(max = 72.dp))
@@ -259,11 +270,11 @@ private fun NowPlayingBar(now: NowPlaying, nav: Nav) {
     val c = LocalContainer.current
     Surface(
         Modifier.padding(20.dp).widthIn(max = 760.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
+        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
     ) {
         Column {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(now.item.background ?: now.item.poster, null, Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(10.dp)),
+                AsyncImage(now.item.background ?: now.item.poster, null, Modifier.size(width = 96.dp, height = 54.dp).clip(MaterialTheme.shapes.medium),
                     filterQuality = FilterQuality.High, contentScale = ContentScale.Crop)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {

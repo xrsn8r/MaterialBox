@@ -68,7 +68,7 @@ you to confirm with **More info → Run anyway**.
 
 1. **Add an addon:** Settings → Addons, paste a manifest URL (or tap a `stremio://` install link).
 2. **Optional keys** (Settings → Accounts, all stored only on your device or your own server):
-   TMDB for logos and full-size artwork, MDBList for extra ratings, OpenRouter for AI suggestions (phone), Simkl for tracking, and an anime-skip.com
+   TMDB for logos and full-size artwork, MDBList for extra ratings, OpenRouter for AI suggestions, Simkl for tracking, and an anime-skip.com
    client ID for skip times.
 3. **Optional sync server:** follow [server/README.md](server/README.md), then sign in under Settings → Accounts.
 

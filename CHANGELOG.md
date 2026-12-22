@@ -3,6 +3,15 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.16.0: TV and Windows get the new design and AI suggestions
+
+- Windows and TV now follow the same design as the phone: the same corners, headings, greys and pill buttons, plain
+  backgrounds and one accent colour.
+- Suggestions on TV and Windows: For you rows under Continue watching, Ask AI in Search, and Settings → Suggestions.
+- Your OpenRouter key and model now sync through your own server, as TMDB, MDBList and anime-skip keys already did.
+  Suggestions sync too, so one refresh serves all your devices. Removing the key removes it everywhere.
+- TV: Down always leaves the search box, and the open side bar is a solid panel.
+
 ## 1.15.0: Suggestions from an AI model you choose (phone)
 
 - Settings → Suggestions: add your own OpenRouter key and pick any of its models, with a rough cost for each.

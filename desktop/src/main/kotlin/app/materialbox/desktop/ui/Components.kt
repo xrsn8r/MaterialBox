@@ -1,5 +1,13 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +32,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -54,9 +61,41 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.FilterQuality
 import app.materialbox.data.HiResArt
 
+/** Space at the sides of every page. */
+val PageMargin = 40.dp
+
+/** The title at the top of every page, with a back button on pages you went into. */
+@Composable
+fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) =
+    Row(modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (onBack != null) FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        Text(text, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+
+/** A choice as a pill: quiet until selected. */
+@Composable
+fun Pill(selected: Boolean, label: String, onClick: () -> Unit) = FilterChip(
+    selected = selected, onClick = onClick, label = { Text(label, Modifier.padding(vertical = 8.dp)) }, shape = CircleShape, border = null,
+    colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+)
+
+/** The filled pill used for searching. */
+@Composable
+fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) = TextField(
+    value, onChange, modifier,
+    placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+    trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Clear") } },
+    singleLine = true, shape = CircleShape,
+    colors = TextFieldDefaults.colors(
+        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+    ),
+)
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) =
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = modifier)
+    Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier)
 
 /** A row of cards that scrolls sideways; arrow buttons for a mouse without a sideways wheel. */
 @Composable
@@ -64,19 +103,25 @@ fun <T> ScrollRow(
     title: String,
     items: List<T>,
     key: (T) -> Any,
-    contentPadding: Dp = 40.dp,
+    contentPadding: Dp = PageMargin,
+    onTitle: (() -> Unit)? = null,
     card: @Composable (T) -> Unit,
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = contentPadding), verticalAlignment = Alignment.CenterVertically) {
-            SectionTitle(title, Modifier.weight(1f))
+            Row(Modifier.weight(1f)) {
+                Row(if (onTitle == null) Modifier else Modifier.clip(CircleShape).clickable(onClickLabel = "See more", onClick = onTitle).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle(title)
+                    if (onTitle != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             ArrowButton(left = true, enabled = state.canScrollBackward) { scope.launch { state.page(-1) } }
             Spacer(Modifier.width(8.dp))
             ArrowButton(left = false, enabled = state.canScrollForward) { scope.launch { state.page(1) } }
         }
-        LazyRow(state = state, contentPadding = PaddingValues(horizontal = contentPadding), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(state = state, contentPadding = PaddingValues(horizontal = contentPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = key) { card(it) }
         }
     }
@@ -106,7 +151,7 @@ fun Modifier.hoverGrow(interaction: MutableInteractionSource): Modifier {
 fun PosterCard(item: MediaItem, width: Dp = 200.dp, subtitle: String? = item.year, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Column(Modifier.width(width).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
             AsyncImage(item.poster, item.title, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (item.poster == null) Text(item.title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleSmall)
         }
@@ -121,7 +166,7 @@ fun PosterCard(item: MediaItem, width: Dp = 200.dp, subtitle: String? = item.yea
 fun ProgressCard(title: String, subtitle: String, image: String?, progress: Float, width: Dp = 300.dp, onClick: () -> Unit, extra: @Composable () -> Unit = {}) {
     val interaction = remember { MutableInteractionSource() }
     Column(Modifier.width(width).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
             AsyncImage(image, title, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
             LinearProgressIndicator(

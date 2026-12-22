@@ -130,13 +130,13 @@ class DesktopTest {
         System.getenv("MB_SHOTS")?.let { dir ->
             java.io.File(dir, "desk-picker.png").writeBytes(image.encodeToData()!!.bytes)
         }
-        // A colourful pixel near the top-left blob, which a plain background wouldn't have.
-        val colourful = (0 until 400 step 20).any { x -> (0 until 300 step 20).any { y ->
+        // A colourful pixel near the top light, which a plain background wouldn't have.
+        val colourful = (480 until 880 step 20).any { x -> (0 until 300 step 20).any { y ->
             val c = bitmap.getColor(x, y)
             val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
             maxOf(r, g, b) - minOf(r, g, b) > 12
         } }
-        assertTrue(colourful, "expected the drifting colour background")
+        assertTrue(colourful, "expected the profile's light")
     }
 
     @Test fun everySettingsCategoryDraws() {
@@ -275,5 +275,78 @@ class DesktopTest {
         // Without a key nothing is fetched.
         prefs.edit { it.remove("tmdb_key") }
         assertEquals(null, TmdbRepository(prefs, http, app.materialbox.data.AnimeMapping(http), "original").art(MediaItem("tt1", "movie", MediaKind.MOVIE, "X")))
+    }
+
+    private val picks = listOf("Frieren", "Dandadan", "Severance", "Silo", "Andor").map {
+        app.materialbox.data.ai.Pick(MediaItem("id-$it", "series", MediaKind.SERIES, it, year = "2023", genres = listOf("Drama")), "Quiet, bittersweet storytelling like the shows you keep finishing.")
+    }
+    private val saved = app.materialbox.data.ai.SuggestionsRepository.Saved(
+        listOf(app.materialbox.data.ai.PickRow("For you", picks), app.materialbox.data.ai.PickRow("Because you liked Silo", picks.take(3))), 1_760_000_000_000, "Some model", 0.002,
+    )
+
+    @Test fun pagesShareOneDesign() = runBlocking {
+        val container = AppContainer(tmp())
+        val model = app.materialbox.data.ai.AiModel("~a/one-latest", "Maker: One Latest", 1e-7, 5e-7)
+        container.library.record(WatchEntry(show, "tvdb:1:1:1", "S1 · E1", 600_000, 1_400_000, 1))
+        container.library.toggleWatchlist(show)
+        container.settings.addRecentSearch("frieren")
+        container.prefs.edit { it["openrouter_key"] = "sk-test" }
+        container.suggestions.setModel(model)
+        val idle = app.materialbox.data.ai.SuggestionsRepository.Status.Idle
+        val pages: Map<String, @androidx.compose.runtime.Composable () -> Unit> = mapOf(
+            "foryou" to { app.materialbox.desktop.ui.ForYouPage(saved, idle, {}, {}, {}, {}) },
+            "search" to { app.materialbox.desktop.ui.SearchScreen(app.materialbox.desktop.ui.Nav()) },
+            "library" to { app.materialbox.desktop.ui.LibraryScreen(app.materialbox.desktop.ui.Nav()) },
+            "suggestions" to { app.materialbox.desktop.ui.SettingsScreen(app.materialbox.desktop.ui.SettingsCategory.SUGGESTIONS) },
+            "models" to { app.materialbox.desktop.ui.ModelList(listOf(model), model.id) {} },
+        )
+        pages.forEach { (name, page) ->
+            val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
+                androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides container) {
+                    app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) { androidx.compose.material3.Surface { page() } }
+                }
+            }
+            repeat(8) { scene.render(it * 200_000_000L); Thread.sleep(40) }
+            val image = scene.render(3_000_000_000L)
+            scene.close()
+            System.getenv("MB_SHOTS")?.let { dir -> java.io.File(dir, "desk-$name.png").writeBytes(image.encodeToData()!!.bytes) }
+        }
+    }
+
+    /** API keys and suggestions reach other devices, and one still on 1.15.0 can't delete them for everyone. */
+    @Test fun keysSyncAndSurviveAnOutdatedDevice() = runBlocking {
+        val server = System.getenv("MB_E2E_SERVER") ?: return@runBlocking
+        val password = System.getenv("MB_E2E_PASSWORD")!!
+        withTimeout(60_000) {
+            val a = AppContainer(tmp())
+            a.prefs.edit { it["openrouter_key"] = "sk-a"; it["ai_suggestions"] = "{\"at\":7,\"modelName\":\"M\"}" }
+            a.sync.signIn(server, password); a.sync.syncNow()
+            val b = AppContainer(tmp())
+            b.sync.signIn(server, password); b.sync.syncNow()
+            assertEquals("sk-a", b.suggestions.key.first())
+            assertEquals(7L, b.suggestions.saved.first { it != null && it.at > 0 }!!.at)
+            // What 1.15.0 sends for a setting it doesn't know.
+            val token = a.prefs.data.first()["sync_token"] as String
+            val at = System.currentTimeMillis() + 1
+            val body = """{"profile":"_account","since":0,"changes":[{"kind":"setting","key":"openrouter_key","updatedAt":$at,"deleted":true}]}"""
+            val url = (if ("://" in server) server else "https://$server") + "/api/sync"
+            val code = okhttp3.OkHttpClient().newCall(okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $token")
+                .post(okhttp3.RequestBody.create(null, body.toByteArray())).header("Content-Type", "application/json").build()).execute().use { it.code }
+            assertEquals(200, code)
+            Thread.sleep(5)
+            b.sync.syncNow()
+            assertEquals("sk-a", b.suggestions.key.first(), "kept here")
+            b.sync.syncNow()
+            val c = AppContainer(tmp())
+            c.sync.signIn(server, password); c.sync.syncNow()
+            assertEquals("sk-a", c.suggestions.key.first(), "and put back for everyone")
+            // A device that skipped the key before updating gets it once it knows the setting.
+            c.prefs.edit { it.remove("openrouter_key"); it["sync_codec"] = 1L }
+            c.sync.syncNow()
+            assertEquals("sk-a", c.suggestions.key.first())
+            // Removing it really removes it everywhere.
+            a.suggestions.saveKey(""); a.sync.syncNow(); b.sync.syncNow()
+            assertEquals("", b.suggestions.key.first())
+        }
     }
 }

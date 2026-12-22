@@ -1,5 +1,7 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.ai.SuggestionsRepository
+import app.materialbox.data.ai.OpenRouterClient
 import app.materialbox.player.forPlayback
 import app.materialbox.player.UpNextRules
 import app.materialbox.player.StreamMatcher
@@ -78,6 +80,7 @@ class AppContainer(dir: File = dataDir()) {
     val simkl = SimklRepository(prefs, http, anime, BuildInfo.SIMKL_CLIENT_ID)
     val progress = ProgressRecorder(library, simkl)
     val mdblist = MdbListRepository(prefs, http)
+    val suggestions = SuggestionsRepository(prefs, OpenRouterClient(http, stremio.json), content, library, dir, stremio.json, scope)
     val updates = DesktopUpdater(http, scope)
     val live = LiveClient(http, stremio.json, scope, "desktop") { sync.liveCredentials() }
     val liveDesktop = LiveDesktop(this, live).also { it.start() }

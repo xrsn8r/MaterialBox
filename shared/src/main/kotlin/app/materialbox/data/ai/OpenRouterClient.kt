@@ -186,3 +186,22 @@ object OpenRouterParser {
         else -> "OpenRouter: ${message?.take(160) ?: "error $code"}"
     }
 }
+
+/** Each maker's newest models first, then free ones, then everything; or whatever matches the search. */
+fun modelSections(models: List<AiModel>, query: String): List<Pair<String, List<AiModel>>> {
+    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+    if (words.isNotEmpty()) {
+        val found = models.filter { m -> words.all { it in m.name.lowercase() || it in m.id.lowercase() } }
+        return if (found.isEmpty()) emptyList() else listOf("Results" to found)
+    }
+    val (free, paid) = models.partition { it.free }
+    val (latest, rest) = paid.partition { it.latest && ':' !in it.id && it.estimate != null }
+    return listOf(
+        "Newest from each maker, cheapest first" to latest.sortedBy { it.estimate },
+        "Free, with daily limits" to free.sortedBy { it.name.lowercase() },
+        "All models" to rest.sortedBy { it.name.lowercase() },
+    ).filter { it.second.isNotEmpty() }
+}
+
+fun costLabel(dollars: Double): String =
+    if (dollars < 0.001) "under 0.1¢" else "%.1f¢".format(dollars * 100)

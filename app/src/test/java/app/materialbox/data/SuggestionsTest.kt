@@ -13,7 +13,7 @@ import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.stremio.StremioClient
 import app.materialbox.data.stremio.StremioManifest
-import app.materialbox.ui.screens.modelSections
+import app.materialbox.data.ai.modelSections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -150,7 +150,7 @@ class SuggestionsTest {
         w.code = 401
         assertThrows(AiException::class.java) { runBlocking { w.repo.saveKey("sk-test") } }
         // Another profile starts with its own, empty, list.
-        w.store.edit { it["sync_profile"] = "kid" }
+        w.store.edit { it["sync_profile"] = "kid"; it.remove("ai_suggestions") }
         assertEquals(emptyList<Any>(), withTimeout(10_000) { w.repo.saved.first { it != null && it.rows.isEmpty() } }!!.rows)
     }
 
@@ -194,11 +194,23 @@ class SuggestionsTest {
         assertEquals("pokemon and friends", TitleMatch.normalize("Pokémon & Friends!"))
     }
 
-    @Test fun theKeyIsOnlyBackedUpOnRequestAndNeverSynced() {
+    @Test fun suggestionsFromTheOldFileAreAdoptedOnce() = runBlocking {
+        java.io.File(tmp.root, "suggestions_local.json").writeText("""{"at":5,"modelName":"Old","rows":[{"heading":"For you","picks":[]}]}""")
+        val w = World("")
+        assertEquals("Old", withTimeout(10_000) { w.repo.saved.first { it != null && it.at > 0 }!!.modelName })
+        assertTrue("so they sync", "ai_suggestions" in w.store.data.value)
+    }
+
+    @Test fun storedSuggestionsStayUnderTheServersLimit() = runBlocking {
+        val w = World("")
+        repeat(130) { w.repo.decline(title("id-$it", "A rather long title for number $it ".repeat(12))) }
+        val stored = w.store.data.value["ai_suggestions"] as String
+        assertTrue(kotlinx.serialization.json.JsonPrimitive(stored).toString().length <= 64 * 1024)
+        assertTrue("number 129" in stored)
+    }
+
+    @Test fun theKeyIsBackedUpOnlyOnRequest() {
         assertFalse(Backup.included(SuggestionsRepository.KEY_PREF, includeKeys = false))
         assertTrue(Backup.included(SuggestionsRepository.KEY_PREF, includeKeys = true))
-        app.materialbox.data.sync.SyncScope.entries.forEach {
-            assertFalse(SuggestionsRepository.KEY_PREF in app.materialbox.data.sync.SyncCodec.settings(it))
-        }
     }
 }

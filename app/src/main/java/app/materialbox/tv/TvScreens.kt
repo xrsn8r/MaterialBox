@@ -1,5 +1,25 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.foundation.shape.CircleShape
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import app.materialbox.ui.components.UiState
+import app.materialbox.data.ai.Pick
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.Icons
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.sp
 import app.materialbox.data.sync.SyncManager
 import app.materialbox.data.sync.SignInCode
@@ -33,7 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,8 +79,26 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val recent by container.settings.recentSearches.collectAsStateWithLifecycle(initialValue = emptyList())
     // No automatic focus on the box: that would pop up the keyboard. Select it and press OK to type.
+    val focus = LocalFocusManager.current
+    val suggestions = container.suggestions
+    val canAsk by suggestions.ready.collectAsStateWithLifecycle(initialValue = false)
+    var answer by remember { mutableStateOf<UiState<List<Pick>>?>(null) }
+    var asking by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    fun ask() {
+        asking?.cancel()
+        answer = UiState.Loading
+        asking = scope.launch {
+            answer = try { UiState.Ready(suggestions.ask(query.trim())) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { UiState.Error(suggestions.reason(e)) }
+        }
+    }
+    if (answer != null) BackHandler { asking?.cancel(); answer = null }
     // Searches a moment after typing stops: the TV keyboard is slow, so this avoids a search per letter.
     LaunchedEffect(query) {
+        asking?.cancel()
+        answer = null
         if (query.isBlank()) { results = null; return@LaunchedEffect }
         delay(700)
         error = null
@@ -71,12 +108,24 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 80.dp)) {
         item {
-            OutlinedTextField(
+            Text("Search", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = TvSideMargin, bottom = 12.dp))
+            TextField(
                 query, { query = it },
-                placeholder = { Text("Search movies, shows and anime") },
+                placeholder = { Text(if (canAsk) "Titles, or what you're in the mood for" else "Movies, shows and anime") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 singleLine = true,
+                shape = CircleShape,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.padding(horizontal = TvSideMargin).width(560.dp),
+                // Down always leaves the box; some remotes would only move the text cursor.
+                modifier = Modifier.padding(horizontal = TvSideMargin).width(560.dp).onPreviewKeyEvent {
+                    it.key == Key.DirectionDown && it.type == KeyEventType.KeyDown && focus.moveFocus(FocusDirection.Down)
+                },
             )
             Spacer(Modifier.height(20.dp))
         }
@@ -87,6 +136,22 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
                 }
             }
         }
+        // Stays put (only its label changes), so focus isn't lost while the answer is on its way.
+        if (canAsk && query.trim().length >= 3) item(key = "ask") {
+            val label = when (answer) { UiState.Loading -> "Finding titles that fit…"; null -> "Ask AI for “${query.trim()}”"; else -> "Ask again" }
+            Row(Modifier.padding(start = TvSideMargin, bottom = 20.dp)) { TvButton(label, Icons.Rounded.AutoAwesome) { if (answer != UiState.Loading) ask() } }
+        }
+        when (val a = answer) {
+            is UiState.Error -> item { Text(a.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = TvSideMargin)) }
+            is UiState.Ready -> {
+                if (a.data.isEmpty()) item { Text("Your addons don't have the titles the model suggested. Try describing it another way.", modifier = Modifier.padding(horizontal = TvSideMargin)) }
+                items(a.data, key = { "pick:${it.item.id}" }) { p ->
+                    Box(Modifier.padding(horizontal = TvSideMargin, vertical = 6.dp)) { TvPickCard(p) { onOpen(p.item) } }
+                }
+            }
+            else -> Unit
+        }
+        if (answer != null) return@LazyColumn
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = TvSideMargin)) } }
         results?.let { rows ->
             if (rows.all { it.items.isEmpty() }) item { Text("Nothing found for \"$query\"", modifier = Modifier.padding(horizontal = TvSideMargin)) }
@@ -167,8 +232,8 @@ fun SignInForm(onDone: () -> Unit = {}) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("On your phone, open Settings → Accounts → Sign in a device and enter:", style = MaterialTheme.typography.bodyLarge)
             Text(
-                c.code, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold,
-                letterSpacing = 6.sp, color = MaterialTheme.colorScheme.primary,
+                c.code, style = MaterialTheme.typography.displayMedium,
+                letterSpacing = 6.sp,
             )
             Text(
                 "You can also enter it on your server's web page. Waiting for approval…",
@@ -229,7 +294,7 @@ fun SignInForm(onDone: () -> Unit = {}) {
 fun TvWelcome(onSkip: () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
         Column(Modifier.width(520.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Welcome to MaterialBox", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text("Welcome to MaterialBox", style = MaterialTheme.typography.headlineMedium)
             Text(
                 "Sign in to your MaterialBox server to bring your profiles, addons, watchlist and progress to this TV.",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -277,7 +342,7 @@ internal fun TvWatchTogether() {
             }
         }
         else -> {
-            Text("Room ${r.code.chunked(3).joinToString(" ")}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            Text("Room ${r.code.chunked(3).joinToString(" ")}", style = MaterialTheme.typography.displaySmall)
             Line("In the room", r.members.joinToString { it.name })
             TvButton("Leave room") { live.leaveRoom() }
         }

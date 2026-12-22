@@ -1,5 +1,8 @@
 package app.materialbox.desktop.ui
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import app.materialbox.desktop.AppContainer
 import app.materialbox.data.TmdbArt
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -38,14 +41,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +65,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.materialbox.data.NoAddonsException
@@ -123,6 +122,13 @@ fun HomeScreen(nav: Nav) {
     val rows = arrangeByOrder(allRows, rowOrder) { it.key }.filter { it.key !in rowsHidden }
     val featured = featuredItems(allRows.filter { it.key !in heroHidden })
 
+    val aiReady by c.suggestions.ready.collectAsState(false)
+    val aiOnHome by c.suggestions.onHome.collectAsState(false)
+    val aiSaved by c.suggestions.saved.collectAsState()
+    val aiStatus by c.suggestions.status.collectAsState()
+    // Once Home has settled (and a sync has had time to finish), see whether new suggestions are due.
+    if (aiReady && aiOnHome) LaunchedEffect(Unit) { delay(8_000); c.suggestions.refreshIfDue() }
+
     when {
         HomeState.error == "NO_ADDONS" -> Empty("Add an addon to get started", "MaterialBox shows catalogs, details and streams from your Stremio addons, such as AIOStreams. Add one in Settings, or sign in to your server to bring your addons across.") {
             Button(onClick = { nav.go(Tab.SETTINGS) }) { Text("Open Settings") }
@@ -140,6 +146,7 @@ fun HomeScreen(nav: Nav) {
                     }
                 }
             }
+            if (aiReady && aiOnHome) suggestionRows(aiSaved, aiStatus, nav::open) { nav.forYou = true }
             items(rows, key = { it.key }) { row ->
                 ScrollRow(row.title, row.items, key = { it.id }) { PosterCard(it) { nav.open(it) } }
             }
@@ -200,7 +207,7 @@ internal fun HeroCarousel(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
 fun Empty(title: String, body: String, action: @Composable () -> Unit = {}) {
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Column(Modifier.widthIn(max = 520.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.headlineSmall)
             Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Spacer(Modifier.height(4.dp))
             action()
@@ -218,8 +225,10 @@ fun SearchScreen(nav: Nav) {
     val recent by c.settings.recentSearches.collectAsState(emptyList())
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val canAsk by c.suggestions.ready.collectAsState(false)
     fun search(q: String) {
         val text = q.trim(); if (text.isEmpty()) return
+        SearchState.closeAnswer()
         query = text; SearchState.query = text; SearchState.loading = true
         scope.launch {
             c.settings.addRecentSearch(text)
@@ -230,28 +239,33 @@ fun SearchScreen(nav: Nav) {
         }
     }
     Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = TopBarHeight)) {
-        OutlinedTextField(
-            query, { query = it }, Modifier.widthIn(max = 640.dp).fillMaxWidth().focusRequester(focus)
-                .onEnter { search(query) },
-            placeholder = { Text("Search anime, shows and movies") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
-            singleLine = true, shape = CircleShape,
+        ScreenTitle("Search")
+        SearchField(
+            query, { query = it; SearchState.closeAnswer() },
+            if (canAsk) "Titles, or what you're in the mood for" else "Anime, movies and series",
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().focusRequester(focus).onEnter { search(query) },
         )
+        if (canAsk && SearchState.answer == null && query.trim().length >= 3) NoteCard(
+            "Ask AI", "“${query.trim()}”", Modifier.padding(top = 12.dp).widthIn(max = 640.dp),
+        ) { SearchState.ask(c, query.trim()) }
         Spacer(Modifier.height(16.dp))
+        SearchState.answer?.let {
+            AnswerPage(it, onRetry = { SearchState.ask(c, query.trim()) }, onOpen = nav::open)
+            return@Column
+        }
         val results = SearchState.results
         if (results == null || query.isBlank()) {
             if (recent.isNotEmpty()) {
-                Text("Recent searches", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Recent searches", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    recent.forEach { AssistChip(onClick = { search(it) }, label = { Text(it) }) }
+                    recent.forEach { Pill(false, it) { search(it) } }
                 }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(null to "All", MediaKind.MOVIE to "Movies", MediaKind.SERIES to "Series", MediaKind.ANIME to "Anime").forEach { (k, label) ->
-                    FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(label) })
+                    Pill(kind == k, label) { kind = k }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -261,7 +275,7 @@ fun SearchScreen(nav: Nav) {
                 else -> {
                     val shown = results.filter { kind == null || it.kind == kind }
                     if (shown.isEmpty()) Text("Nothing found for “$query”.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    LazyVerticalGrid(GridCells.Adaptive(200.dp), contentPadding = PaddingValues(bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    LazyVerticalGrid(GridCells.Adaptive(200.dp), contentPadding = PaddingValues(bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         items(shown, key = { it.id }) { PosterCard(it) { nav.open(it) } }
                     }
                 }
@@ -275,6 +289,23 @@ private object SearchState {
     var results by mutableStateOf<List<MediaItem>?>(null)
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    /** The AI's picks for a question; null while showing normal results. */
+    var answer by mutableStateOf<Answer?>(null)
+    private var asking: Job? = null
+
+    fun ask(c: AppContainer, question: String) {
+        query = question
+        asking?.cancel()
+        answer = Answer.Loading
+        asking = c.scope.launch {
+            c.settings.addRecentSearch(question)
+            answer = try { Answer.Ready(c.suggestions.ask(question)) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Answer.Failed(c.suggestions.reason(e)) }
+        }
+    }
+
+    fun closeAnswer() { asking?.cancel(); answer = null }
 }
 
 fun Modifier.onEnter(action: () -> Unit) = onPreviewKeyEvent { e ->
@@ -294,7 +325,8 @@ fun LibraryScreen(nav: Nav) {
         Empty("Your library is empty", "Titles you start watching and ones you save to your watchlist show up here, and sync with your other devices.")
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = TopBarHeight + 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = TopBarHeight, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        item { ScreenTitle("Library", Modifier.padding(horizontal = PageMargin)) }
         if (cont.isNotEmpty()) item {
             ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
                 ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
@@ -336,7 +368,7 @@ private fun HeroTitle(item: MediaItem) {
             onError = { failed = true },
         )
     } else {
-        Text(item.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 2)
+        Text(item.title, style = MaterialTheme.typography.displaySmall, maxLines = 2)
     }
 }
 

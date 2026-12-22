@@ -5,7 +5,6 @@ import app.materialbox.data.LibraryRepository
 import app.materialbox.data.PrefStore
 import app.materialbox.data.booleanKey
 import app.materialbox.data.model.MediaItem
-import app.materialbox.data.remove
 import app.materialbox.data.set
 import app.materialbox.data.stringKey
 import app.materialbox.data.value
@@ -24,20 +23,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import app.materialbox.data.get
 import java.io.File
 import java.io.IOException
 
 /**
  * Suggestions from a model of the user's choice, through their own OpenRouter account. Nothing is
- * sent until there is both a key and a model. The key isn't synced to other devices, and
- * backups only hold it when API keys are included.
+ * sent until there is both a key and a model. The key, model and
+ * suggestions sync through the user's own server; backups only hold the key when API keys are included.
  */
 class SuggestionsRepository(
     private val store: PrefStore,
@@ -53,6 +52,7 @@ class SuggestionsRepository(
     private val modelPref = stringKey("openrouter_model")
     private val homePref = booleanKey("ai_on_home")
     private val autoPref = booleanKey("ai_auto_refresh")
+    private val savedPref = stringKey("ai_suggestions")
     private val profilePref = stringKey("sync_profile")
 
     /** Each profile has its own suggestions. */
@@ -80,21 +80,23 @@ class SuggestionsRepository(
     val onHome: Flow<Boolean> = store.value(homePref).map { it ?: true }
     val autoRefresh: Flow<Boolean> = store.value(autoPref).map { it ?: true }
 
-    private val files = Mutex()
-    private val changes = MutableStateFlow(0)
-    /** The current profile's suggestions; null until they've been read. */
-    val saved: StateFlow<Saved?> = combine(store.value(profilePref), changes) { profile, _ -> read(profile) }
-        .stateIn(scope, SharingStarted.Lazily, null)
+    /** The current profile's suggestions; null until they've been read. They sync, so one refresh serves every device. */
+    val saved: StateFlow<Saved?> = store.value(savedPref).map { decode(it) }.stateIn(scope, SharingStarted.Lazily, null)
+
+    init {
+        // 1.15.0 kept each profile's suggestions in a file on the phone.
+        scope.launch { store.value(profilePref).collect(::adoptFile) }
+    }
 
     private val _status = MutableStateFlow<Status>(Status.Idle)
     val status: StateFlow<Status> = _status
     private var lastFailure = 0L
 
-    /** Saves the key once OpenRouter accepts it (blank removes it). Throws with the reason if not. */
+    /** Saves the key once OpenRouter accepts it (blank removes it, on every device). Throws with the reason if not. */
     suspend fun saveKey(key: String) {
         val k = key.trim()
         if (k.isNotEmpty()) client.checkKey(k)
-        store.edit { if (k.isEmpty()) it.remove(keyPref) else it[keyPref] = k }
+        store.edit { it[keyPref] = k }
         _status.value = Status.Idle
     }
 
@@ -133,7 +135,7 @@ class SuggestionsRepository(
         if (!ready.first() || !onHome.first() || now() - lastFailure < RETRY_AFTER) return
         val taste = taste()
         if (!taste.enough) return
-        val last = read(profile())
+        val last = stored()
         val due = last.at == 0L || (autoRefresh.first() && now() - last.at >= DAY && taste.fingerprint != last.fingerprint)
         if (due) refresh()
     }
@@ -146,10 +148,10 @@ class SuggestionsRepository(
     }
 
     /** "Not interested": gone from the list, and the model is told next time. */
-    suspend fun decline(item: MediaItem) = change(profile()) { s ->
+    suspend fun decline(item: MediaItem) = change { s ->
         s.copy(
             rows = s.rows.map { r -> r.copy(picks = r.picks.filterNot { it.item.id == item.id }) }.filter { it.picks.isNotEmpty() },
-            declined = (s.declined.filterNot { it.id == item.id } + item.copy(description = null)).takeLast(MAX_DECLINED),
+            declined = (s.declined.filterNot { it.id == item.id } + MediaItem(item.id, item.type, item.kind, item.title, year = item.year)).takeLast(MAX_DECLINED),
         )
     }
 
@@ -160,7 +162,6 @@ class SuggestionsRepository(
     }
 
     private suspend fun generate() {
-        // Whoever is watching when it starts gets the result, even if the profile changes meanwhile.
         val profile = profile()
         val taste = taste()
         if (!taste.enough) throw AiException("Watch or save a few titles first, so there's something to go on.")
@@ -170,7 +171,8 @@ class SuggestionsRepository(
         val shown = rows.map { r -> r.copy(picks = r.picks.filter { seen.add(it.item.id) }) }.filter { it.picks.size >= MIN_ROW }
             .mapIndexed { i, r -> if (i == 0) r.copy(heading = "For you") else r.copy(heading = r.heading.trim().take(40).ifEmpty { "More for you" }) }
         if (shown.isEmpty()) throw AiException("Your addons didn't have enough of the suggested titles. Try again, or choose another model.")
-        change(profile) { it.copy(rows = shown, at = now(), modelName = model?.name.orEmpty(), cost = cost, fingerprint = taste.fingerprint) }
+        // Another profile may have been opened meanwhile; these aren't theirs.
+        if (profile() == profile) change { it.copy(rows = shown, at = now(), modelName = model?.name.orEmpty(), cost = cost, fingerprint = taste.fingerprint) }
     }
 
     private suspend fun query(system: String, user: String, taste: Taste): Pair<List<PickRow>, Double?> {
@@ -194,32 +196,43 @@ class SuggestionsRepository(
         return rows to answer.cost
     }
 
-    private suspend fun taste() = Taste(library.log.first(), library.watchlist.first(), library.continueHidden.first(), read(profile()).declined)
+    private suspend fun taste() = Taste(library.log.first(), library.watchlist.first(), library.continueHidden.first(), stored().declined)
+
+    private suspend fun stored(): Saved = decode(store.value(savedPref).first())
 
     private suspend fun profile(): String? = store.value(profilePref).first()
 
-    private fun file(profile: String?) = File(dir, "suggestions_${(profile ?: "local").filter { it.isLetterOrDigit() || it == '-' }}.json")
+    private fun decode(raw: String?): Saved = raw?.let { runCatching { json.decodeFromString(Saved.serializer(), it) }.getOrNull() } ?: Saved()
 
-    private suspend fun read(profile: String?): Saved = files.withLock {
-        withContext(Dispatchers.IO) {
-            runCatching { json.decodeFromString(Saved.serializer(), file(profile).readText()) }.getOrElse { Saved() }
+    /** What's stored, kept under the sync server's limit for one value. */
+    private fun encode(s: Saved): String {
+        var fit = s
+        while (true) {
+            val text = json.encodeToString(Saved.serializer(), fit)
+            if (JsonPrimitive(text).toString().length <= MAX_STORED || fit.rows.isEmpty()) return text
+            fit = if (fit.declined.size > 20) fit.copy(declined = fit.declined.drop(20)) else fit.copy(rows = fit.rows.dropLast(1))
         }
     }
 
-    private suspend fun change(profile: String?, block: (Saved) -> Saved) {
-        val updated = block(read(profile))
-        files.withLock {
-            withContext(Dispatchers.IO) {
-                val tmp = File(dir, file(profile).name + ".tmp")
-                tmp.writeText(json.encodeToString(Saved.serializer(), updated))
-                tmp.renameTo(file(profile))
-            }
-        }
-        changes.value++
+    private suspend fun change(block: (Saved) -> Saved) = store.edit { it[savedPref] = encode(block(decode(it[savedPref]))) }
+
+    private suspend fun adoptFile(profile: String?) = withContext(Dispatchers.IO) {
+        val file = File(dir, "suggestions_${(profile ?: "local").filter { it.isLetterOrDigit() || it == '-' }}.json")
+        val old = runCatching { file.readText() }.getOrNull() ?: return@withContext
+        val read = decode(old)
+        if (read.at > 0) store.edit { if (it[savedPref] == null) it[savedPref] = encode(read) }
+        file.delete()
     }
 
     companion object {
         const val KEY_PREF = "openrouter_key"
+        const val ABOUT = "Get suggestions from an AI model you choose, through your own OpenRouter account. They're based on what " +
+            "you've watched and saved, and only titles your addons have are shown."
+        const val PRIVACY = "Each refresh and each question sends the titles you've watched, saved and turned down to OpenRouter and the " +
+            "model's provider. Your name, profiles and addons aren't sent. Every profile uses this key. With a MaterialBox account, the key, " +
+            "model and suggestions sync to your other devices through your own server."
+        const val KEYS_URL = "https://openrouter.ai/settings/keys"
+        private const val MAX_STORED = 56_000
         private const val DAY = 24 * 60 * 60 * 1000L
         private const val RETRY_AFTER = 60 * 60 * 1000L
         private const val LOOKUPS = 4

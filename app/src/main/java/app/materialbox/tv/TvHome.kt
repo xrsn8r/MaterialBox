@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -53,8 +55,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.text.style.TextAlign
 
-/** What the hero shows: the focused title, with optional extra line (e.g. the episode). */
-data class TvFeature(val item: MediaItem, val subtitle: String? = null)
+/** What the hero shows: the focused title, with optional extra line (e.g. the episode) and a note in place of the description. */
+data class TvFeature(val item: MediaItem, val subtitle: String? = null, val note: String? = null)
 
 @Composable
 fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
@@ -69,6 +71,16 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
 
     val continueWatching = remember(history, hiddenContinue) {
         history.filter { it.progress <= 0.95f && it.item.id !in hiddenContinue }.take(20) // anything started, like the phone
+    }
+    // AI suggestions, under Continue watching like on the phone.
+    val suggestions = container.suggestions
+    val aiReady by suggestions.ready.collectAsStateWithLifecycle(initialValue = false)
+    val aiOnHome by suggestions.onHome.collectAsStateWithLifecycle(initialValue = false)
+    val aiSaved by suggestions.saved.collectAsStateWithLifecycle()
+    val aiRows = if (aiReady && aiOnHome) aiSaved?.rows.orEmpty() else emptyList()
+    if (aiReady && aiOnHome) LifecycleStartEffect(Unit) {
+        val check = lifecycleScope.launch { delay(8_000); suggestions.refreshIfDue() }
+        onStopOrDispose { check.cancel() }
     }
     val catalogRows = when (val s = rows) {
         is UiState.Ready -> {
@@ -127,7 +139,15 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
                             Spacer(Modifier.height(20.dp))
                         }
                     }
-                    val offset = if (continueWatching.isNotEmpty()) 1 else 0
+                    val first = if (continueWatching.isNotEmpty()) 1 else 0
+                    itemsIndexed(aiRows, key = { i, _ -> "ai:$i" }) { i, row ->
+                        TvRow(row.heading, row.picks, key = { it.item.id },
+                            onRowFocus = { scope.launch { listState.animateScrollToItem(i + first) } }) { pick ->
+                            TvPosterCard(pick.item, onFocus = { focused = TvFeature(pick.item, note = pick.reason.ifBlank { null }) }, onClick = { onOpen(pick.item) })
+                        }
+                        Spacer(Modifier.height(20.dp))
+                    }
+                    val offset = first + aiRows.size
                     itemsIndexed(catalogRows, key = { _, r -> r.key }) { i, row ->
                         TvRow(row.title, row.items, key = { it.id },
                             onRowFocus = { scope.launch { listState.animateScrollToItem(i + offset) } }) { item ->
@@ -218,7 +238,7 @@ private fun TvHeroText(feature: TvFeature?, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(6.dp))
             Text(meta.joinToString("  •  "), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        item.description?.let {
+        (feature.note ?: item.description)?.let {
             Spacer(Modifier.height(10.dp))
             Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(460.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

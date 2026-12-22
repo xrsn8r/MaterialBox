@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import app.materialbox.data.ai.Pick
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -35,7 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,7 +57,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -100,18 +100,19 @@ private fun focusModifier(shape: Shape, scale: Float, onFocus: (Boolean) -> Unit
 
 @Composable
 fun Modifier.tvFocus(
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape = MaterialTheme.shapes.large,
     scale: Float = 1.06f,
     onFocus: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ): Modifier = this.then(focusModifier(shape, scale, onFocus, onClick))
 
-/** A pill button for the remote: filled when [primary], tonal otherwise; inverts when focused. */
+/** A pill button for the remote: filled when [primary], softer when [selected] (a choice); inverts when focused. */
 @Composable
 fun TvButton(
     text: String,
     icon: ImageVector? = null,
     primary: Boolean = false,
+    selected: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -120,17 +121,19 @@ fun TvButton(
     val bg = when {
         focused -> cs.onSurface
         primary -> cs.primary
+        selected -> cs.secondaryContainer
         else -> cs.surfaceContainerHighest
     }
     val fg = when {
         focused -> cs.surface
         primary -> cs.onPrimary
+        selected -> cs.onSecondaryContainer
         else -> cs.onSurface
     }
     Row(
         modifier
-            .tvFocus(RoundedCornerShape(50), scale = 1.05f, onFocus = { focused = it }, onClick = onClick)
-            .background(bg, RoundedCornerShape(50))
+            .tvFocus(CircleShape, scale = 1.05f, onFocus = { focused = it }, onClick = onClick)
+            .background(bg, CircleShape)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -190,7 +193,7 @@ fun TvContinueCard(entry: WatchEntry, onFocus: () -> Unit, onClick: () -> Unit) 
 
 @Composable
 fun ProgressLine(progress: Float, modifier: Modifier = Modifier, height: Dp = 4.dp) {
-    Box(modifier.height(height).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.3f))) {
+    Box(modifier.height(height).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
         Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(height).background(MaterialTheme.colorScheme.primary))
     }
 }
@@ -210,7 +213,6 @@ fun <T> TvRow(
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = TvSideMargin, bottom = 8.dp),
         )
         CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll) {
@@ -246,6 +248,30 @@ fun TvMessage(title: String, body: String? = null, modifier: Modifier = Modifier
         if (body != null) {
             Spacer(Modifier.height(8.dp))
             Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** An AI suggestion as a card for the remote: poster, title and the reason for it. */
+@Composable
+fun TvPickCard(pick: Pick, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .tvFocus(scale = 1.02f, onFocus = { focused = it }, onClick = onClick)
+            .background(if (focused) cs.surfaceContainerHighest else cs.surfaceContainerHigh)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        AsyncImage(
+            pick.item.poster, null, contentScale = ContentScale.Crop,
+            modifier = Modifier.width(56.dp).height(84.dp).clip(MaterialTheme.shapes.medium).background(cs.surfaceContainerHighest),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(listOfNotNull(pick.item.title, pick.item.year).joinToString("  ·  "), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (pick.reason.isNotBlank()) Text(pick.reason, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

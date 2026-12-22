@@ -1,5 +1,19 @@
 package app.materialbox.desktop.ui
 
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -66,8 +80,48 @@ fun MaterialBoxTheme(mode: ThemeMode, pureBlack: Boolean, accent: Accent = Accen
     val dark = when (mode) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.DARK -> true; ThemeMode.LIGHT -> false }
     val scheme = remember(dark, pureBlack, accent) {
         val s = schemeFor(accent.seed.toInt(), dark)
-        if (dark && pureBlack) s.copy(background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0E0D10))
-        else s
+        if (dark && pureBlack) s.pureBlack() else s
     }
-    MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
+    MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
+}
+
+/** True black behind everything, with the same few steps of grey for cards and controls as the phone. */
+private fun ColorScheme.pureBlack(): ColorScheme {
+    val ref = Hct.fromInt(surfaceContainer.toArgb())
+    fun tone(t: Double) = Color(Hct.from(ref.hue, ref.chroma.coerceAtMost(8.0), t).toInt())
+    return copy(
+        background = Color.Black, surface = Color.Black, surfaceDim = Color.Black, surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = tone(6.0), surfaceContainer = tone(8.0), surfaceContainerHigh = tone(11.0),
+        surfaceContainerHighest = tone(16.0), surfaceBright = tone(20.0), surfaceVariant = tone(16.0), inverseOnSurface = Color.Black,
+    )
+}
+
+/** The same corners as the phone (docs/DESIGN.md): 12dp thumbnails, 20dp cards and posters, 28dp dialogs. */
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp),
+)
+
+/** Headings in bold DM Sans, body text in the system font, like the phone. */
+private val AppTypography: Typography = Typography().let { b ->
+    val font = FontFamily(Font("font/dm_sans_semibold.ttf", FontWeight.SemiBold), Font("font/dm_sans_bold.ttf", FontWeight.Bold))
+    fun TextStyle.header() = copy(fontFamily = font, fontWeight = FontWeight.Bold)
+    b.copy(
+        displayLarge = b.displayLarge.header(), displayMedium = b.displayMedium.header(), displaySmall = b.displaySmall.header(),
+        headlineLarge = b.headlineLarge.header(), headlineMedium = b.headlineMedium.header(), headlineSmall = b.headlineSmall.header(),
+        titleLarge = b.titleLarge.header(),
+    )
+}
+
+/** The soft nine-lobed shape the phone uses for people; nothing else uses it. */
+val PersonShape: Shape = GenericShape { size, _ ->
+    val c = Offset(size.width / 2, size.height / 2)
+    val r = size.minDimension / 2
+    for (i in 0..180) {
+        val a = i / 180.0 * 2 * PI - PI / 2
+        val d = r * (0.95 + 0.05 * cos(9 * (a + PI / 2)))
+        val x = (c.x + d * cos(a)).toFloat(); val y = (c.y + d * sin(a)).toFloat()
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
 }

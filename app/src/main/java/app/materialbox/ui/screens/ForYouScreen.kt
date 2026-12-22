@@ -2,6 +2,7 @@
 
 package app.materialbox.ui.screens
 
+import app.materialbox.data.ai.costLabel
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -144,9 +145,6 @@ internal fun RefreshLine(saved: Saved, status: Status, onRefresh: () -> Unit, mo
         else FilledTonalButton(onClick = onRefresh, shapes = ButtonDefaults.shapes()) { Text("Refresh") }
     }
 }
-
-internal fun costLabel(dollars: Double): String =
-    if (dollars < 0.001) "under 0.1¢" else "%.1f¢".format(dollars * 100)
 
 /** One suggestion as a card: poster, title and the reason for it. */
 @Composable

@@ -1,7 +1,5 @@
 package app.materialbox.desktop.ui
 
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
@@ -52,26 +49,14 @@ import app.materialbox.data.sync.SyncManager
 import app.materialbox.data.sync.SyncProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.ImageShader
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.TileMode
-import java.util.Random
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** First launch: sign in to the server (with a code, or the password), or skip and add addons by hand. */
 @Composable
 fun Welcome(onSkip: () -> Unit) {
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Column(Modifier.width(520.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Welcome to MaterialBox", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text("Welcome to MaterialBox", style = MaterialTheme.typography.headlineMedium)
             Text(
                 "Sign in to your MaterialBox server to bring your profiles, addons, watchlist and progress to this computer.",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -108,7 +93,7 @@ fun SignInForm() {
     code?.let { c ->
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("On your phone, open Settings → Accounts → Sign in a device and enter:")
-            Text(c.code, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, letterSpacing = 6.sp, color = MaterialTheme.colorScheme.primary)
+            Text(c.code, style = MaterialTheme.typography.displayMedium, letterSpacing = 6.sp)
             Text("Or enter it on your server's web page. Waiting for approval…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { code = null }) { Text("Cancel") }
         }
@@ -149,9 +134,9 @@ fun ProfilePicker(profiles: List<SyncProfile>, current: String?, onDone: () -> U
     var locked by remember { mutableStateOf<SyncProfile?>(null) }
     fun choose(p: SyncProfile) = scope.launch { sync.switchTo(p); onDone() }
     Box(Modifier.fillMaxSize(), Alignment.Center) {
-        GradientGrainBackground(profiles.map { Color(it.color) })
+        ProfileLight(Color((locked ?: profiles.firstOrNull { it.id == current } ?: profiles.first()).color))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(36.dp)) {
-            Text("Who's watching?", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+            Text("Who's watching?", style = MaterialTheme.typography.displaySmall)
             val l = locked
             if (l != null) PinPad(l, onCancel = { locked = null }) { choose(l) }
             else Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
@@ -164,8 +149,8 @@ fun ProfilePicker(profiles: List<SyncProfile>, current: String?, onDone: () -> U
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
-                            Modifier.size(112.dp).clip(CircleShape).background(Color(p.color))
-                                .then(if (p.id == current) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+                            Modifier.size(112.dp).clip(PersonShape).background(Color(p.color))
+                                .then(if (p.id == current) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, PersonShape) else Modifier),
                             Alignment.Center,
                         ) {
                             Text(p.name.take(1).uppercase(), fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Color.Black.copy(alpha = 0.75f))
@@ -207,52 +192,17 @@ private fun PinPad(profile: SyncProfile, onCancel: () -> Unit, onUnlocked: () ->
 }
 
 
-/** A slowly drifting mesh of soft colour blobs (from the profiles' colours) with film grain on top, like the phone. */
+/** One soft light from the top in the profile's colour, like the phone. It doesn't move. */
 @Composable
-private fun GradientGrainBackground(colors: List<Color>) {
+private fun ProfileLight(color: Color) {
     val bg = MaterialTheme.colorScheme.background
-    val dark = bg.luminance() < 0.5f
-    val palette = (colors.distinct() + MaterialTheme.colorScheme.primary + MaterialTheme.colorScheme.tertiary).take(4)
-    val t by rememberInfiniteTransition(label = "mesh").animateFloat(
-        0f, (2 * Math.PI).toFloat(),
-        infiniteRepeatable(
-            tween(24_000, easing = LinearEasing),
-            RepeatMode.Restart,
-        ),
-        label = "t",
-    )
-    val grain = remember { grainBrush() }
+    val glow = if (bg.luminance() < 0.5f) 0.22f else 0.16f
     Canvas(Modifier.fillMaxSize()) {
-        drawRect(bg)
-        val w = size.width; val h = size.height
-        val r = maxOf(w, h) * 0.42f
-        val anchors = listOf(Offset(0.05f, 0.12f), Offset(0.98f, 0.34f), Offset(0.1f, 0.78f), Offset(0.92f, 1.02f))
-        palette.forEachIndexed { i, c ->
-            val a = anchors[i % anchors.size]
-            val speed = 1f + i * 0.35f
-            val center = Offset(
-                w * (a.x + 0.12f * cos(t * speed + i * 1.7f)),
-                h * (a.y + 0.08f * sin(t * speed + i * 2.3f)),
-            )
-            val alpha = if (dark) 0.34f else 0.32f
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = alpha), c.copy(alpha = 0f)), center, r), r, center)
-        }
-        drawRect(Brush.radialGradient(listOf(Color.Transparent, bg.copy(alpha = if (dark) 0.9f else 0.5f)), Offset(w / 2, h / 2), maxOf(w, h) * 0.7f))
-        drawRect(grain, alpha = if (dark) 0.12f else 0.08f, blendMode = BlendMode.Overlay)
+        drawRect(
+            Brush.radialGradient(
+                0f to color.copy(alpha = glow), 0.5f to color.copy(alpha = glow * 0.35f), 1f to color.copy(alpha = 0f),
+                center = Offset(size.width / 2, 0f), radius = maxOf(size.width, size.height) * 0.62f,
+            ),
+        )
     }
-}
-
-/** A small tile of random grey noise, repeated across the screen. */
-private fun grainBrush(): ShaderBrush {
-    val n = 160
-    val rnd = Random(7)
-    val bytes = ByteArray(n * n * 4)
-    for (i in 0 until n * n) {
-        val v = rnd.nextInt(256).toByte()
-        bytes[i * 4] = v; bytes[i * 4 + 1] = v; bytes[i * 4 + 2] = v; bytes[i * 4 + 3] = 0xFF.toByte()
-    }
-    val image = org.jetbrains.skia.Image.makeRaster(org.jetbrains.skia.ImageInfo.makeN32Premul(n, n), bytes, n * 4)
-    return ShaderBrush(
-        ImageShader(image.toComposeImageBitmap(), TileMode.Repeated, TileMode.Repeated),
-    )
 }

@@ -1,5 +1,8 @@
 package app.materialbox.tv
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.toShape
+import app.materialbox.ui.PersonShape
 import app.materialbox.player.Episodes
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.activity.compose.BackHandler
@@ -23,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
@@ -191,7 +193,7 @@ private fun DetailsBody(
             }
             if (scores.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
-                Text(scores.joinToString("   "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(scores.joinToString("   "), style = MaterialTheme.typography.labelLarge)
             }
             (details.description ?: extra.overview)?.let {
                 Spacer(Modifier.height(10.dp))
@@ -260,8 +262,8 @@ private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit) {
         color = when { focused -> cs.surface; selected -> cs.onSecondaryContainer; else -> cs.onSurfaceVariant },
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier
-            .tvFocus(RoundedCornerShape(50), scale = 1.05f, onFocus = { focused = it }, onClick = onClick)
-            .background(when { focused -> cs.onSurface; selected -> cs.secondaryContainer; else -> cs.surfaceContainerHigh }, RoundedCornerShape(50))
+            .tvFocus(CircleShape, scale = 1.05f, onFocus = { focused = it }, onClick = onClick)
+            .background(when { focused -> cs.onSurface; selected -> cs.secondaryContainer; else -> cs.surfaceContainerHigh }, CircleShape)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -278,7 +280,7 @@ private fun EpisodeCard(details: Details, ep: EpisodeItem, isWatched: Boolean, p
             if (art != null) AsyncImage(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (isWatched) {
                 Icon(Icons.Rounded.CheckCircle, "Watched", tint = Color.White,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp).background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50)))
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape))
             }
             if (progress != null && progress > 0.02f) {
                 ProgressLine(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp))
@@ -308,7 +310,7 @@ private fun StreamPanel(
         ) {
             Text(
                 if (details.movie != null) details.item.title else "${Episodes.label(details, episode)} · ${episode.title}",
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                style = MaterialTheme.typography.titleLarge, maxLines = 2,
             )
             Spacer(Modifier.height(12.dp))
             when {
@@ -346,8 +348,8 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, modifier: Modifi
     val cs = MaterialTheme.colorScheme
     Row(
         modifier.fillMaxWidth()
-            .tvFocus(RoundedCornerShape(16.dp), scale = 1.02f, onFocus = { focused = it }, onClick = onClick)
-            .background(if (focused) cs.surfaceContainerHighest else cs.surfaceContainer, RoundedCornerShape(16.dp))
+            .tvFocus(MaterialTheme.shapes.large, scale = 1.02f, onFocus = { focused = it }, onClick = onClick)
+            .background(if (focused) cs.surfaceContainerHighest else cs.surfaceContainerHigh, MaterialTheme.shapes.large)
             .heightIn(min = 64.dp)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -356,8 +358,8 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, modifier: Modifi
         Text(
             info.quality ?: "—",
             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-            color = cs.onPrimaryContainer,
-            modifier = Modifier.background(cs.primaryContainer, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+            color = cs.onSurface,
+            modifier = Modifier.background(cs.surfaceContainerHighest, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
         )
         Column(Modifier.weight(1f)) {
             Text(info.title ?: option.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -412,7 +414,7 @@ private fun TvExtraSections(details: Details, extra: ExtraInfo, onRelated: (Rela
         // Focusable so the remote can scroll down to it.
         Column(
             Modifier.padding(horizontal = TvSideMargin).width(720.dp)
-                .tvFocus(onClick = {}, shape = RoundedCornerShape(16.dp))
+                .tvFocus(onClick = {}, shape = MaterialTheme.shapes.large)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -438,10 +440,11 @@ private fun RelatedRow(titles: List<RelatedTitle>, onRelated: (RelatedTitle) -> 
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun CastCard(person: Person) {
     Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(88.dp).tvFocus(onClick = {}, shape = CircleShape)
+            Modifier.size(88.dp).tvFocus(onClick = {}, shape = PersonShape.toShape())
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {

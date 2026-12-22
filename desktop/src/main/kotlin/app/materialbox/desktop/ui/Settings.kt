@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -42,7 +41,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Button
@@ -55,9 +53,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -101,6 +96,7 @@ import kotlinx.coroutines.delay
 internal enum class SettingsCategory(val title: String, val hint: String) {
     APPEARANCE("Appearance", "Theme, colour, pure black"),
     HOME("Home screen", "Rows and banner"),
+    SUGGESTIONS("Suggestions", "AI picks through OpenRouter"),
     PLAYBACK("Playback", "mpv, streams, skipping, languages"),
     SUBTITLES("Subtitles", "Size, colour, edge"),
     ADDONS("Addons", "Catalogs and streams"),
@@ -112,19 +108,19 @@ internal enum class SettingsCategory(val title: String, val hint: String) {
 @Composable
 internal fun SettingsScreen(initial: SettingsCategory = SettingsCategory.APPEARANCE) {
     var selected by remember { mutableStateOf(initial) }
-    Row(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = TopBarHeight), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+    Row(Modifier.fillMaxSize().padding(start = PageMargin, end = PageMargin, top = TopBarHeight), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(Modifier.width(260.dp).verticalScroll(rememberScrollState()).padding(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, bottom = 12.dp))
+            ScreenTitle("Settings")
             SettingsCategory.entries.forEach { cat ->
                 val on = cat == selected
                 Surface(
                     onClick = { selected = cat },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = MaterialTheme.shapes.large,
                     color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(cat.title, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
+                        Text(cat.title, style = MaterialTheme.typography.titleMedium, color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
                         Text(cat.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -135,6 +131,7 @@ internal fun SettingsScreen(initial: SettingsCategory = SettingsCategory.APPEARA
                 when (selected) {
                     SettingsCategory.APPEARANCE -> item { Card("Appearance") { AppearanceSection() } }
                     SettingsCategory.HOME -> item { Card("Home screen") { HomeSection() } }
+                    SettingsCategory.SUGGESTIONS -> item { Card("Suggestions") { SuggestionsSection() } }
                     SettingsCategory.PLAYBACK -> {
                         item { Card("Player") { PlaybackSection() } }
                         item { Card("Streams") { StreamsSection() } }
@@ -157,7 +154,7 @@ internal fun SettingsScreen(initial: SettingsCategory = SettingsCategory.APPEARA
 }
 
 @Composable
-private fun SwitchRow(title: String, hint: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, hint: String?, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(title); if (hint != null) Hint(hint) }
         Switch(on, onChange)
@@ -167,7 +164,7 @@ private fun SwitchRow(title: String, hint: String?, on: Boolean, onChange: (Bool
 @Composable
 private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { o -> FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) }) }
+        options.forEach { o -> Pill(o == selected, label(o)) { onPick(o) } }
     }
 }
 
@@ -180,7 +177,7 @@ private fun HomeSection() {
     val heroHidden by c.settings.heroHidden.collectAsState(emptySet())
     val rows = arrangeByOrder(HomeState.rows.orEmpty(), order) { it.key }
     if (rows.isEmpty()) { Hint("Open Home once to load your catalogs, then arrange them here."); return }
-    Text("Rows", fontWeight = FontWeight.SemiBold)
+    Text("Rows", style = MaterialTheme.typography.titleMedium)
     Hint("Move rows up or down, and hide ones you don't want. Synced with your other devices.")
     rows.forEachIndexed { i, row ->
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -193,7 +190,7 @@ private fun HomeSection() {
             Switch(row.key !in hidden, { on -> scope.launch { c.settings.setRowShown(row.key, on) } })
         }
     }
-    Text("Banner", fontWeight = FontWeight.SemiBold)
+    Text("Banner", style = MaterialTheme.typography.titleMedium)
     Hint("Which catalogs feed the big banner at the top of Home.")
     rows.forEach { row ->
         SwitchRow(row.title, null, row.key !in heroHidden) { on -> scope.launch { c.settings.setInHero(row.key, on) } }
@@ -224,7 +221,7 @@ private fun StreamsSection() {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("AV1", "HEVC", "AVC", "VP9").forEach { codec ->
             val hide = codec in prefs.hiddenCodecs
-            FilterChip(selected = hide, onClick = { set(prefs.copy(hiddenCodecs = if (hide) prefs.hiddenCodecs - codec else prefs.hiddenCodecs + codec)) }, label = { Text(codec) })
+            Pill(hide, codec) { set(prefs.copy(hiddenCodecs = if (hide) prefs.hiddenCodecs - codec else prefs.hiddenCodecs + codec)) }
         }
     }
     SwitchRow("Cached only", "Hide streams your debrid service hasn't cached.", prefs.cachedOnly) { set(prefs.copy(cachedOnly = it)) }
@@ -255,7 +252,7 @@ private fun SubtitlesSection() {
     val scope = rememberCoroutineScope()
     val style by c.settings.subtitleStyle.collectAsState(SubtitleStyle())
     fun set(s: SubtitleStyle) = scope.launch { c.settings.setSubtitleStyle(s) }
-    Surface(Modifier.fillMaxWidth().height(120.dp), shape = RoundedCornerShape(16.dp), color = Color(0xFF2A2A2E)) {
+    Surface(Modifier.fillMaxWidth().height(120.dp), shape = MaterialTheme.shapes.large, color = Color(0xFF2A2A2E)) {
         Box(Modifier.fillMaxSize().padding(bottom = (style.bottomPercent * 1.2f).dp + 4.dp), Alignment.BottomCenter) {
             val text = "The quick brown fox"
             val size = (20 * style.sizePercent / 100f).sp
@@ -285,7 +282,7 @@ private fun TmdbSection() {
     val scope = rememberCoroutineScope()
     val tmdb by c.tmdb.settings.collectAsState(TmdbRepository.Settings("", true))
     val key = tmdb.key
-    Hint("Optional. With your own TMDB API key, MaterialBox shows title logos and sharper artwork. The key stays on this computer.")
+    Hint("Optional. With your own TMDB API key, MaterialBox shows title logos and sharper artwork. With a MaterialBox account, the key syncs through your own server.")
     var text by remember(key) { mutableStateOf(key) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text("TMDB API key") }, singleLine = true,
@@ -355,7 +352,7 @@ private fun SimklPinDialog(pin: SimklRepository.Pin, onDone: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(failure ?: "Open simkl.com/pin and enter this code (the button copies it and opens the page):")
-                Text(pin.userCode, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text(pin.userCode, style = MaterialTheme.typography.displaySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
                 if (failure == null) Hint("This closes by itself once you've entered it.")
             }
         },
@@ -375,7 +372,7 @@ private fun MdbListSection() {
     val scope = rememberCoroutineScope()
     val saved by c.mdblist.key.collectAsState("")
     var text by remember(saved) { mutableStateOf(saved) }
-    Hint("Optional. Adds Rotten Tomatoes, Metacritic, Letterboxd and other scores to details pages. Get a free key at mdblist.com → Preferences → API. The key stays on this computer.")
+    Hint("Optional. Adds Rotten Tomatoes, Metacritic, Letterboxd and other scores to details pages. Get a free key at mdblist.com → Preferences → API. With a MaterialBox account, the key syncs through your own server.")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text("MDBList API key") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation())
@@ -400,16 +397,16 @@ private fun MpvConfigSection() {
 
 @Composable
 private fun Card(title: String, content: @Composable () -> Unit) {
-    Surface(Modifier.widthIn(max = 820.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(Modifier.widthIn(max = 820.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.titleLarge)
             content()
         }
     }
 }
 
 @Composable
-private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun AccountSection() {
@@ -443,13 +440,13 @@ private fun AccountSection() {
         OutlinedButton(onClick = { scope.launch { c.sync.signOut() } }) { Text("Sign out") }
     }
     if (profiles.size > 1) {
-        Text("Profile", fontWeight = FontWeight.SemiBold)
+        Text("Profile", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             profiles.forEach { p ->
                 val active = p.id == state.profileId
                 Surface(
                     onClick = { if (!active && !p.locked) scope.launch { c.sync.switchTo(p) } }, shape = CircleShape,
-                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(14.dp).padding(0.dp)) { Surface(Modifier.fillMaxSize(), shape = CircleShape, color = Color(p.color)) {} }
@@ -461,7 +458,7 @@ private fun AccountSection() {
         if (profiles.any { it.locked && it.id != state.profileId }) Hint("To open a locked profile, restart the app and pick it on the “Who's watching?” screen.")
     }
     if (devices.isNotEmpty()) {
-        Text("Signed-in devices", fontWeight = FontWeight.SemiBold)
+        Text("Signed-in devices", style = MaterialTheme.typography.titleMedium)
         devices.forEach { d ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(d.name + if (d.current) " (this computer)" else "", Modifier.weight(1f))
@@ -508,13 +505,7 @@ private fun AppearanceSection() {
     val mode by c.settings.themeMode.collectAsState(ThemeMode.SYSTEM)
     val pureBlack by c.settings.pureBlack.collectAsState(false)
     val scope = rememberCoroutineScope()
-    SingleChoiceSegmentedButtonRow {
-        ThemeMode.entries.forEachIndexed { i, m ->
-            SegmentedButton(selected = mode == m, onClick = { scope.launch { c.settings.setThemeMode(m) } }, shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size)) {
-                Text(m.name.lowercase().replaceFirstChar { it.uppercase() })
-            }
-        }
-    }
+    Chips(ThemeMode.entries, mode, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) { scope.launch { c.settings.setThemeMode(it) } }
     val accentName by c.settings.accent.collectAsState("VIOLET")
     Text("Colour")
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -559,7 +550,7 @@ private fun PlaybackSection() {
         }) { Text("Choose…") }
         if (mpvPath.isNotBlank()) TextButton(onClick = { scope.launch { c.settings.setMpvPath("") } }) { Text("Use built-in") }
     }
-    Text("Default languages", fontWeight = FontWeight.SemiBold)
+    Text("Default languages", style = MaterialTheme.typography.titleMedium)
     Hint("Used unless you picked other tracks for a show on any of your devices.")
     LanguageRow("Anime audio", langs.animeAudio, LanguageOptions.audio) { scope.launch { c.settings.setDefaultLanguages(langs.copy(animeAudio = it)) } }
     LanguageRow("Anime subtitles", langs.animeSubs, LanguageOptions.subtitles) { scope.launch { c.settings.setDefaultLanguages(langs.copy(animeSubs = it)) } }
@@ -588,7 +579,7 @@ private fun UpdatesSection() {
     Text("MaterialBox ${BuildInfo.VERSION}")
     when (val s = state) {
         is DesktopUpdater.State.Available -> {
-            Text("Version ${s.version} is available.", fontWeight = FontWeight.Medium)
+            Text("Version ${s.version} is available.", style = MaterialTheme.typography.titleMedium)
             if (s.notes.isNotBlank()) Hint(s.notes.take(600))
             Button(onClick = { c.updates.install(s) }) { Text("Install ${s.version}") }
             Hint("The app closes while the installer updates it.")

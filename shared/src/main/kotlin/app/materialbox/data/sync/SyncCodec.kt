@@ -76,6 +76,9 @@ object SyncCodec {
         "stream_prefs" to Type.STRING,
         "stream_habit" to Type.STRING,
         "ask_resume" to Type.BOOLEAN,
+        "ai_suggestions" to Type.STRING,
+        "ai_on_home" to Type.BOOLEAN,
+        "ai_auto_refresh" to Type.BOOLEAN,
     )
 
     /** Settings shared by every profile: service keys and the mpv config. */
@@ -85,7 +88,25 @@ object SyncCodec {
         "mdblist_key" to Type.STRING,
         "anime_skip_client_id" to Type.STRING,
         "mpv_config" to Type.STRING,
+        "openrouter_key" to Type.STRING,
+        "openrouter_model" to Type.STRING,
     )
+
+    /** Raise when a setting is added above: devices then fetch everything once, to get what they skipped before. */
+    const val VERSION = 2L
+
+    /**
+     * Settings added after 1.15.0. Versions up to then delete settings they don't know from the
+     * server, so a deletion of one of these is never sent or believed (removing a key stores a blank).
+     */
+    private val kept = setOf("openrouter_key", "openrouter_model", "ai_suggestions", "ai_on_home", "ai_auto_refresh")
+    fun isStrayDeletion(r: SyncRecord) = r.deleted && r.kind == SETTING && r.key in kept
+
+    /** Whether this version understands a record. Others must stay out of the snapshot, or they'd look deleted here. */
+    fun knows(kind: String, key: String, scope: SyncScope) = when (kind) {
+        SETTING -> key in settings(scope)
+        else -> scope == SyncScope.PROFILE && kind in setOf(PROGRESS, LOG, WATCHED, WATCHLIST, HIDDEN)
+    }
 
     fun settings(scope: SyncScope) = if (scope == SyncScope.PROFILE) profileSettings else accountSettings
 

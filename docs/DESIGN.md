@@ -29,5 +29,11 @@ keys. Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a 
 - Every page starts with `ScreenTitle`; rows and sections use `RowTitle` or `titleLarge`. Headings are DM Sans Bold
   and come from the theme, without their own weights.
 
+## TV and Windows
+The same rules, with these differences:
+- **TV:** no blur. The focused item gets a white outline, or inverts if it's a button; a choice that's on uses
+  `secondaryContainer`. Side margins are 32dp.
+- **Windows:** pages have 40dp margins (`PageMargin`). Use `ScreenTitle`, `Pill` and `SearchField` from `Components.kt`.
+
 ## Motion
 Things move when touched or when something changes. Nothing drifts or spins on its own.

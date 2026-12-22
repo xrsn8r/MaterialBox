@@ -1,5 +1,8 @@
 package app.materialbox.tv
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onFirst
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -297,5 +300,66 @@ class TvTest {
         compose.onNodeWithText("Simkl").assertExists()
         compose.onNodeWithText("TMDB enrichment").assertExists()
         shot("tv-settings-accounts")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun suggestionsAreOnHomeSearchAndSettings() {
+        val mb = ApplicationProvider.getApplicationContext<MaterialBoxApp>()
+        val url = "https://example.invalid/manifest.json"
+        val picks = (1..6).map { app.materialbox.data.ai.Pick(item(it), "Slow and strange, like the shows you finish.") }
+        val saved = app.materialbox.data.ai.SuggestionsRepository.Saved(listOf(app.materialbox.data.ai.PickRow("For you", picks)), System.currentTimeMillis(), "Some model")
+        kotlinx.coroutines.runBlocking {
+            mb.container.homeCache.write(listOf(url), listOf(HomeRow("Catalog 1", (1..8).map { MediaItem("i$it", "movie", MediaKind.MOVIE, "Title $it") }, "k1")))
+            app.materialbox.data.DataStorePrefStore(mb.dataStore).edit {
+                it["addon_urls"] = setOf(url)
+                it["manifest:$url"] = """{"id":"t","version":"1.0.0","name":"Test","resources":["catalog"],"types":["movie"],"catalogs":[{"type":"movie","id":"top","name":"Top"}]}"""
+                it["openrouter_key"] = "sk-test"
+                it["ai_auto_refresh"] = false
+                it["ai_suggestions"] = mb.container.stremio.json.encodeToString(app.materialbox.data.ai.SuggestionsRepository.Saved.serializer(), saved)
+            }
+            mb.container.suggestions.setModel(app.materialbox.data.ai.AiModel("~a/one-latest", "Maker: One Latest", 1e-7, 5e-7))
+        }
+        var page by androidx.compose.runtime.mutableStateOf(0)
+        tv {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                when (page) {
+                    0 -> TvHome(onOpen = {}, onPlay = {})
+                    1 -> TvSearch(onOpen = {})
+                    2 -> TvSettings()
+                    else -> Column { picks.take(4).forEach { TvPickCard(it) {}; Spacer(Modifier.height(12.dp)) } }
+                }
+            }
+        }
+        compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Show 2").assertExists() }.isSuccess }
+        compose.onNode(hasText("Show 2") and androidx.compose.ui.test.isFocusable()).requestFocus()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        // The hero says why it was picked, and Down moves on to the catalogs.
+        compose.onNodeWithText("Slow and strange, like the shows you finish.").assertExists()
+        shot("tv-ai-home")
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(androidx.compose.ui.test.isFocused() and hasText("Title", substring = true)).assertExists()
+
+        page = 1
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("something cosy")
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Ask AI", substring = true).assertExists() }.isSuccess }
+        compose.onNode(hasSetTextAction()).requestFocus()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNode(hasText("Ask AI", substring = true) and androidx.compose.ui.test.isFocusable()).assertIsFocused()
+        shot("tv-ai-search")
+
+        page = 2
+        compose.waitForIdle()
+        cat("Suggestions").requestFocus()
+        compose.waitForIdle()
+        compose.onNodeWithText("Show on Home").assertExists()
+        shot("tv-ai-settings")
+        page = 3
+        compose.waitForIdle()
+        shot("tv-ai-picks")
     }
 }

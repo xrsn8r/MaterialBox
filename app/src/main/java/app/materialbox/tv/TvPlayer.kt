@@ -76,7 +76,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -288,7 +287,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
         }
         state.error?.let {
-            Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(16.dp)).padding(24.dp),
+            Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), MaterialTheme.shapes.large).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Playback failed", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f), maxLines = 3)
@@ -373,7 +372,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
         toast?.let {
             Text(it, color = Color.White, style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = TvTopMargin + 8.dp)
-                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 10.dp))
+                    .background(Color.Black.copy(alpha = 0.75f), CircleShape).padding(horizontal = 18.dp, vertical = 10.dp))
         }
     }
     LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
@@ -439,7 +438,7 @@ internal fun Controls(
             0f to Color.Black.copy(alpha = 0.7f), 0.25f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f),
         )))
         Column(Modifier.align(Alignment.TopStart).padding(start = TvSideMargin, top = TvTopMargin + 8.dp)) {
-            Text(request.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(request.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val ep = request.episode?.title?.takeIf { request.details?.movie == null }
             Text(listOfNotNull(request.episodeLabel.takeIf { it != "Movie" }, ep).joinToString(" · "), style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.8f))
         }
@@ -482,8 +481,8 @@ private fun RoundControl(icon: ImageVector, description: String, modifier: Modif
     Box(
         modifier
             .size(52.dp)
-            .tvFocus(RoundedCornerShape(50), scale = 1.08f, onFocus = { focused = it }, onClick = onClick)
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.16f), RoundedCornerShape(50)),
+            .tvFocus(CircleShape, scale = 1.08f, onFocus = { focused = it }, onClick = onClick)
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.16f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(28.dp))
@@ -496,10 +495,10 @@ private fun SeekBar(position: Long, duration: Long, modifier: Modifier = Modifie
     Column(modifier.fillMaxWidth()) {
         Box(
             Modifier.fillMaxWidth().height(if (focused) 10.dp else 6.dp)
-                .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(50)) else Modifier)
-                .background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(50)),
+                .then(if (focused) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
+                .background(Color.White.copy(alpha = 0.25f), CircleShape),
         ) {
-            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)))
+            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary, CircleShape))
         }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {

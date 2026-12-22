@@ -63,7 +63,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -203,11 +202,7 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
         Modifier
             .fillMaxHeight()
             .width(width)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(cs.surface.copy(alpha = if (railFocused) 0.97f else 0.9f), cs.surface.copy(alpha = if (railFocused) 0.9f else 0.6f))
-                )
-            )
+            .background(if (railFocused) cs.surfaceContainer else cs.background)
             .onFocusChanged { railFocused = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
