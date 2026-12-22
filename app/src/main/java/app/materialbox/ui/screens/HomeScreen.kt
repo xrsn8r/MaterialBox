@@ -7,6 +7,7 @@ import app.materialbox.ui.components.Placeholder
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.drop
 import app.materialbox.ui.components.toUi
+import app.materialbox.data.featuredItems
 import app.materialbox.data.explain
 import app.materialbox.data.arrangeByOrder
 import kotlinx.coroutines.flow.first
@@ -241,13 +242,6 @@ private fun Onboarding(onOpenSettings: () -> Unit) {
         )
         Button(onClick = onOpenSettings) { Text("Add addon") }
     }
-}
-
-/** Up to 8 hero items, mixed across rows, preferring ones with a backdrop. */
-private fun featuredItems(rows: List<HomeRow>): List<MediaItem> {
-    val candidates = rows.flatMap { it.items.take(3) }.distinctBy { it.id }
-    return (candidates.filter { it.background != null } + candidates.filter { it.background == null })
-        .take(8)
 }
 
 @Composable

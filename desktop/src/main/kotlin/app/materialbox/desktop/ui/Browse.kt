@@ -1,5 +1,16 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.Crossfade
 import app.materialbox.data.model.MediaItem
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +80,8 @@ internal object HomeState {
     var rows by mutableStateOf<List<HomeRow>?>(null)
     var error by mutableStateOf<String?>(null)
     var loading by mutableStateOf(false)
+    /** The banner's title, kept so coming back to Home doesn't start over. */
+    var heroId by mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -92,12 +105,15 @@ fun HomeScreen(nav: Nav) {
 
     val cont = history.filter { it.progress <= 0.95f && it.item.id !in hidden }.take(20)
     val rowOrder by c.settings.rowOrder.collectAsState(emptyList())
-    val rowsHidden by c.settings.rowsHidden.collectAsState(emptySet())
-    val heroHidden by c.settings.heroHidden.collectAsState(emptySet())
+    // Null until read, so Home doesn't open on a banner or row you've turned off and then switch.
+    val hiddenRows by c.settings.rowsHidden.collectAsState(null)
+    val hiddenHeroes by c.settings.heroHidden.collectAsState(null)
+    val rowsHidden = hiddenRows ?: return
+    val heroHidden = hiddenHeroes ?: return
     val allRows = HomeState.rows.orEmpty()
     // Settings → Home screen: row order and hidden rows; the banner takes from its own chosen catalogs.
     val rows = app.materialbox.data.arrangeByOrder(allRows, rowOrder) { it.key }.filter { it.key !in rowsHidden }
-    val hero = allRows.filter { it.key !in heroHidden }.flatMap { it.items }.firstOrNull { it.background != null }
+    val featured = app.materialbox.data.featuredItems(allRows.filter { it.key !in heroHidden })
 
     when {
         HomeState.error == "NO_ADDONS" -> Empty("Add an addon to get started", "MaterialBox shows catalogs, details and streams from your Stremio addons, such as AIOStreams. Add one in Settings, or sign in to your server to bring your addons across.") {
@@ -105,23 +121,8 @@ fun HomeScreen(nav: Nav) {
         }
         allRows.isEmpty() && HomeState.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         allRows.isEmpty() && HomeState.error != null -> Empty("Couldn't load Home", HomeState.error!!) { Button(onClick = ::load) { Text("Try again") } }
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (hero == null) TopBarHeight else 0.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
-            hero?.let { h ->
-                item(key = "hero") {
-                    Box(Modifier.fillMaxWidth().height(540.dp)) {
-                        val art = rememberTmdbArt(h)
-                        Backdrop(art?.backdrop ?: h.background, 540.dp)
-                        Column(Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 24.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            HeroTitle(h)
-                            listOfNotNull(h.year, h.genres.take(3).joinToString(" · ").ifBlank { null }, h.rating?.let { "★ $it" }).joinToString("   ").takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            h.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) }
-                            Button(onClick = { nav.open(h) }) { Icon(Icons.Rounded.Info, null); Spacer(Modifier.width(8.dp)); Text("View details") }
-                        }
-                    }
-                }
-            }
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (featured.isEmpty()) TopBarHeight else 0.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+            if (featured.isNotEmpty()) item(key = "hero") { HeroCarousel(featured, onOpen = { nav.open(it) }) }
             if (cont.isNotEmpty()) item(key = "continue") {
                 ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
                     ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
@@ -134,6 +135,55 @@ fun HomeScreen(nav: Nav) {
             items(rows, key = { it.key }) { row ->
                 ScrollRow(row.title, row.items, key = { it.id }) { PosterCard(it) { nav.open(it) } }
             }
+        }
+    }
+}
+
+/**
+ * Home's banner: cross-fades to the next title every 7 seconds, back to the first after the last.
+ * Waits while the mouse is over the title, while the player is open or while the window is minimised.
+ */
+@Composable
+internal fun HeroCarousel(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
+    val index = items.indexOfFirst { it.id == HomeState.heroId }.coerceAtLeast(0)
+    fun show(i: Int) { HomeState.heroId = items[i.mod(items.size)].id }
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    val minimised = LocalWindowChrome.current?.state?.isMinimized == true
+    val playerOpen by LocalContainer.current.player.showPlayer.collectAsState()
+    LaunchedEffect(items, index, hovered, minimised, playerOpen) {
+        if (items.size < 2 || hovered || minimised || playerOpen) return@LaunchedEffect
+        kotlinx.coroutines.delay(7_000)
+        show(index + 1)
+    }
+    Box(Modifier.fillMaxWidth().height(540.dp)) {
+        // Each title is its own page, so artwork, logo and text always change together.
+        Crossfade(items[index], animationSpec = tween(700), label = "hero") { h ->
+            Box(Modifier.fillMaxSize()) {
+                val art = rememberTmdbArt(h)
+                Backdrop(art?.backdrop ?: h.background, 540.dp)
+                Column(
+                    Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 24.dp).widthIn(max = 620.dp).hoverable(hover),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    HeroTitle(h)
+                    listOfNotNull(h.year, h.genres.take(3).joinToString(" · ").ifBlank { null }, h.rating?.let { "★ $it" }).joinToString("   ").takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    h.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) }
+                    Button(onClick = { onOpen(h) }) { Icon(Icons.Rounded.Info, null); Spacer(Modifier.width(8.dp)); Text("View details") }
+                }
+            }
+        }
+        if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { show(index - 1) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous title") }
+            items.forEachIndexed { i, item ->
+                val width by animateDpAsState(if (i == index) 24.dp else 8.dp, label = "dot")
+                Box(Modifier.clip(CircleShape).clickable(onClickLabel = item.title) { show(i) }.padding(horizontal = 3.dp, vertical = 8.dp)) {
+                    Box(Modifier.height(8.dp).width(width).background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (i == index) 1f else 0.35f), CircleShape))
+                }
+            }
+            IconButton(onClick = { show(index + 1) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next title") }
         }
     }
 }
@@ -266,13 +316,7 @@ private val heroLogos = java.util.concurrent.ConcurrentHashMap<String, String>()
  */
 @Composable
 private fun HeroTitle(item: MediaItem) {
-    val c = LocalContainer.current
-    val logo by androidx.compose.runtime.produceState(item.logo ?: heroLogos[item.id], item.id) {
-        if (value == null) {
-            (runCatching { c.content.details(item).logo }.getOrNull() ?: c.tmdb.art(item)?.logo)
-                ?.let { heroLogos[item.id] = it; value = it }
-        }
-    }
+    val logo = rememberHeroLogo(item)
     var failed by remember(logo) { mutableStateOf(false) }
     val url = logo
     if (url != null && !failed) {
@@ -289,10 +333,27 @@ private fun HeroTitle(item: MediaItem) {
 }
 
 
+@Composable
+internal fun rememberHeroLogo(item: MediaItem): String? {
+    val c = LocalContainer.current
+    // produceState keeps its old value when its key changes, so start afresh for each title.
+    return androidx.compose.runtime.key(item.id) {
+        val logo by androidx.compose.runtime.produceState(item.logo ?: heroLogos[item.id], item.id) {
+            if (value == null) {
+                (runCatching { c.content.details(item).logo }.getOrNull() ?: c.tmdb.art(item)?.logo)
+                    ?.let { heroLogos[item.id] = it; value = it }
+            }
+        }
+        logo
+    }
+}
+
 /** TMDB's full-size artwork for a title (null until loaded, or without a TMDB key). */
 @Composable
 fun rememberTmdbArt(item: MediaItem): app.materialbox.desktop.TmdbArt.Art? {
     val c = LocalContainer.current
-    val art by androidx.compose.runtime.produceState<app.materialbox.desktop.TmdbArt.Art?>(null, item.id) { value = c.tmdb.art(item) }
-    return art
+    return androidx.compose.runtime.key(item.id) {
+        val art by androidx.compose.runtime.produceState<app.materialbox.desktop.TmdbArt.Art?>(null, item.id) { value = c.tmdb.art(item) }
+        art
+    }
 }

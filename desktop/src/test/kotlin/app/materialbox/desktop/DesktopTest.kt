@@ -164,6 +164,56 @@ class DesktopTest {
         System.getenv("MB_SHOTS")?.let { dir -> java.io.File(dir, "desk-rail.png").writeBytes(image.encodeToData()!!.bytes) }
     }
 
+    @Test fun bannerRotatesThroughTitlesAndWraps() {
+        val container = AppContainer(tmp())
+        val items = (1..3).map { MediaItem("tt930001$it", "movie", MediaKind.MOVIE, "Title $it", description = "About title $it", background = "https://example.invalid/$it.jpg") }
+        val home = app.materialbox.desktop.ui.HomeState
+        home.heroId = null
+        // Skips the 7 second waits: delays run on a virtual clock.
+        val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
+        val scene = androidx.compose.ui.ImageComposeScene(1200, 600, coroutineContext = kotlinx.coroutines.test.StandardTestDispatcher(scheduler)) {
+            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides container) {
+                app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = false) {
+                    androidx.compose.material3.Surface { app.materialbox.desktop.ui.HeroCarousel(items) {} }
+                }
+            }
+        }
+        var nanos = 0L
+        fun step(ms: Long) = repeat((ms / 100).toInt()) {
+            scheduler.advanceTimeBy(100); scheduler.runCurrent()
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            nanos += 100_000_000L; scene.render(nanos)
+        }
+        step(1_000)
+        val seen = mutableListOf<String?>()
+        repeat(3) { step(7_500); seen += home.heroId }
+        val image = scene.render(nanos)
+        scene.close()
+        System.getenv("MB_SHOTS")?.let { dir -> java.io.File(dir, "desk-hero.png").writeBytes(image.encodeToData()!!.bytes) }
+        home.heroId = null
+        assertEquals(listOf<String?>(items[1].id, items[2].id, items[0].id), seen)
+    }
+
+    @Test fun bannerLogoFollowsTheTitle() {
+        val container = AppContainer(tmp())
+        val first = MediaItem("tt9300001", "movie", MediaKind.MOVIE, "First", logo = "https://example.invalid/first.png")
+        val second = MediaItem("tt9300002", "series", MediaKind.SERIES, "Second")
+        val shown = androidx.compose.runtime.mutableStateOf(first)
+        var logo: String? = null
+        val scene = androidx.compose.ui.ImageComposeScene(100, 100) {
+            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides container) {
+                logo = app.materialbox.desktop.ui.rememberHeroLogo(shown.value)
+            }
+        }
+        scene.render(0L)
+        assertEquals(first.logo, logo)
+        shown.value = second
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        scene.render(100_000_000L)
+        scene.close()
+        assertEquals(null, logo, "the first title's logo must not stay on the second")
+    }
+
     @Test fun bannersAskForTheLargeArtwork() {
         assertEquals("https://images.metahub.space/background/large/tt1/img",
             app.materialbox.data.HiResArt.backdrop("https://images.metahub.space/background/medium/tt1/img"))
