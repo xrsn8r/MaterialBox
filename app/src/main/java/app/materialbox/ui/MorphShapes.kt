@@ -42,6 +42,21 @@ fun rememberMorphShape(interactions: InteractionSource, rest: RoundedPolygon, pr
     return remember(morph, progress) { MorphShape(morph, progress.coerceIn(0f, 1f)) }
 }
 
+/** [rest] on its way to [to]: 0 is the first, 1 the second. */
+@Composable
+fun rememberMorphShape(rest: RoundedPolygon, to: RoundedPolygon, progress: Float): Shape {
+    val morph = remember(rest, to) { Morph(rest, to) }
+    return remember(morph, progress) { MorphShape(morph, progress.coerceIn(0f, 1f)) }
+}
+
+/** The shape at [step], morphing over from the last one each time it changes. */
+@Composable
+fun rememberSteppingShape(shapes: List<RoundedPolygon>, step: Int): Shape {
+    val at by animateFloatAsState(step.coerceIn(shapes.indices).toFloat(), MaterialTheme.motionScheme.slowSpatialSpec(), label = "step")
+    val i = at.toInt().coerceIn(0, shapes.size - 2)
+    return rememberMorphShape(shapes[i], shapes[i + 1], at - i)
+}
+
 /** The shapes people are shown in, dealt out in turn so a row has some variety. */
 object PeopleShapes {
     private val all = listOf(

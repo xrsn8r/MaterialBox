@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.test.assertIsDisplayed
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
@@ -74,11 +75,34 @@ class ProfilePickerTest {
         for (d in "9999") compose.onNodeWithText(d.toString()).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Wrong PIN").assertExists()
-        compose.onNodeWithText("Enter Kids' PIN").assertExists()
+        compose.onNodeWithText("Kids").assertExists()
         shot("pin-light")
-        for (d in "1234") compose.onNodeWithText(d.toString()).performClick()
+        for (d in "12") compose.onNodeWithText(d.toString()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("2 of 4 digits entered").assertExists()
+        shot("pin-typing")
+        for (d in "34") compose.onNodeWithText(d.toString()).performClick()
         compose.waitForIdle()
         assertEquals(listOf("9999", "1234"), tried)
         assertTrue(unlocked)
+    }
+
+    @Test fun pinPageOnADarkScreen() {
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    GradientGrainBackground(profiles.map { Color(it.color) })
+                    PinEntry(profiles[0], isCurrent = true, check = { PinResult.WRONG }, onUnlocked = {}, onCancel = {})
+                }
+            }
+        }
+        for (d in "123") compose.onNodeWithText(d.toString()).performClick()
+        compose.waitForIdle()
+        for (k in listOf("1", "0", "Choose another profile")) compose.onNodeWithText(k).assertIsDisplayed()
+        shot("pin-dark")
+    }
+
+    @Test fun greetingFollowsTheClock() {
+        assertEquals(listOf("Good evening", "Good morning", "Good afternoon", "Good evening"), listOf(2, 8, 13, 21).map(::greeting))
     }
 }

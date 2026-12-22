@@ -6,34 +6,23 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.input.key.nativeKeyCode
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,8 +37,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -59,14 +46,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
@@ -90,29 +75,22 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.materialbox.data.sync.SyncManager.PinResult
 import app.materialbox.data.sync.SyncProfile
 import kotlinx.coroutines.launch
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
-import android.view.KeyEvent
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 
 /**
@@ -266,7 +244,7 @@ private fun ProfileChoice(p: SyncProfile, current: Boolean, busy: Boolean, enabl
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false, shape: Shape = MaterialShapes.Cookie9Sided.toShape()) {
+internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false, shape: Shape = MaterialShapes.Cookie9Sided.toShape()) {
     val base = Color(p.color)
     Box(
         Modifier.size(size)
@@ -283,141 +261,6 @@ private fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy:
     ) {
         if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(size * 0.4f))
         else Text(p.name.take(1).uppercase(), color = Color.White, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-internal fun PinEntry(
-    profile: SyncProfile,
-    isCurrent: Boolean,
-    check: suspend (String) -> PinResult,
-    onUnlocked: () -> Unit,
-    onCancel: () -> Unit,
-    /** Offer fingerprint unlock (the device-only setting is on). */
-    biometric: Boolean = false,
-) {
-    var pin by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf<String?>(null) }
-    var checking by remember { mutableStateOf(false) }
-    val shake = remember { Animatable(0f) }
-    val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val useBiometric = biometric && remember { Biometrics.available(context) }
-    fun askBiometric() {
-        Biometrics.prompt(
-            context,
-            title = "Unlock ${possessive(profile.name)} profile",
-            onFailed = { err -> if (err != null) message = err },
-        ) { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onUnlocked() }
-    }
-    LaunchedEffect(useBiometric) { if (useBiometric) askBiometric() }
-
-    fun press(d: String) {
-        if (checking || pin.length >= 4) return
-        pin += d
-        message = null
-        if (pin.length == 4) {
-            checking = true
-            scope.launch {
-                when (check(pin)) {
-                    PinResult.OK -> { haptics.performHapticFeedback(HapticFeedbackType.Confirm); onUnlocked() }
-                    PinResult.OFFLINE -> {
-                        // The phone was already using this profile, so it stays usable offline.
-                        if (isCurrent) onUnlocked() else message = "Can't check the PIN without a connection"
-                    }
-                    PinResult.TOO_MANY -> message = "Too many tries. Wait a minute."
-                    PinResult.WRONG -> {
-                        message = "Wrong PIN"
-                        haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                        for (x in listOf(18f, -14f, 10f, -6f, 0f)) shake.animateTo(x, spring(stiffness = 2500f))
-                    }
-                }
-                pin = ""
-                checking = false
-            }
-        }
-    }
-
-    // Short screens (TVs are 540 dp tall) get a compact pad so all the keys fit.
-    val compact = LocalConfiguration.current.screenHeightDp < 640
-    val keySize = if (compact) 52.dp else 76.dp
-    Box(
-        Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
-            // Number buttons on a TV remote type straight into the PIN.
-            val digit = (ev.key.nativeKeyCode - KeyEvent.KEYCODE_0).takeIf { it in 0..9 }
-            if (digit != null && ev.type == KeyEventType.KeyDown) { press(digit.toString()); true } else false
-        },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.safeDrawingPadding().padding(if (compact) 12.dp else 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            ProfileAvatar(profile, if (compact) 52.dp else 80.dp)
-            Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
-            Text("Enter ${possessive(profile.name)} PIN", style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
-            Row(
-                Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }
-                    .semantics { contentDescription = "${pin.length} of 4 digits entered" },
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                repeat(4) { i ->
-                    val filled = i < pin.length
-                    Box(
-                        Modifier.size(16.dp).clip(CircleShape)
-                            .background(if (filled) MaterialTheme.colorScheme.onSurface else Color.Transparent)
-                            .border(2.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (filled) 1f else 0.5f), CircleShape),
-                    )
-                }
-            }
-            Box(Modifier.height(if (compact) 28.dp else 40.dp), contentAlignment = Alignment.Center) {
-                if (checking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            }
-            val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫"))
-            val firstKey = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { firstKey.requestFocus() } }
-            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
-                rows.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 22.dp)) {
-                        row.forEach { key ->
-                            when (key) {
-                                "" -> if (useBiometric) Box(
-                                    Modifier.size(keySize).clip(CircleShape).clickable(role = Role.Button) { askBiometric() },
-                                    contentAlignment = Alignment.Center,
-                                ) { Icon(Icons.Rounded.Fingerprint, "Unlock with fingerprint") } else Spacer(Modifier.size(keySize))
-                                "⌫" -> Box(
-                                    Modifier.size(keySize).clip(CircleShape)
-                                        .clickable(role = Role.Button) { if (pin.isNotEmpty() && !checking) pin = pin.dropLast(1) },
-                                    contentAlignment = Alignment.Center,
-                                ) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
-                                else -> {
-                                  val source = remember { MutableInteractionSource() }
-                                  val keyFocused by source.collectIsFocusedAsState()
-                                  Surface(
-                                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); press(key) },
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                                    // A clear outline for the remote's focus on TVs.
-                                    border = if (keyFocused) BorderStroke(3.dp, MaterialTheme.colorScheme.onBackground) else null,
-                                    interactionSource = source,
-                                    modifier = Modifier.size(keySize).then(if (key == "1") Modifier.focusRequester(firstKey) else Modifier),
-                                  ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(key, style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium)
-                                    }
-                                }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onCancel) { Text("Choose another profile") }
-        }
     }
 }
 

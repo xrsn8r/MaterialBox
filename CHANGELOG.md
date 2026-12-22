@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.12.0: A livelier PIN page
+
+- The page takes the profile's colour, with shapes drifting behind it, a greeting and a picture that changes
+  shape as you type.
+- Each digit pops in as its own shape, and the tinted glass keys light up and morph when tapped.
+- Sideways and on TVs, the picture and the keys sit side by side.
+
 ## 1.11.1
 
 - Frosted sheets redone to match the navigation bar: only the sheet blurs, the app around it stays sharp,
