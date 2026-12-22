@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.18.2: quicker starts through your server
+
+- Web: when streams are allowed to go through your server, sites the browser can't read are no longer tried directly
+  first each time. Some addons take ten seconds or more to look up a link, so this can halve the wait.
+- Web: some addons' links lead to a different file each time they're looked up. A video now always comes from one file.
+- Sync server 1.7.2.
+
 ## 1.18.1: gentler on addons in the browser
 
 - Web: starting a video asked the addon for its link about six times, and again after every seek, which could get you

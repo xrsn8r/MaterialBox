@@ -2,6 +2,10 @@
 // subtitles then always work), and handed to the browser as it is when it can't.
 import { library, local } from './store.js';
 import { Link, Refused, Unreadable } from './link.js';
+
+const hostOf = (u) => { try { return new URL(u).host; } catch { return '?'; } };
+/** Sites whose links the browser wasn't allowed to read, since the page was opened. */
+const closed = new Set();
 import * as addons from './addons.js';
 import { RemuxPlayer, Unplayable, canRemux } from './remux.js';
 import { MkvSubtitles, parseFile } from './mkvsubs.js';
@@ -104,7 +108,8 @@ class Session {
     if (!/^https:/i.test(url) && location.protocol === 'https:') return relay ? this.convert(true) : this.blocked('This link isn’t secure (http), so the browser won’t open it.');
     if (!canRemux()) return this.direct();
     if (this.playlist && this.video.canPlayType('application/vnd.apple.mpegurl')) return this.direct();
-    this.convert(false);
+    // Its links couldn't be read here before, and looking one up can take the addon many seconds.
+    this.convert(relay && closed.has(hostOf(url)));
   }
 
   async convert(relayed) {
@@ -125,6 +130,7 @@ class Session {
       link.drop();
       this.remux?.close(); this.remux = null;
       if (!this.live) return;
+      if (e instanceof Unreadable && !relayed) closed.add(hostOf(this.option.url));
       if (e instanceof Unreadable && !relayed) return local.get('relay') === '1' ? this.convert(true) : this.direct(true);
       this.failed(e);
     }
@@ -169,7 +175,7 @@ class Session {
   tell(text, ...buttons) { this.busy.hidden = true; this.notice.replaceChildren(el('p', { text }), el('div', { class: 'buttons' }, buttons.filter(Boolean)), el('button', { class: 'details', text: 'Copy details', onclick: () => this.copyDetails() })); this.notice.hidden = false; this.wake(true); }
   /** For reporting a problem: what happened, without the link itself (it can hold keys). */
   copyDetails() {
-    const host = (u) => { try { return new URL(u).host; } catch { return '?'; } }, { option: o, video: v, link } = this;
+    const host = hostOf, { option: o, video: v, link } = this;
     const text = JSON.stringify({ said: this.notice.querySelector('p')?.textContent, stream: o.label, from: host(o.url), led: link && host(link.final), type: /\.(\w{2,5})(\?|$)/.exec(o.url)?.[1], secure: /^https:/.test(o.url), headers: Object.keys(o.headers || {}),
       way: this.native ? 'browser' : 'repackaged', relayed: !!this.relayed, requests: link?.requests, lookups: link?.lookups, error: this.lastError || v.error?.message, ready: v.readyState, at: v.currentTime, browser: navigator.userAgent }, null, 1);
     navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => toast("Couldn't copy"));

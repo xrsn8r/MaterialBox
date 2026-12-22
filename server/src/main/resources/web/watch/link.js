@@ -14,6 +14,8 @@ export class Unreadable extends Error {}
 
 export const waitOf = (res) => { const s = parseInt(res.headers.get('retry-after'), 10); return s > 0 ? Math.min(s, 3600) : 60; };
 
+const sizeOf = (res) => /\/(\d+)$/.exec(res.headers.get('content-range') || '')?.[1];
+
 export class Link {
   requests = 0; lookups = 0;
   constructor(url, { relay = false, headers } = {}) { Object.assign(this, { original: url, final: url, relay, headers }); }
@@ -23,6 +25,7 @@ export class Link {
     this.lookups++;
     this.kept = await this.#get(this.original, { headers: { Range: 'bytes=0-' } });
     this.final = this.#whereOf(this.kept) || this.original;
+    this.size = sizeOf(this.kept);
     if (!this.kept.ok) { const { status } = this.kept, wait = waitOf(this.kept); this.drop(); throw new Refused(status, wait); }
     return this.final;
   }
@@ -36,16 +39,23 @@ export class Link {
       init.signal?.addEventListener('abort', () => res.body?.cancel().catch(() => {}));
       return res;
     }
-    let res = await this.#get(url === this.final ? this.moved || url : url, init);
-    // Links run out. Look it up again, once.
-    if ([401, 403, 404, 410].includes(res.status) && url === this.final && this.final !== this.original && this.lookups < 3) {
+    if (url !== this.final) return this.#checked(await this.#get(url, init));
+    let res = await this.#get(this.moved || url, init);
+    this.size ??= sizeOf(res);
+    // Links run out. Look it up again, but the same link can lead to another file next time, and
+    // pieces of two files don't make a video.
+    if ([401, 403, 404, 410].includes(res.status) && this.final !== this.original && this.lookups < 3) {
       this.lookups++;
-      res = await this.#get(this.original, init);
-      if (res.ok) this.moved = this.#whereOf(res);
+      const again = await this.#get(this.original, init);
+      if (again.ok && sizeOf(again) === this.size) { this.moved = this.#whereOf(again); res = again; }
+      else { again.body?.cancel().catch(() => {}); throw new Refused(again.ok ? res.status : again.status, waitOf(again)); }
     }
+    return this.#checked(res);
+  };
+  #checked(res) {
     if (res.status === 429) throw new Refused(429, waitOf(res));
     return res;
-  };
+  }
 
   #whereOf(res) { return this.relay ? res.headers.get('x-relay-final') : res.url; }
 
