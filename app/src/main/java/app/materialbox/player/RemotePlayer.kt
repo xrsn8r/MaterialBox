@@ -1,5 +1,7 @@
 package app.materialbox.player
 
+import androidx.compose.foundation.border
+import dev.chrisbanes.haze.blur.hazeBlur
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
@@ -179,7 +181,7 @@ internal fun SwitchDeviceDialog(
  * and fully when something is sent to the TV from this phone.
  */
 @Composable
-fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp) {
+fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp, hazeState: dev.chrisbanes.haze.HazeState? = null) {
     val container = LocalAppContainer.current
     val live = container.live
     val devices by live.devices.collectAsStateWithLifecycle()
@@ -205,27 +207,39 @@ fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp) {
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(500); tick = System.currentTimeMillis() } }
 
-    AnimatedContent(
+    // The show's own colours (like its details page), not whatever the Home hero shows.
+    val seed = app.materialbox.ui.rememberArtworkSeed(device?.now?.item?.let { it.background ?: it.poster })
+    app.materialbox.ui.ArtworkTheme(seed) {
+        AnimatedContent(
         RemoteSession.expanded,
         transitionSpec = { (slideInVertically { it / 3 } + fadeIn()) togetherWith (slideOutVertically { it / 3 } + fadeOut()) },
         label = "remote",
         modifier = if (RemoteSession.expanded) Modifier.fillMaxSize() else Modifier.align(Alignment.BottomCenter),
     ) { full ->
-        if (full) RemotePage(device, tick) else RemoteBar(device, tick, miniSide > 40.dp, Modifier.padding(bottom = bottomAnimated, start = sideAnimated, end = sideAnimated))
+        if (full) RemotePage(device, tick) else RemoteBar(device, tick, miniSide > 40.dp, hazeState, Modifier.padding(bottom = bottomAnimated, start = sideAnimated, end = sideAnimated))
+    }
     }
 }
 
 @Composable
-private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, modifier: Modifier) {
+private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeState: dev.chrisbanes.haze.HazeState?, modifier: Modifier) {
     val live = LocalAppContainer.current.live
     val now = device?.now
+    // Frosted glass like the nav bar and the phone's own mini-player (Android 16+; solid elsewhere).
+    val shape = RoundedCornerShape(20.dp)
+    val glass = hazeState != null && android.os.Build.VERSION.SDK_INT >= 36
     Surface(
         onClick = { RemoteSession.expanded = true },
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        modifier = modifier.fillMaxWidth().height(64.dp),
+        shape = shape,
+        color = if (glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = if (glass) 0.dp else 6.dp,
+        shadowElevation = if (glass) 0.dp else 8.dp,
+        modifier = modifier.fillMaxWidth().height(64.dp).then(
+            if (glass) Modifier.clip(shape)
+                .hazeBlur(dev.chrisbanes.haze.HazeInput.Sources(hazeState!!), dev.chrisbanes.haze.blur.materials.HazeMaterials.thin(MaterialTheme.colorScheme.surfaceContainer))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+            else Modifier
+        ),
     ) {
         Box {
             Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

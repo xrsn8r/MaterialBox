@@ -183,6 +183,8 @@ fun AppRoot(
     var homeSeed by remember { mutableStateOf<Int?>(null) }
     val onHome = destination?.hasRoute(HomeRoute::class) == true
 
+    // The wallpaper colours, before Home's hero re-themes things: the remote starts from these.
+    val appScheme = MaterialTheme.colorScheme
     ArtworkTheme(if (onHome) homeSeed else null) {
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -298,7 +300,8 @@ fun AppRoot(
         }
 
         // Controlling another device (Play on TV): the remote page, or its bar above the navigation.
-        RemotePlayerOverlay(miniBottom = miniBottom, miniSide = miniSide)
+        // Not tied to Home's rotating hero colours: the remote takes the playing show's colours.
+        MaterialTheme(colorScheme = appScheme) { RemotePlayerOverlay(miniBottom = miniBottom, miniSide = miniSide, hazeState = hazeState) }
 
         // New version found: a banner slides down from the top (hidden while the player fills the screen).
         UpdateBanner(container.updates, visible = !(PlayerSession.active && PlayerSession.covering), modifier = Modifier.align(Alignment.TopCenter))
