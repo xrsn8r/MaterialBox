@@ -13,6 +13,7 @@ import app.materialbox.player.Episodes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -36,6 +37,9 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.FileSystemException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
@@ -84,6 +88,8 @@ class DesktopDownloads(
 
     init {
         refresh()
+        // Closing the app ends reads that are waiting for data, so their files are let go of.
+        scope.launch { try { awaitCancellation() } finally { calls.values.forEach { it.cancel() } } }
         entries.value.filter { !it.done && it.failure == null }.forEach { launchDownload(it.record.id) }
     }
 
@@ -227,8 +233,15 @@ class DesktopDownloads(
             }
         } finally { calls.remove(e.record.id, call) }
         val file = File(e.path)
-        if (!part.renameTo(file)) throw Failed("Couldn't save ${file.name}")
+        // Windows won't rename a file that something else has open, such as an antivirus scanning the new download.
+        for (attempt in 1..RENAME_TRIES) {
+            if (part.renameTo(file)) return
+            delay(250)
+        }
+        throw Failed("Couldn't save ${file.name}. Another program may be using it.")
     }
+
+    private companion object { const val RENAME_TRIES = 40 }
 
     private fun part(e: Entry) = File(e.path + ".part")
     private fun detailsFile(itemId: String) = File(detailsDir, MessageDigest.getInstance("SHA-256").digest(itemId.toByteArray()).take(12).joinToString("") { "%02x".format(it) } + ".json")
@@ -256,5 +269,9 @@ class DesktopDownloads(
 internal fun File.writeAtomically(text: String) {
     val tmp = File(absoluteFile.parentFile, "$name.tmp")
     tmp.writeText(text)
-    java.nio.file.Files.move(tmp.toPath(), toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    // On Windows this is refused while something else, such as an antivirus, has the file open.
+    repeat(5) {
+        try { Files.move(tmp.toPath(), toPath(), StandardCopyOption.REPLACE_EXISTING); return } catch (_: FileSystemException) { Thread.sleep(50) }
+    }
+    Files.move(tmp.toPath(), toPath(), StandardCopyOption.REPLACE_EXISTING)
 }

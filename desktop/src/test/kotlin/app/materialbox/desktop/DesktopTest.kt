@@ -320,7 +320,7 @@ class DesktopTest {
         val dir = tmp()
         val eps = (1..4).map { EpisodeItem("tvdb:1:1:$it", 1, it, "Part $it", released = java.time.LocalDate.now().plusDays(it - 2L).toString()) }
         val details = app.materialbox.data.model.Details(show, "series", null, null, null, "2024", null, emptyList(), null, listOf(app.materialbox.data.model.Season(1, "Season 1", eps)), null)
-        fun entry(n: Int, extra: String) = """{"record":{"id":$n,"item":{"id":"tvdb:1","type":"series","kind":"ANIME","title":"Test Show"},"videoId":"tvdb:1:1:$n","episodeLabel":"Episode $n","episodeTitle":"Part $n","fileName":"Test Show - Episode $n.mkv","addedAt":$n},"path":"${dir.path}/$n.mkv","url":"http://127.0.0.1:9/x",$extra}"""
+        fun entry(n: Int, extra: String) = """{"record":{"id":$n,"item":{"id":"tvdb:1","type":"series","kind":"ANIME","title":"Test Show"},"videoId":"tvdb:1:1:$n","episodeLabel":"Episode $n","episodeTitle":"Part $n","fileName":"Test Show - Episode $n.mkv","addedAt":$n},"path":"${dir.invariantSeparatorsPath}/$n.mkv","url":"http://127.0.0.1:9/x",$extra}"""
         dir.resolve("1.mkv").writeBytes(ByteArray(2_000_000))
         dir.resolve("downloads.json").writeText("[${entry(1, "\"done\":true")},${entry(2, "\"done\":true")},${entry(3, "\"failure\":\"The link no longer works (error 403). Delete it and download again.\"")},${entry(4, "\"total\":900000000")}]")
         val container = AppContainer(dir)

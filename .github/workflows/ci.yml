@@ -58,7 +58,12 @@ jobs:
         run: docker build -f server/Dockerfile -t materialbox-server:ci .
 
   desktop:
-    runs-on: ubuntu-latest
+    # Windows is where it runs, and where files behave differently.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
@@ -71,4 +76,5 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Windows app tests and build
+        shell: bash
         run: ./gradlew -p desktop test createDistributable
