@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.toShape
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material.icons.rounded.PlayArrow
+import app.materialbox.ui.GlassSheet
 import androidx.compose.material3.TextButton
 import app.materialbox.data.StreamInfo
 import androidx.compose.material3.IconButton
@@ -25,7 +29,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -53,7 +56,7 @@ internal fun StreamPickerSheet(
     onRetry: () -> Unit = {},
     onShowAll: () -> Unit = {},
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(
+    GlassSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )) {
@@ -105,21 +108,29 @@ internal fun StreamPickerSheet(
                             }
                         }
                         val manyAddons = result.options.map { it.addonName }.distinct().size > 1
+                        val best = sheet.best?.takeIf { it in result.options && result.options.size > 1 }
                         LazyColumn(
                             Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(result.options) { option ->
-                                StreamRow(
-                                    option,
-                                    showAddon = manyAddons,
-                                    onClick = { onChoose(option) },
-                                    onDownload = if (option.addonName != "Downloaded" && DownloadRepository.canDownload(option)) {
-                                        { onDownload(option) }
-                                    } else null,
-                                )
+                            @Composable
+                            fun Stream(option: StreamOption, isBest: Boolean = false) = StreamRow(
+                                option,
+                                showAddon = manyAddons,
+                                isBest = isBest,
+                                onClick = { onChoose(option) },
+                                onDownload = if (option.addonName != "Downloaded" && DownloadRepository.canDownload(option)) {
+                                    { onDownload(option) }
+                                } else null,
+                            )
+                            if (best != null) {
+                                item(key = "best") { Stream(best, isBest = true) }
+                                item(key = "others") {
+                                    Text("Other streams", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 8.dp))
+                                }
                             }
+                            items(if (best == null) result.options else result.options.filter { it !== best }) { Stream(it) }
                         }
                     }
                 }
@@ -128,18 +139,31 @@ internal fun StreamPickerSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun StreamRow(option: StreamOption, showAddon: Boolean, onClick: () -> Unit, onDownload: (() -> Unit)?) {
+private fun StreamRow(option: StreamOption, showAddon: Boolean, isBest: Boolean, onClick: () -> Unit, onDownload: (() -> Unit)?) {
     val info = remember(option) { StreamInfo.of(option) }
     val offline = option.addonName == "Downloaded"
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = if (offline) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = if (isBest) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
+        color = when {
+            isBest || offline -> MaterialTheme.colorScheme.primaryContainer
+            // See-through, so the glass behind it shows.
+            else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+        },
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isBest) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(
+                        Icons.Rounded.PlayArrow, null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary, MaterialShapes.Cookie9Sided.toShape()).padding(4.dp),
+                    )
+                    Text("Best match", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val badge = if (offline) "Offline" else info.quality
                     badge?.let {

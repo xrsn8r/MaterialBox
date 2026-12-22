@@ -2,6 +2,15 @@
 
 package app.materialbox.player
 
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import android.view.View
+import android.os.Build
+import androidx.compose.ui.graphics.FilterQuality
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import app.materialbox.ui.SoftArt
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.view.LayoutInflater
@@ -26,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -38,7 +46,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -123,7 +130,7 @@ internal fun VideoSurface(
     }
 }
 
-/** Soft, heavily blurred copy of the current frame behind the video. Smoothing happens in [GlowBlender]. */
+/** Soft, heavily blurred copy of the current frame behind the video. Already blurred by [rememberAmbientGlow]. */
 @Composable
 internal fun AmbientGlow(frame: ImageBitmap?) {
     if (frame == null) return
@@ -131,9 +138,9 @@ internal fun AmbientGlow(frame: ImageBitmap?) {
         bitmap = frame,
         contentDescription = null,
         contentScale = ContentScale.FillBounds,
+        filterQuality = FilterQuality.High,
         modifier = Modifier
             .fillMaxSize()
-            .blur(72.dp, BlurredEdgeTreatment.Unbounded)
             .graphicsLayer { alpha = 0.6f },
     )
 }
@@ -207,6 +214,13 @@ internal class GlowBlender(private val weight: Float = 0.02f) {
     }
 }
 
+/** Blurs the tiny glow image itself, which is far cheaper than blurring it across the whole screen. */
+private fun softened(glow: Bitmap): Bitmap {
+    val px = IntArray(glow.width * glow.height)
+    glow.getPixels(px, 0, glow.width, 0, 0, glow.width, glow.height)
+    return Bitmap.createBitmap(SoftArt.blur(px, glow.width, glow.height, radius = 2), glow.width, glow.height, Bitmap.Config.ARGB_8888)
+}
+
 /** A tiny snapshot of the picture (the view is sized to the video, so it's all picture). */
 internal fun sampleFrame(view: TextureView): Bitmap? {
     if (!view.isAvailable || view.width <= 0 || view.height <= 0) return null
@@ -242,7 +256,7 @@ internal fun rememberAmbientGlow(controller: VideoController, view: TextureView?
         while (true) {
             val now = System.currentTimeMillis()
             sampleFrame(view)?.let { frame ->
-                blender.add(frame, elapsedMs = now - last)?.let { glow = it.asImageBitmap() }
+                withContext(Dispatchers.Default) { blender.add(frame, elapsedMs = now - last)?.let(::softened) }?.let { glow = it.asImageBitmap() }
             }
             last = now
             // Each sample is a GPU read-back. The blend takes seconds, so 4 a second is plenty.
@@ -275,5 +289,19 @@ internal fun Modifier.scaledInsteadOfResized(active: Boolean, width: Dp, height:
                 }
             }
         }
+    }
+}
+
+/**
+ * Lets the screen slow to the video's own frame rate (24 a second for most shows) instead of
+ * refreshing at up to 120 Hz. Touching the screen still brings the full rate back.
+ */
+@Composable
+internal fun MatchFrameRate(controller: VideoController, view: TextureView?) {
+    val playing by remember(controller) { controller.state.map { it.isPlaying && !it.isBuffering && it.durationMs > 0 }.distinctUntilChanged() }
+        .collectAsState(false)
+    LaunchedEffect(controller, view, playing) {
+        if (view == null || Build.VERSION.SDK_INT < 35) return@LaunchedEffect
+        view.requestedFrameRate = controller.frameRate()?.takeIf { playing && it in 10f..120f } ?: View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
     }
 }

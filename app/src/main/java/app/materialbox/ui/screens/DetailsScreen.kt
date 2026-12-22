@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.lazy.LazyListState
@@ -485,7 +486,7 @@ internal fun DetailsContent(
             item { SectionHeader("Cast") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(extra.cast, key = { it.name + it.role }) { CastMember(it) }
+                    itemsIndexed(extra.cast, key = { _, it -> it.name + it.role }) { i, it -> CastMember(it, i) }
                 }
             }
         }

@@ -80,6 +80,8 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         val auto: Boolean = false,
         /** One-tap play found nothing within the filters. */
         val noMatch: Boolean = false,
+        /** What one-tap play would choose, shown at the top of the list. */
+        val best: StreamOption? = null,
     )
 
     /** A stream one-tap play picked; the screen starts it. */
@@ -187,7 +189,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
                 streams.value = StreamSheet(episode, UiState.Ready(StreamRepository.Result(listOf(offline), emptyList())))
                 val online = runCatching { container.streams.streams(addons, details, episode) }.getOrNull()
                 if (streams.value?.episode == episode && online != null) {
-                    streams.value = StreamSheet(episode, UiState.Ready(online.copy(options = listOf(offline) + online.options)))
+                    streams.value = StreamSheet(episode, UiState.Ready(online.copy(options = listOf(offline) + online.options)), best = offline)
                 }
                 return@launch
             }
@@ -220,6 +222,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
                 all = found.options.takeIf { hidden > 0 },
                 hidden = hidden,
                 noMatch = auto,
+                best = StreamRanking.pick(shown, prefs, container.settings.streamHabit.first()),
             )
         }
     }

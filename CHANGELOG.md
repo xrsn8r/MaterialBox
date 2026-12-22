@@ -3,6 +3,14 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.11.0: A fresh look, part three
+
+- Menus and sheets are frosted glass, and the stream list puts the best match at the top.
+- Cast photos, profile pictures and badges come in Material shapes; profiles and genre tiles change shape
+  while you hold them.
+- Less battery use: the ambient glow is blurred as a tiny image, colours change in a few steps, the screen can
+  slow to the video's frame rate, and Battery Saver turns off blur, glow, trailers and idle animations.
+
 ## 1.10.0: A fresh look, part two
 
 - Home rows no longer all look the same: a ranked top 10, a spotlight row of large cards, and wide cards

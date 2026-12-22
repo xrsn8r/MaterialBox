@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.ui.LocalPowerSave
 import androidx.compose.foundation.layout.widthIn
 import app.materialbox.ui.playOn
 import app.materialbox.ui.rememberOtherDevices
@@ -167,6 +168,8 @@ fun PlayerScreen(
         ui.toast = "Switched to ${engine.label}"
     }
 
+    val powerSave = LocalPowerSave.current
+    // Read once: it decides what kind of view the video is drawn in.
     val ambient = remember { container.playerPrefs.value.ambient }
     // Read once per player: changing it mid-playback would rebuild the video view.
     val subtitleStyle = remember(controller) { container.playerPrefs.value.subtitleStyle }
@@ -176,7 +179,8 @@ fun PlayerScreen(
     val lifecycleState by activity.lifecycle.currentStateFlow.collectAsState()
     val onScreen = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     // The glow only shows in fullscreen, so it's only sampled there, while the app is on screen.
-    val glow = rememberAmbientGlow(controller, textureView, active = ambient && motion.mode == PlayerMode.FULL && !motion.inPip && onScreen)
+    val glow = rememberAmbientGlow(controller, textureView, active = ambient && !powerSave && motion.mode == PlayerMode.FULL && !motion.inPip && onScreen)
+    MatchFrameRate(controller, textureView)
 
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
     val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
@@ -387,7 +391,7 @@ fun PlayerScreen(
                     Modifier.width(videoW).fillMaxHeight().background(Color.Black).hazeSource(haze)
                         .pictureInPictureSource(activity, settled = m == 0f || m == 1f)
                 ) {
-                    if (ambient && motion.full) AmbientGlow(glow)
+                    if (ambient && !powerSave && motion.full) AmbientGlow(glow)
                     // While the player is moving between the watch view and the mini-player (or growing),
                     // the video keeps the watch view's size and is scaled to fit instead of resized: a
                     // resize every frame makes mpv rebuild its output each time, which stutters badly

@@ -45,7 +45,6 @@ import app.materialbox.update.UpdateController
 import app.materialbox.update.UpdateState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import app.materialbox.update.UpdateInfo
 
 /** Install-permission prompt; the update itself is announced by [UpdateBanner]. */
@@ -115,7 +114,7 @@ fun ReleaseNotes(text: String, modifier: Modifier = Modifier) {
 fun WhatsNewSheet(controller: UpdateController) {
     val whatsNew by controller.whatsNew.collectAsState()
     val info = whatsNew ?: return
-    ModalBottomSheet(onDismissRequest = { controller.whatsNew.value = null }) {
+    GlassSheet(onDismissRequest = { controller.whatsNew.value = null }) {
         Column(
             Modifier
                 .fillMaxWidth()

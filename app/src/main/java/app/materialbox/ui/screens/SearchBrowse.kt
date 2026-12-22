@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.rememberMorphShape
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -88,16 +92,19 @@ internal fun BrowsePage(
 private fun GenreTile(genre: String, index: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     // Steps of the golden angle keep neighbours well apart.
     val hue = (260f + index * 137.5f) % 360f
-    val shape = listOf(
+    val press = remember { MutableInteractionSource() }
+    val shapes = listOf(
         MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.SoftBurst, MaterialShapes.Flower,
         MaterialShapes.Cookie4Sided, MaterialShapes.Clover8Leaf, MaterialShapes.Sunny, MaterialShapes.Gem,
-    )[index % 8].toShape()
+    )
+    // Holding a tile turns its shape into the next one.
+    val shape = rememberMorphShape(press, shapes[index % 8], shapes[(index + 1) % 8])
     Box(
         modifier
             .height(96.dp)
             .clip(MaterialTheme.shapes.extraLarge)
             .background(Brush.linearGradient(listOf(Color.hsv(hue, 0.68f, 0.62f), Color.hsv((hue + 40f) % 360f, 0.72f, 0.42f))))
-            .clickable(onClick = onClick),
+            .clickable(press, LocalIndication.current, onClick = onClick),
     ) {
         Box(
             Modifier

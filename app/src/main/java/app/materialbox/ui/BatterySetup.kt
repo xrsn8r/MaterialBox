@@ -21,7 +21,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -105,7 +104,7 @@ internal fun BatteryTip() {
     if (!open) return
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun close() { Battery.markTipSeen(context); open = false }
-    ModalBottomSheet(onDismissRequest = ::close, sheetState = sheet) {
+    GlassSheet(onDismissRequest = ::close, sheetState = sheet) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),

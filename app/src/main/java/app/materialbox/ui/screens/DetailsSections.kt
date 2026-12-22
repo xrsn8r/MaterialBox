@@ -1,9 +1,13 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.toShape
+import androidx.compose.material3.MaterialShapes
+import app.materialbox.ui.PeopleShapes
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -94,6 +98,7 @@ internal fun ExpandableText(text: String, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun EpisodeCard(
     episode: EpisodeItem,
@@ -153,22 +158,22 @@ internal fun EpisodeCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(12.dp)
-                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
-                        .padding(3.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, MaterialShapes.Cookie9Sided.toShape())
+                        .padding(6.dp)
                         .size(18.dp),
                 )
             }
             if (watched) {
                 Icon(
-                    Icons.Rounded.CheckCircle,
+                    Icons.Rounded.Check,
                     contentDescription = "Watched",
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape)
-                        .padding(2.dp)
-                        .size(20.dp),
+                        .background(MaterialTheme.colorScheme.primary, MaterialShapes.Cookie9Sided.toShape())
+                        .padding(6.dp)
+                        .size(18.dp),
                 )
             }
         }
@@ -185,11 +190,12 @@ internal fun EpisodeCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun CastMember(person: Person) {
+internal fun CastMember(person: Person, index: Int) {
     Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            Modifier.size(92.dp).clip(PeopleShapes.of(index).toShape()).background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
             // Initials show until (or instead of) the photo.

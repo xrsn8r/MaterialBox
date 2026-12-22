@@ -157,6 +157,8 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
         }
     }
 
+    override fun frameRate(): Float? = player.videoFormat?.frameRate?.takeIf { it > 0f }
+
     override fun videoAspect(): Float? {
         val v = player.videoSize
         return if (v.width > 0 && v.height > 0) v.width * v.pixelWidthHeightRatio / v.height else null

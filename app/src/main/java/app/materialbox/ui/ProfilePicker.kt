@@ -1,5 +1,11 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.material3.toShape
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.key.nativeKeyCode
@@ -223,8 +229,10 @@ internal fun ProfileGrid(profiles: List<SyncProfile>, currentId: String?, switch
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProfileChoice(p: SyncProfile, current: Boolean, busy: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     val grow by animateFloatAsState(if (focused) 1.12f else 1f, label = "focus")
     Column(
@@ -233,13 +241,13 @@ private fun ProfileChoice(p: SyncProfile, current: Boolean, busy: Boolean, enabl
             .graphicsLayer { scaleX = grow; scaleY = grow }
             .clip(MaterialTheme.shapes.extraLarge)
             .then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.onBackground, MaterialTheme.shapes.extraLarge) else Modifier)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(8.dp)
+            .clickable(press, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick).padding(8.dp)
             .semantics { contentDescription = p.name + if (p.locked) ", locked" else "" },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box {
-            ProfileAvatar(p, 96.dp, ring = current, busy = busy)
+            ProfileAvatar(p, 96.dp, ring = current, busy = busy, shape = rememberMorphShape(press, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf))
             if (p.locked) {
                 Surface(
                     shape = CircleShape,
@@ -256,16 +264,21 @@ private fun ProfileChoice(p: SyncProfile, current: Boolean, busy: Boolean, enabl
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false) {
+private fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false, shape: Shape = MaterialShapes.Cookie9Sided.toShape()) {
     val base = Color(p.color)
     Box(
         Modifier.size(size)
-            .shadow(16.dp, CircleShape, ambientColor = base, spotColor = base)
-            .clip(CircleShape)
+            // A glow in the profile's colour. (A real shadow is very slow to draw for a shape like this.)
+            .drawBehind {
+                val r = this.size.minDimension * 0.58f
+                drawCircle(Brush.radialGradient(0.75f to base.copy(alpha = 0.45f), 1f to Color.Transparent, center = center, radius = r), radius = r)
+            }
+            .clip(shape)
             // A soft top-left highlight gives the flat colour some depth.
             .background(Brush.linearGradient(listOf(lerpColor(base, Color.White, 0.22f), base, lerpColor(base, Color.Black, 0.18f))))
-            .then(if (ring) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+            .then(if (ring) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(size * 0.4f))
@@ -418,13 +431,15 @@ internal fun GradientGrainBackground(colors: List<Color>) {
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val palette = (colors.distinct() + primary + tertiary).take(4)
-    val t by rememberInfiniteTransition(label = "mesh").animateFloat(
+    // Read only while drawing, so the drift never recomposes the picker; it holds still in Battery Saver.
+    val drift = if (LocalPowerSave.current) null else rememberInfiniteTransition(label = "mesh").animateFloat(
         0f, (2 * Math.PI).toFloat(),
         infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
         label = "t",
     )
     val grain = remember { grainBrush() }
     Canvas(Modifier.fillMaxSize()) {
+        val t = drift?.value ?: 0f
         drawRect(bg)
         val w = size.width; val h = size.height
         // Blobs small enough that their colours stay distinct instead of mixing to grey.

@@ -29,4 +29,6 @@ interface VideoController {
     fun release()
     /** Display aspect ratio of the video, once known. */
     fun videoAspect(): Float? = null
+    /** Frames per second of the video, once known. */
+    fun frameRate(): Float? = null
 }

@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.LocalPowerSave
 import app.materialbox.data.setWatchlisted
 import app.materialbox.data.RowStyle
 import app.materialbox.data.HomeLayout
@@ -147,6 +148,7 @@ fun HomeScreen(
     var menuFor by remember { mutableStateOf<WatchEntry?>(null) }
     val resumer = rememberResumer()
     BatteryTip()
+    val powerSave = LocalPowerSave.current
     val context = LocalContext.current
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()
     val heroHidden by vm.heroHidden.collectAsStateWithLifecycle()
@@ -179,7 +181,7 @@ fun HomeScreen(
             ) {
                 val featured = featuredItems(s.data.filter { it.key !in heroHidden })
                 if (featured.isNotEmpty()) {
-                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }, trailers = heroTrailers && !PlayerSession.active) }
+                    item(key = "hero") { HeroPager(featured, onOpen, onCurrentBackdrop = { heroBackdrop = it }, trailers = heroTrailers && !powerSave && !PlayerSession.active) }
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }

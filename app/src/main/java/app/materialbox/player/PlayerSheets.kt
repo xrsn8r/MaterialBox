@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.ui.GlassSheet
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
@@ -10,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -137,8 +137,9 @@ internal fun EngineSheet(current: PlayerEngine, onPick: (PlayerEngine) -> Unit, 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
+        overVideo = true,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),

@@ -1,5 +1,6 @@
 package app.materialbox.ui.components
 
+import app.materialbox.ui.LocalPowerSave
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
@@ -161,6 +162,10 @@ fun EmptyState(
 /** A softly pulsing placeholder block for content that's still loading. */
 @Composable
 fun Placeholder(modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.medium) {
+    if (LocalPowerSave.current) {
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f), shape))
+        return
+    }
     val pulse = rememberInfiniteTransition(label = "placeholder")
     val alpha by pulse.animateFloat(
         initialValue = 0.45f,

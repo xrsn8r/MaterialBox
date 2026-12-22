@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import android.os.Build
 import android.content.Context
 import android.util.Base64
 import android.view.Surface
@@ -72,6 +73,7 @@ class MpvController(
                     fileLoaded = true
                     _state.update { it.copy(isBuffering = false) }
                     addSubtitles()
+                    matchFrameRate()
                 }
                 MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> _state.update { it.copy(isBuffering = false) }
             }
@@ -169,9 +171,23 @@ class MpvController(
         }
     }
 
+    /** Where mpv draws right now, so the screen can be told the video's frame rate. */
+    private var surface: Surface? = null
+
+    override fun frameRate(): Float? =
+        if (released) null else mpv.getPropertyDouble("container-fps")?.toFloat()?.takeIf { it > 0f }
+
+    private fun matchFrameRate() {
+        val target = surface?.takeIf { it.isValid } ?: return
+        val fps = frameRate() ?: return
+        if (Build.VERSION.SDK_INT >= 30) runCatching { target.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
+    }
+
     fun attachSurface(surface: Surface) {
         if (released) return
+        this.surface = surface
         mpv.attachSurface(surface)
+        if (fileLoaded) matchFrameRate()
         mpv.setOptionString("force-window", "yes")
         mpv.setPropertyString("vo", "gpu")
         if (!started) {
@@ -190,6 +206,7 @@ class MpvController(
         mpv.setPropertyString("vo", "null")
         mpv.setOptionString("force-window", "no")
         mpv.detachSurface()
+        surface = null
     }
 
     private fun addSubtitles() {
