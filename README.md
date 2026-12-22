@@ -48,6 +48,11 @@ MaterialBox hosts no content. It shows what your installed addons provide and pl
 **Windows**
 - A desktop app sharing the same addons, sync and library code, with mpv bundled. See [desktop/](desktop/README.md).
 
+**Web**
+- Runs in Chrome, Edge and Safari from your own sync server, with the same profiles, addons and progress. Files are
+  repackaged in the browser as they play, so MKV and Dolby Digital work. See
+  [Watching in the browser](server/README.md#watching-in-the-browser).
+
 ## Installing
 
 Download from [Releases](https://github.com/xrsn8r/MaterialBox/releases/latest). After the first install, every

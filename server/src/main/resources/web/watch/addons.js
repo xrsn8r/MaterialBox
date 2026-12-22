@@ -1,0 +1,177 @@
+// Everything about titles comes from the profile's own addons, asked directly from this browser.
+// The rules match shared/…/ContentMapping.kt, so a title has the same ID and labels on every device.
+import { library } from './store.js';
+
+const manifests = new Map();
+const cache = new Map();
+
+async function getJson(url, { timeout = 25_000 } = {}) {
+  const res = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(timeout) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+/** Catalogs and details are kept for ten minutes, so going back is instant. */
+function cached(url) {
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < 600_000) return hit.data;
+  const data = getJson(url);
+  cache.set(url, { at: Date.now(), data });
+  data.catch(() => cache.delete(url));
+  return data;
+}
+
+export async function installed() {
+  const list = await Promise.all(library.addonUrls.map(async (url) => {
+    if (!manifests.has(url)) manifests.set(url, getJson(url).then((m) => ({ url, base: url.replace(/\/manifest\.json$/, ''), m })));
+    return manifests.get(url).catch(() => { manifests.delete(url); return null; });
+  }));
+  return list.filter(Boolean);
+}
+
+function resource({ m }, name) {
+  for (const r of m.resources || []) {
+    if (r === name) return { types: m.types || [], prefixes: m.idPrefixes };
+    if (r?.name === name) return { types: r.types || m.types || [], prefixes: r.idPrefixes ?? m.idPrefixes };
+  }
+  return null;
+}
+const okPrefix = (r, id) => !r.prefixes || r.prefixes.some((p) => id.startsWith(p));
+const okType = (r, type) => !r.types.length || r.types.includes(type);
+
+const required = (c) => new Set([...(c.extra || []).filter((e) => e.isRequired).map((e) => e.name), ...(c.extraRequired || [])]);
+const takes = (c, name) => (c.extra || []).some((e) => e.name === name) || (c.extraSupported || []).includes(name);
+const browsable = (c) => required(c).size === 0;
+const searchable = (c) => takes(c, 'search') && [...required(c)].every((r) => r === 'search');
+
+export const isAnimeId = (id) => /^(kitsu|anilist|mal|anidb):/.test(id);
+const kindOf = (type, id) => (type === 'anime' || isAnimeId(id) ? 'ANIME' : type === 'movie' ? 'MOVIE' : 'SERIES');
+const text = (v) => (v == null ? undefined : String(v));
+
+const toItem = (p) => ({
+  id: p.id, type: p.type, kind: kindOf(p.type, p.id), title: p.name || p.id, poster: p.poster || undefined, background: p.background || undefined,
+  description: p.description || undefined, year: text(p.releaseInfo), logo: p.logo || undefined, genres: p.genres || [], runtime: text(p.runtime), rating: text(p.imdbRating),
+});
+
+function rowTitle(addon, cat, count) {
+  const name = cat.name?.trim() || cat.id, type = cat.type[0].toUpperCase() + cat.type.slice(1);
+  const base = name.toLowerCase().includes(type.toLowerCase()) ? name : `${name} · ${type}`;
+  return count > 1 ? `${base} (${addon.m.name})` : base;
+}
+
+async function row(addon, cat, count, extra) {
+  const part = extra ? '/' + Object.entries(extra).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&') : '';
+  try {
+    const r = await cached(`${addon.base}/catalog/${encodeURIComponent(cat.type)}/${encodeURIComponent(cat.id)}${part}.json`);
+    const seen = new Set();
+    const items = (r.metas || []).filter((x) => x?.id && !seen.has(x.id) && seen.add(x.id)).map(toItem);
+    return items.length ? { title: rowTitle(addon, cat, count), key: `${addon.url}|${cat.type}|${cat.id}`, items } : null;
+  } catch { return null; }
+}
+
+/** Home's rows in the profile's order, without hidden ones. Each is a promise, so they show as they arrive. */
+export async function homeRows() {
+  const all = await installed();
+  const hidden = new Set(library.setting('home_rows_hidden', []));
+  const order = library.setting('home_row_order', '').split('\n').filter(Boolean);
+  const place = (k) => { const i = order.indexOf(k); return i < 0 ? order.length : i; };
+  return all.flatMap((a) => (resource(a, 'catalog') ? (a.m.catalogs || []).filter(browsable).map((c) => ({ key: `${a.url}|${c.type}|${c.id}`, load: () => row(a, c, all.length) })) : []))
+    .filter((r) => !hidden.has(r.key))
+    .sort((a, b) => place(a.key) - place(b.key));
+}
+
+export async function search(query) {
+  const all = await installed();
+  const rows = await Promise.all(all.flatMap((a) => (resource(a, 'catalog') ? (a.m.catalogs || []).filter(searchable).map((c) => row(a, c, all.length, { search: query })) : [])));
+  return rows.filter(Boolean);
+}
+
+export async function details(item) {
+  for (const a of await installed()) {
+    const r = resource(a, 'meta');
+    if (!r || !okType(r, item.type) || !okPrefix(r, item.id)) continue;
+    const meta = await cached(`${a.base}/meta/${encodeURIComponent(item.type)}/${encodeURIComponent(item.id)}.json`).then((x) => x.meta, () => null);
+    if (meta) return toDetails(item, meta);
+  }
+  if (item.kind === 'MOVIE') return { item, streamType: 'movie', genres: [], seasons: [], cast: [], movie: { videoId: item.id, season: 0, number: 1, title: item.title, imdbVideoId: item.id.startsWith('tt') ? item.id : undefined } };
+  throw new Error(`None of your addons have episodes for ${item.title}.`);
+}
+
+const strings = (v) => [...new Set((Array.isArray(v) ? v : v ? [v] : []).filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim()))];
+
+export function toDetails(item, meta) {
+  const videos = meta.videos || [];
+  const isMovie = meta.type === 'movie' || !videos.length;
+  const seasons = new Map();
+  if (!isMovie) for (const v of videos) {
+    const season = isAnimeId(item.id) ? 1 : v.season ?? 1;
+    const imdb = v.imdb_id && v.imdbSeason != null && v.imdbEpisode != null ? `${v.imdb_id}:${v.imdbSeason}:${v.imdbEpisode}` : String(v.id).startsWith('tt') ? v.id : undefined;
+    if (!seasons.has(season)) seasons.set(season, []);
+    seasons.get(season).push({ videoId: v.id, season, number: v.episode ?? v.number ?? 0, title: v.title || v.name || `Episode ${v.episode ?? ''}`.trim(), thumbnail: v.thumbnail, overview: v.overview || v.description, released: v.released, imdbVideoId: imdb });
+  }
+  const genres = meta.genres || meta.genre || [];
+  return {
+    item: { ...item, kind: genres.some((g) => /^anime$/i.test(g)) ? 'ANIME' : item.kind, title: meta.name || item.title, poster: meta.poster || item.poster, background: meta.background || item.background, logo: meta.logo || item.logo },
+    streamType: isMovie ? 'movie' : meta.type && meta.type !== 'movie' ? meta.type : 'series',
+    description: meta.description || item.description, year: text(meta.releaseInfo) || item.year, runtime: text(meta.runtime), rating: text(meta.imdbRating), genres, cast: strings(meta.cast), directors: strings(meta.director),
+    seasons: [...seasons].map(([number, episodes]) => ({ number, label: number === 0 ? 'Specials' : `Season ${number}`, episodes: episodes.sort((a, b) => a.number - b.number) }))
+      .sort((a, b) => (a.number === 0) - (b.number === 0) || a.number - b.number),
+    movie: isMovie ? { videoId: videos.length === 1 ? videos[0].id : meta.id, season: 0, number: 1, title: meta.name || item.title, imdbVideoId: meta.imdb_id } : null,
+  };
+}
+
+export function episodeLabel(d, ep) {
+  if (d.movie) return 'Movie';
+  if (d.seasons.filter((s) => s.number > 0).length <= 1 && ep.season > 0) return `Episode ${ep.number}`;
+  return ep.season === 0 ? `Special ${ep.number}` : `S${ep.season} · E${ep.number}`;
+}
+
+export function neighbour(d, ep, step) {
+  if (d.movie) return null;
+  const list = d.seasons.filter((s) => (s.number === 0) === (ep.season === 0)).sort((a, b) => a.number - b.number).flatMap((s) => s.episodes);
+  const i = list.findIndex((e) => e.videoId === ep.videoId);
+  return i < 0 ? null : list[i + step] ?? null;
+}
+
+export const quality = (t) => { const m = /2160|4k|uhd|1440|1080|720|576|480|360/i.exec(t); return !m ? null : /4k|uhd/i.test(m[0]) ? 2160 : +m[0]; };
+
+export async function streams(d, ep) {
+  const failed = [];
+  const lists = await Promise.all((await installed()).map(async (a) => {
+    const r = resource(a, 'stream');
+    if (!r) return [];
+    const type = okType(r, d.streamType) ? d.streamType : r.types.includes('anime') ? 'anime' : d.streamType;
+    let broke = false;
+    for (const id of new Set([ep.videoId, ep.imdbVideoId].filter((x) => x && okPrefix(r, x)))) {
+      try {
+        const res = await getJson(`${a.base}/stream/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`, { timeout: 60_000 });
+        const list = (res.streams || []).filter((s) => s.url).map((s) => {
+          const label = (s.name || a.m.name).replace(/\n/g, ' ').trim(), detail = (s.title || s.description || '').trim();
+          return { addon: a.m.name, label, detail, url: s.url, headers: s.behaviorHints?.proxyHeaders?.request, filename: s.behaviorHints?.filename,
+            subtitles: (s.subtitles || []).filter((x) => x?.url), quality: quality(`${label} ${detail}`) };
+        });
+        if (list.length) return list;
+      } catch { broke = true; }
+    }
+    if (broke) failed.push(a.m.name);
+    return [];
+  }));
+  return { options: lists.flat().map((o, i) => [o, i]).sort(([a, i], [b, j]) => (b.quality || 0) - (a.quality || 0) || i - j).map(([o]) => o), failed };
+}
+
+/** What this browser may struggle with, from the stream's own description. */
+export function warning(o) {
+  const t = `${o.label} ${o.detail} ${o.filename || ''}`.toLowerCase();
+  const can = (codec) => !!(self.ManagedMediaSource || self.MediaSource)?.isTypeSupported(`video/mp4; codecs="${codec}"`);
+  if (/\b(hevc|x265|h\.?265)\b/.test(t) && !can('hvc1.2.4.L120.B0')) return "This browser can't show HEVC";
+  if (/\bav1\b/.test(t) && !can('av01.0.08M.10')) return "This browser can't show AV1";
+  if (/\bdts\b/.test(t) && !/\b(aac|ddp?|eac3|ac3|atmos|opus|flac)\b/.test(t)) return "Browsers can't play DTS sound";
+  return null;
+}
+
+const words = (o) => new Set(`${o.label} ${o.detail}`.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && /[a-z]/.test(w)));
+/** The stream most like the one just watched: same addon, quality and release. */
+export function similar(previous, options) {
+  const a = words(previous);
+  const score = (o) => (o.addon === previous.addon ? 100 : 0) + (o.quality && o.quality === previous.quality ? 50 : 0) + (a.size ? (40 * [...words(o)].filter((w) => a.has(w)).length) / a.size : 0) - (warning(o) ? 200 : 0);
+  return options.map((o, i) => [score(o), -i, o]).sort((x, y) => y[0] - x[0] || y[1] - x[1])[0]?.[2];
+}

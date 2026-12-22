@@ -1,0 +1,341 @@
+import { api, accept, library, lastProfile, local, signOut, signedIn, SignedOut } from './store.js';
+import * as addons from './addons.js';
+import { argb, choices, clock, dialog, el, icon, iconButton, img, pill, toast } from './ui.js';
+import { play, playing } from './player.js';
+
+const page = document.getElementById('page'), nav = document.getElementById('nav');
+let profiles = [], profile = null, visit = 0;
+
+// ---------- navigation ----------
+
+const TABS = [['', 'Home', 'home'], ['search', 'Search', 'search'], ['library', 'Library', 'library']];
+const known = new Map(); // titles seen this visit, so a page can draw before its details arrive
+const link = (item) => { known.set(item.id, item); return `#title/${encodeURIComponent(item.type)}/${encodeURIComponent(item.id)}`; };
+const scrolls = new Map();
+let shown = null;
+
+async function route() {
+  const now = ++visit, live = () => now === visit;
+  if (shown != null) scrolls.set(shown, scrollY);
+  const hash = location.hash.slice(1), [name, ...rest] = hash.split('/').map(decodeURIComponent);
+  try {
+    if (!signedIn()) return signIn();
+    if (!profile) return await whoIsWatching(live);
+    nav.hidden = false;
+    drawNav(name);
+    if (name === 'title') await titlePage(rest[0], rest[1], live);
+    else if (name === 'search') searchPage(rest.join('/'), live);
+    else if (name === 'library') libraryPage(rest[0] || 'watchlist');
+    else await homePage(live);
+    if (live()) { shown = hash; scrollTo(0, scrolls.get(hash) || 0); }
+  } catch (e) { if (live()) failed(e); }
+}
+
+function failed(e) {
+  if (e instanceof SignedOut) { profile = null; library.clear(); signIn(e.message); return; }
+  page.replaceChildren(message('Something went wrong', e.name === 'TypeError' ? "Couldn't connect. Check your connection." : e.message, pill('Try again', route, { cls: 'filled' })));
+}
+const message = (title, text, ...more) => el('section', { class: 'message' }, el('h2', { text: title }), el('p', { text }), more);
+
+function drawNav(current) {
+  nav.replaceChildren(
+    ...TABS.map(([to, label, ic]) => el('a', { href: '#' + to, 'aria-current': current === to ? 'page' : null }, icon(ic), el('span', { text: label }))),
+    el('button', { class: 'me', onclick: account, 'aria-label': `${profile.name}: account` }, person(profile), el('span', { text: profile.name })));
+}
+const person = (p) => el('span', { class: 'person', '--person': argb(p.color), text: (p.name.trim()[0] || '?').toUpperCase() });
+
+async function account() {
+  const pick = await dialog(profile.name, (close) => choices([
+    ['Switch profile', 'switch'], ['Playback', 'playback'], ['Manage profiles, addons and devices', 'manage'], ['Sign out', 'out'],
+  ], close));
+  if (pick === 'switch') { profile = null; library.clear(); location.hash = ''; route(); }
+  if (pick === 'manage') location.href = '../';
+  if (pick === 'out') { await signOut(); profile = null; location.hash = ''; route(); }
+  if (pick === 'playback') playbackSettings();
+}
+
+async function playbackSettings() {
+  const relay = local.get('relay') === '1', auto = library.setting('autoplay_next', true);
+  const pick = await dialog('Playback', (close) => choices([
+    ['Play the next episode by itself', 'auto', auto, 'Also applies to your other devices'],
+    ['Play blocked files through your server', 'relay', relay, "For sites that don't let browsers read their files. Uses your server's data, in this browser only."],
+  ], close));
+  if (pick === 'auto') library.write([['setting', 'autoplay_next', !auto]]);
+  if (pick === 'relay') local.set('relay', relay ? null : '1');
+  if (pick) playbackSettings();
+}
+
+// ---------- signing in and profiles ----------
+
+function signIn(error = '') {
+  nav.hidden = true;
+  const input = el('input', { type: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'Account password', placeholder: 'Account password' });
+  const err = el('p', { class: 'error', role: 'alert', text: error });
+  const deviceName = `Web · ${/Firefox/.test(navigator.userAgent) ? 'Firefox' : /Edg\//.test(navigator.userAgent) ? 'Edge' : /Chrome/.test(navigator.userAgent) ? 'Chrome' : 'Safari'}`;
+  const form = el('form', {
+    onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = '';
+      try { accept(await api('POST', '/login', { password: input.value, deviceName })); route(); }
+      catch (x) { err.textContent = x.status === 429 ? 'Too many tries. Wait a minute.' : x.message; input.select(); }
+    },
+  }, input, err, el('div', { class: 'buttons' }, el('button', { class: 'pill filled', type: 'submit', text: 'Sign in' }), pill('Use a code', () => withCode(deviceName))));
+  page.replaceChildren(el('section', { class: 'gate' }, img('icon.svg', 'logo'), el('h1', { text: 'MaterialBox' }), form));
+  input.focus();
+}
+
+async function withCode(deviceName) {
+  const now = ++visit;
+  try {
+    const start = await api('POST', '/pair/start', { deviceName });
+    page.replaceChildren(el('section', { class: 'gate' }, el('h1', { text: 'Sign in with a code' }),
+      el('p', { text: 'On your phone, open Settings → Accounts → Sign in a device and enter:' }), el('p', { class: 'code', text: start.code }), pill('Use password instead', () => { visit++; signIn(); })));
+    while (now === visit) {
+      await new Promise((r) => setTimeout(r, start.intervalSeconds * 1000));
+      if (now !== visit) return;
+      const login = await api('POST', '/pair/poll', { secret: start.secret });
+      if (login) { accept(login); route(); }
+    }
+  } catch (e) { if (now === visit) signIn(e.status === 410 ? 'That code expired. Try again.' : e.message); }
+}
+
+async function whoIsWatching(live) {
+  nav.hidden = true;
+  if (!profiles.length) page.replaceChildren(el('div', { class: 'spinner' }));
+  profiles = await api('GET', '/profiles');
+  if (!live()) return;
+  if (profiles.length === 1 && !profiles[0].locked) return enter(profiles[0]);
+  const last = lastProfile();
+  page.replaceChildren(el('section', { class: 'gate who', '--person': argb((profiles.find((p) => p.id === last) || profiles[0]).color) }, el('h1', { text: "Who's watching?" }),
+    el('div', { class: 'people' }, profiles.map((p) => el('button', { onclick: () => unlock(p) }, person(p), el('span', { text: p.name }), p.locked && icon('lock'))))));
+}
+
+async function unlock(p) {
+  if (p.locked) {
+    const ok = await dialog(`${p.name}'s PIN`, (close) => {
+      const err = el('p', { class: 'error', role: 'alert' });
+      const input = el('input', { class: 'pin', inputmode: 'numeric', autocomplete: 'off', maxlength: 4, type: 'password', 'aria-label': 'PIN', autofocus: true, oninput: async () => {
+        input.value = input.value.replace(/\D/g, ''); if (input.value.length < 4) return;
+        try { await api('POST', `/profiles/${encodeURIComponent(p.id)}/unlock`, { pin: input.value }); close(true); }
+        catch (e) { err.textContent = e.status === 429 ? 'Too many tries. Wait a minute.' : e.message; input.value = ''; }
+      } });
+      return [input, err];
+    });
+    if (!ok) return;
+  }
+  enter(p);
+}
+
+async function enter(p) {
+  page.replaceChildren(el('div', { class: 'spinner' }));
+  try { await library.open(p.id); profile = p; theme(); route(); } catch (e) { failed(e); }
+}
+
+function theme() {
+  const mode = library.setting('theme_mode', 'SYSTEM');
+  document.documentElement.dataset.theme = mode.toLowerCase();
+  document.documentElement.toggleAttribute('data-black', library.setting('pure_black', false) === true);
+}
+
+// ---------- cards and rows ----------
+
+const poster = (item, note) => el('a', { class: 'poster', href: link(item), title: note ? `${item.title}: ${note}` : null }, el('span', { class: 'art' }, el('span', { class: 'name', text: item.title }), img(item.poster, '')), el('span', { class: 'caption', text: item.title }), note && el('small', { text: note }));
+const row = (title, cards, cls = '') => el('section', { class: 'row ' + cls }, el('h2', { text: title }), el('div', { class: 'scroller', tabindex: -1 }, cards));
+
+function continueCard(e) {
+  const share = Math.min(100, (100 * e.positionMs) / e.durationMs);
+  return el('div', { class: 'wide' },
+    el('button', { class: 'art', 'aria-label': `Resume ${e.item.title}, ${e.episodeLabel}`, onclick: () => resume(e) }, img(e.item.background || e.item.poster, ''), el('span', { class: 'badge' }, icon('play')), el('i', { class: 'bar', '--share': share + '%' })),
+    el('div', { class: 'line' }, el('a', { href: link(e.item) }, el('b', { text: e.item.title }), el('small', { text: `${e.episodeLabel} · ${clock((e.durationMs - e.positionMs) / 1000)} left` })),
+      iconButton('close', `Remove ${e.item.title} from Continue watching`, () => { library.removeFromContinue(e.item.id); toast('Removed from Continue watching'); })));
+}
+
+async function resume(e) {
+  const d = await addons.details(e.item).catch((x) => { toast(x.message); });
+  const ep = d && (d.movie || d.seasons.flatMap((s) => s.episodes).find((x) => x.videoId === e.videoId));
+  if (ep) pickStream(d, ep); else if (d) location.hash = link(e.item);
+}
+
+// ---------- pages ----------
+
+async function homePage(live) {
+  if (!library.addonUrls.length) { page.replaceChildren(message('No addons yet', 'Add one to this profile to see titles here.', pill('Manage addons', () => { location.href = '../'; }, { cls: 'filled' }))); return; }
+  const top = el('div'), mine = el('div'), rest = el('div', {}, el('div', { class: 'spinner' }));
+  page.replaceChildren(top, mine, rest);
+  const own = () => {
+    const going = library.continuing.slice(0, 20), ai = library.setting('ai_on_home', true) !== false ? library.stored('ai_suggestions')?.rows || [] : [];
+    mine.replaceChildren(...[going.length && row('Continue watching', going.map(continueCard)), ...ai.map((r) => row(r.heading, r.picks.map((p) => poster(p.item, p.reason)), 'picks'))].filter(Boolean));
+  };
+  own();
+  redraw = own;
+  const rows = await addons.homeRows();
+  if (!live()) return;
+  const slots = rows.map(() => el('div', { class: 'slot' }));
+  rest.replaceChildren(...slots);
+  const heroHidden = new Set(library.setting('hero_hidden_catalogs', []));
+  const loaded = await Promise.all(rows.map(async (r, i) => {
+    const got = await r.load();
+    if (live()) got ? slots[i].replaceWith(row(got.title, got.items.map((x) => poster(x)))) : slots[i].remove();
+    return got;
+  }));
+  if (!live()) return;
+  const some = loaded.filter((r) => r && !heroHidden.has(r.key)).flatMap((r) => r.items.slice(0, 3));
+  const seen = new Set(), featured = some.filter((i) => i.background && !seen.has(i.id) && seen.add(i.id)).slice(0, 8);
+  if (featured.length) hero(top, featured);
+  if (!loaded.some(Boolean)) rest.replaceChildren(message("Couldn't load your catalogs", 'Your addons may be offline.', pill('Try again', route, { cls: 'filled' })));
+}
+
+function hero(into, items) {
+  let i = 0, timer;
+  const box = el('section', { class: 'hero', 'aria-label': 'Featured' });
+  const show = (n) => {
+    i = (n + items.length) % items.length;
+    const x = items[i], old = box.querySelector('.slide');
+    const slide = el('div', { class: 'slide' }, img(x.background, 'back'), el('div', { class: 'words' },
+      heading(x), el('p', { class: 'facts', text: [x.year, ...x.genres.slice(0, 3)].filter(Boolean).join(' · ') }), x.description && el('p', { class: 'about', text: x.description }),
+      el('div', { class: 'buttons' }, el('a', { class: 'pill filled', href: link(x) }, icon('play'), el('span', { text: 'View' })))));
+    box.querySelector('.dots')?.remove();
+    box.append(slide, el('div', { class: 'dots' }, items.map((y, k) => el('button', { 'aria-label': y.title, 'aria-current': k === i ? 'true' : null, onclick: () => show(k) }))));
+    if (old) setTimeout(() => old.remove(), 500);
+    clearTimeout(timer);
+    const later = () => { timer = setTimeout(() => { if (!box.isConnected) return; if (document.hidden || playing() || box.matches(':hover, :focus-within') || matchMedia('(prefers-reduced-motion: reduce)').matches) later(); else show(i + 1); }, 7000); };
+    later();
+  };
+  into.replaceChildren(box);
+  show(0);
+}
+
+/** The title as its logo when there is one, always readable by screen readers. */
+function heading(x) {
+  const h = el('h1', { class: 'title', text: x.title });
+  if (x.logo) { const l = img(x.logo, 'logo', x.title); if (l) { l.loading = 'eager'; l.addEventListener('error', () => h.replaceChildren(x.title)); h.replaceChildren(l); } }
+  return h;
+}
+
+function searchPage(query, live) {
+  const results = el('div', { 'aria-live': 'polite' });
+  let timer, latest = 0;
+  const run = async (q) => {
+    const mine = ++latest;
+    if (q.trim().length < 2) { results.replaceChildren(); return; }
+    results.replaceChildren(el('div', { class: 'spinner' }));
+    history.replaceState(null, '', '#search/' + encodeURIComponent(q.trim()));
+    shown = 'search/' + encodeURIComponent(q.trim());
+    const rows = await addons.search(q.trim()).catch(() => []);
+    if (mine !== latest || !live()) return;
+    results.replaceChildren(...(rows.length ? rows.map((r) => row(r.title, r.items.map((x) => poster(x)))) : [message('Nothing found', `None of your addons have “${q.trim()}”.`)]));
+  };
+  const input = el('input', { type: 'search', placeholder: 'Movies, shows and anime', 'aria-label': 'Search', value: query, enterkeyhint: 'search', oninput: () => { clearTimeout(timer); timer = setTimeout(() => run(input.value), 450); } });
+  page.replaceChildren(el('h1', { class: 'screen', text: 'Search' }), el('label', { class: 'search' }, icon('search'), input), results);
+  redraw = null;
+  if (query) run(query); else if (matchMedia('(hover: hover)').matches) input.focus();
+}
+
+function libraryPage(tab) {
+  redraw = () => libraryPage(tab);
+  const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  const body = tab === 'history'
+    ? library.history.slice(0, 200).map((e) => el('a', { class: 'past', href: link(e.item) }, img(e.item.poster, ''), el('span', {}, el('b', { text: e.item.title }), el('small', { text: `${e.episodeLabel} · ${when.format(e.updatedAt)}` })), el('small', { text: `${Math.round(Math.min(1, e.positionMs / e.durationMs) * 100)}%` })))
+    : library.watchlist.map((i) => poster(i));
+  page.replaceChildren(el('h1', { class: 'screen', text: 'Library' }),
+    el('div', { class: 'chips' }, [['watchlist', 'Watchlist'], ['history', 'History']].map(([to, label]) => el('a', { class: 'chip', href: '#library/' + to, 'aria-current': tab === to ? 'true' : null, text: label }))),
+    body.length ? el('div', { class: tab === 'history' ? 'list' : 'grid' }, body) : message(tab === 'history' ? 'Nothing watched yet' : 'Your watchlist is empty', tab === 'history' ? 'What you watch on any device shows up here.' : 'Titles you save on any device show up here.'));
+}
+
+async function titlePage(type, id, live) {
+  const item = known.get(id) || library.watchlist.find((i) => i.id === id) || library.history.find((e) => e.item.id === id)?.item || { id, type, kind: type === 'movie' ? 'MOVIE' : type === 'anime' || addons.isAnimeId(id) ? 'ANIME' : 'SERIES', title: '', genres: [] };
+  redraw = null;
+  const top = (d) => {
+    const x = d ? { ...d.item, logo: d.item.logo } : item;
+    const saved = library.has('watchlist', x.id), target = d && nextUp(d);
+    return el('section', { class: 'about-title' }, img(x.background || x.poster, 'back'), el('div', { class: 'words' }, heading(x),
+      el('p', { class: 'facts', text: [d?.year || x.year, d?.runtime, ...(d?.genres || x.genres || []).slice(0, 3), (d?.rating || x.rating) && `★ ${d?.rating || x.rating}`].filter(Boolean).join(' · ') }),
+      (d?.description || x.description) && el('p', { class: 'about', text: d?.description || x.description, onclick: (e) => e.currentTarget.classList.toggle('open') }),
+      el('div', { class: 'buttons' },
+        target ? pill(playLabel(d, target), () => pickStream(d, target), { cls: 'filled', ic: 'play' }) : !d && el('div', { class: 'spinner small' }),
+        d && pill(saved ? 'In watchlist' : 'Watchlist', () => toast(library.toggleWatchlist(d.item) ? 'Added to your watchlist' : 'Removed from your watchlist'), { ic: saved ? 'check' : 'add' })),
+      d?.cast?.length ? el('p', { class: 'cast', text: 'With ' + d.cast.slice(0, 6).join(', ') }) : null));
+  };
+  page.replaceChildren(top(null));
+  let d;
+  try { d = await addons.details(item); } catch (e) { if (live()) page.append(message("Couldn't open this", e.message, pill('Try again', route, { cls: 'filled' }))); return; }
+  if (!live()) return;
+  known.set(id, d.item);
+  let season = nextUp(d)?.season ?? d.seasons[0]?.number;
+  const draw = () => page.replaceChildren(top(d), d.movie ? '' : episodes(d, season, (n) => { season = n; draw(); }));
+  redraw = draw;
+  draw();
+}
+
+/** What Play starts: the episode in progress, else the first one after the last watched. */
+function nextUp(d) {
+  if (d.movie) return d.movie;
+  const list = [...d.seasons.filter((s) => s.number > 0), ...d.seasons.filter((s) => s.number === 0)].flatMap((s) => s.episodes);
+  const going = library.value('progress', d.item.id);
+  const at = going && list.find((e) => e.videoId === going.videoId);
+  if (at) return at;
+  const last = list.findLastIndex((e) => e.season > 0 && library.isWatched(d.item.id, e.videoId));
+  return list[last + 1] ?? list[0];
+}
+const playLabel = (d, ep) => { const verb = library.resumeAt(d.item.id, ep.videoId) > 30 ? 'Resume' : 'Play'; return d.movie ? verb : `${verb} ${addons.episodeLabel(d, ep)}`; };
+
+function episodes(d, number, pick) {
+  const season = d.seasons.find((s) => s.number === number) || d.seasons[0];
+  const mark = async (ep) => {
+    const seen = library.isWatched(d.item.id, ep.videoId), upTo = season.episodes.slice(0, season.episodes.indexOf(ep) + 1);
+    const list = await dialog(addons.episodeLabel(d, ep), (close) => choices([
+      [seen ? 'Mark as not watched' : 'Mark as watched', [[ep], !seen]], ['Mark watched up to here', [upTo, true]],
+      ['Mark the season as watched', [season.episodes, true]], ['Mark the season as not watched', [season.episodes, false]]], close));
+    if (list) library.setWatched(d.item.id, list[0].map((e) => e.videoId), list[1]);
+  };
+  const today = Date.now();
+  return el('section', { class: 'episodes' }, el('h2', { text: 'Episodes' }),
+    d.seasons.length > 1 && el('div', { class: 'chips' }, d.seasons.map((s) => el('button', { class: 'chip', 'aria-pressed': String(s === season), onclick: () => pick(s.number), text: s.label }))),
+    el('div', { class: 'list' }, season.episodes.map((ep) => {
+      const seen = library.isWatched(d.item.id, ep.videoId), e = library.entry(d.item.id, ep.videoId), later = ep.released && Date.parse(ep.released) > today;
+      return el('div', { class: 'episode' + (later ? ' later' : '') },
+        el('button', { class: 'main', onclick: () => pickStream(d, ep) },
+          el('span', { class: 'art' }, img(ep.thumbnail || d.item.background, ''), seen && el('span', { class: 'badge seen', title: 'Watched' }, icon('check')), !seen && e && el('i', { class: 'bar', '--share': Math.min(100, (100 * e.positionMs) / e.durationMs) + '%' })),
+          el('span', { class: 'text' }, el('b', { text: `${ep.number}. ${ep.title}` }), ep.released && el('small', { text: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(ep.released)) }), ep.overview && el('span', { class: 'plot', text: ep.overview }))),
+        iconButton('more', `More for episode ${ep.number}`, () => mark(ep)));
+    })));
+}
+
+async function pickStream(d, ep) {
+  const heading = d.movie ? d.item.title : `${addons.episodeLabel(d, ep)} · ${ep.title}`;
+  const at = library.resumeAt(d.item.id, ep.videoId);
+  const choice = await dialog(heading, (close) => {
+    const box = el('div', {}, el('div', { class: 'spinner' }), el('p', { class: 'center', text: 'Asking your addons…' }));
+    addons.streams(d, ep).then(({ options, failed }) => {
+      const good = options.filter((o) => !addons.warning(o)), hard = options.filter((o) => addons.warning(o));
+      const one = (o) => el('button', { class: 'stream', onclick: () => close({ option: o, options }) }, el('b', { text: o.label }), o.detail && el('small', { text: o.detail }), addons.warning(o) && el('small', { class: 'warn', text: addons.warning(o) }));
+      box.replaceChildren(...[
+        failed.length && el('p', { class: 'warn', text: `No answer from ${failed.join(', ')}.` }),
+        !options.length && message('No streams', 'None of your addons have a direct link for this.'),
+        ...good.map(one), hard.length && el('h3', { text: 'May not play in this browser' }), ...hard.map(one)].filter(Boolean));
+    }, (e) => box.replaceChildren(message("Couldn't get streams", e.message)));
+    return box;
+  });
+  if (!choice) return;
+  let start = 0;
+  if (at > 30) {
+    if (library.setting('ask_resume', true) === false) start = at;
+    else {
+      const pick = await dialog('Carry on?', (close) => choices([[`Resume from ${clock(at)}`, 'resume'], ['Start over', 'over']], close));
+      if (!pick) return;
+      start = pick === 'resume' ? at : 0;
+    }
+  }
+  play({ details: d, episode: ep, option: choice.option, start });
+}
+
+// ---------- staying up to date ----------
+
+let redraw = null;
+library.addEventListener('change', () => { theme(); if (!playing()) { const y = scrollY; redraw?.(); scrollTo(0, y); } });
+document.addEventListener('playerclosed', () => redraw?.());
+const refresh = () => { if (profile && !document.hidden) library.sync().catch((e) => { if (e instanceof SignedOut) failed(e); }); };
+document.addEventListener('visibilitychange', refresh);
+setInterval(refresh, 60_000);
+addEventListener('hashchange', route);
+history.scrollRestoration = 'manual';
+route();

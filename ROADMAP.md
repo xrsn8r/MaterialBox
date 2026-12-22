@@ -5,11 +5,10 @@ self-hosted sync server. Ideas for later:
 
 ## Web version
 
-- Runs in the browser on Chromium (Chrome, Edge) and WebKit (Safari), signed in to the sync server.
-- To solve first: playback. Browsers can't play many of the MKV files and audio formats addons
-  return, so some streams would need converting or a different pick.
-- Downloads are not part of the first version; possibly later.
-- WebKit is checked in a test browser; video needs a final check on a real iPhone or Mac.
+- Skip intro, search with AI, the calendar, stream filters and per-show track memory, as on the other apps.
+- Styled subtitles (ASS colours and positions); for now they show as plain text.
+- A check on a real iPhone and Mac. WebKit has only been tried in a test browser.
+- Downloads, possibly.
 
 ## Windows
 

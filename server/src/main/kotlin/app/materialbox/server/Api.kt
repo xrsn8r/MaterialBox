@@ -43,7 +43,9 @@ import kotlinx.serialization.json.booleanOrNull
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.server.request.path
 import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondRedirect
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -70,7 +72,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class PairInfo(val deviceName: String)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.6.0"
+const val SERVER_VERSION = "1.7.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -84,7 +86,7 @@ object Limits {
  * The HTTP API. Everything except /api/health and /api/login needs `Authorization: Bearer <token>`,
  * where the token comes from signing in with the account password.
  */
-fun Application.module(store: Store, password: String, pairing: Pairing = Pairing(), live: Live = Live(store)) {
+fun Application.module(store: Store, password: String, pairing: Pairing = Pairing(), live: Live = Live(store), relay: Relay = Relay()) {
     // Compare hashes so the check takes the same time whatever was typed. A password changed on the
     // web page (stored hashed in the database) replaces the one in .env.
     val envHash = sha256(password)
@@ -128,8 +130,14 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
             call.response.header(
                 "Content-Security-Policy",
                 "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; " +
-                    "style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                    // The player: streams, and the decoder for Dolby sound (WebAssembly in a worker).
+                    (if (call.request.path().startsWith("/watch")) "media-src 'self' https: blob:; worker-src blob:; script-src 'self' 'wasm-unsafe-eval'; " else "script-src 'self'; ") +
+                    "style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             )
+            // Pages are checked for updates every time; the player's library has its version in its path.
+            if (!call.request.path().startsWith("/api")) {
+                call.response.header("Cache-Control", if (call.request.path().startsWith("/watch/lib/")) "public, max-age=31536000, immutable" else "no-cache")
+            }
         }
     })
     install(Authentication) {
@@ -140,6 +148,8 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
 
     routing {
         staticResources("/", "web")
+        // The page's files are relative to it.
+        get("/watch") { call.respondRedirect("/watch/") }
         route("/api") {
             get("/health") { call.respond(Health(true, SERVER_VERSION)) }
 
@@ -314,6 +324,8 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                     for ((name, value) in changes) store.put(id, "setting", name, value.takeUnless { it is JsonNull })
                     call.respond(HttpStatusCode.NoContent)
                 }
+
+                get("/relay") { relay.serve(call) }
 
                 get("/backup") {
                     val name = "materialbox-${java.time.LocalDate.now()}.db"

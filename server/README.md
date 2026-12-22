@@ -72,6 +72,22 @@ add `--build`.) Then open `https://sync.yourdomain.com/api/health` in a
 browser. It should show `{"ok":true,...}`. Sign in from MaterialBox → Settings → Accounts with
 that address and your password.
 
+## Watching in the browser
+
+Open `https://<your domain>/watch/` (or choose **Watch** on the web page) in Chrome, Edge or Safari and sign in. Titles
+and streams come straight from your addons to the browser, not through this server.
+
+- **What plays:** MP4 and MKV with H.264, and with HEVC or AV1 if the browser and device support them. AAC, Opus, FLAC,
+  MP3 and Dolby Digital (AC-3, E-AC-3) sound. DTS and TrueHD don't play in browsers.
+- **Files a site won't let browsers read:** the player offers to pass them through this server. It's off until you
+  choose it, per browser (your profile picture → **Playback**). It uses about twice the file's size in server traffic,
+  and your debrid service sees the server's address as well as yours, which some don't allow. Only signed-in devices
+  can use it, and it never reaches addresses on the server's own network.
+- **Not there yet:** downloads, skip intro and AI search.
+
+The player uses [Mediabunny](https://mediabunny.dev) and its AC-3 extension, under the Mozilla Public License 2.0; the
+licence is next to the files in `src/main/resources/web/watch/lib`. The only change is the import path in `ac3.js`.
+
 ## The web page
 
 Open `https://<your domain>` in any browser and sign in with the account password. For each profile:

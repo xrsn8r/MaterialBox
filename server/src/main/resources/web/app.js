@@ -182,6 +182,7 @@ function renderMain() {
     el("header", { class: "top" },
       el("img", { src: "icon.svg", alt: "" }),
       el("h1", { text: "MaterialBox" }),
+      el("a", { class: "filled button", href: "watch/", text: "Watch" }),
       el("button", { class: "outlined", onclick: signOut, text: "Sign out" })),
     el("h2", { class: "section-title", text: "Profiles" }),
     profilesGrid(),

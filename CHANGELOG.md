@@ -3,6 +3,17 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.18.0: MaterialBox in the browser
+
+- MaterialBox now runs in a web browser, from your sync server: open your server's address and choose Watch. It works
+  in Chrome, Edge and Safari, on computers and phones, with your profiles, addons, Continue watching, For you rows,
+  watchlist and history.
+- The browser player plays MKV files and Dolby Digital sound, which browsers can't do by themselves, and shows the
+  subtitles inside the file. Audio, subtitles and speed can be switched while watching.
+- Some sites don't let browsers read their files. Those can go through your own server if you allow it; it's off until
+  you do.
+- Sync server 1.7.0 (update it with `server/update.sh` to get the web version).
+
 ## 1.17.0: Windows downloads, calendar and watched marking
 
 - Windows: download an episode or movie with the button next to a stream. Downloads carry on after a lost connection
