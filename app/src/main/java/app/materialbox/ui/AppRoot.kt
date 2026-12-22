@@ -334,7 +334,7 @@ fun AppRoot(
 private fun StatusBarScrim(modifier: Modifier = Modifier) {
     val dark = LocalDarkTheme.current
     val tint = if (dark) Color.Black else Color.White
-    val top = if (dark) 0.42f else 0.6f
+    val top = if (dark) 0.56f else 0.6f
     val barHeight = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
     val total = barHeight + FadeBelowStatusBar
     val bar = (barHeight / total).coerceIn(0f, 1f)

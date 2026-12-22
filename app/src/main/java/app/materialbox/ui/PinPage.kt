@@ -2,18 +2,17 @@
 
 package app.materialbox.ui
 
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeInput
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutBack
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -48,7 +47,6 @@ import androidx.compose.material3.toPath
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,13 +92,10 @@ import app.materialbox.data.sync.SyncManager.PinResult
 import app.materialbox.data.sync.SyncProfile
 import kotlinx.coroutines.launch
 import java.time.LocalTime
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private const val PIN_LENGTH = 4
-private const val TURN = (2 * Math.PI).toFloat()
 
 /** What each digit turns into, and the shapes the profile picture steps through as they're typed. */
 private val DigitShapes = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Flower)
@@ -116,6 +111,8 @@ internal fun PinEntry(
     onCancel: () -> Unit,
     /** Offer fingerprint unlock (the device-only setting is on). */
     biometric: Boolean = false,
+    /** The page's background, for the keys to frost. Without it (TV, older Android, Battery Saver) they're see-through. */
+    haze: HazeState? = null,
 ) {
     var pin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -182,8 +179,6 @@ internal fun PinEntry(
         else -> 80.dp
     }
     val color = Color(profile.color)
-    val spin = rememberSpin()
-
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
             // Number buttons on a TV remote type straight into the PIN.
@@ -193,13 +188,13 @@ internal fun PinEntry(
         contentAlignment = Alignment.Center,
     ) {
         val header = @Composable {
-            Header(profile, color, digits = pin.length, spin = spin, message = message, unlocked = unlocked, size = if (wide || keySize < 80.dp) 88.dp else 104.dp)
+            Header(profile, color, digits = pin.length, message = message, unlocked = unlocked, size = if (wide || keySize < 80.dp) 88.dp else 104.dp)
             Spacer(Modifier.height(20.dp))
             PinSlots(pin.length, wrong, color, Modifier.offset { IntOffset(shake.value.roundToInt(), 0) })
         }
         val keys = @Composable {
             Keypad(
-                keySize, color,
+                keySize, color, haze,
                 onDigit = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); press(it) },
                 onDelete = { if (pin.isNotEmpty() && !checking) { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); pin = pin.dropLast(1) } },
                 onFingerprint = if (useBiometric) ::askBiometric else null,
@@ -224,12 +219,6 @@ internal fun PinEntry(
     }
 }
 
-/** Turns once a minute, for the shapes and halos. Null (standing still) in Battery Saver; read it only while drawing. */
-@Composable
-internal fun rememberSpin(): State<Float>? = if (LocalPowerSave.current) null else rememberInfiniteTransition(label = "spin").animateFloat(
-    0f, TURN, infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart), label = "spin",
-)
-
 /** The profile's colour washing over the page as it opens. */
 @Composable
 internal fun ColorBurst(progress: () -> Float, color: Color) = Canvas(Modifier.fillMaxSize()) {
@@ -239,28 +228,23 @@ internal fun ColorBurst(progress: () -> Float, color: Color) = Canvas(Modifier.f
 
 private val BurstPath by lazy { MaterialShapes.Cookie9Sided.asPath() }
 
-/** Two shapes turning slowly around a profile picture [size] wide; [open] (0 to 1) spreads and brightens them. */
+/** A soft edge around a profile picture [size] wide. Invisible at rest; [open] (0 to 1) grows it. */
 @Composable
-internal fun Halos(color: Color, size: Dp, open: () -> Float, spin: State<Float>?, modifier: Modifier = Modifier) {
-    val inner = remember { MaterialShapes.Cookie12Sided.asPath() }
-    val outer = remember { MaterialShapes.Cookie9Sided.asPath() }
+internal fun Halo(color: Color, size: Dp, open: () -> Float, modifier: Modifier = Modifier) {
+    val path = remember { MaterialShapes.Cookie9Sided.asPath() }
     Canvas(modifier) {
-        val turn = (spin?.value ?: 0f) * 360f / TURN
-        val px = size.toPx()
         val o = open()
-        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.35f + 0.25f * o), Color.Transparent), center, px * 1.05f), px * 1.05f)
-        shape(outer, center, px * (1.52f + 0.16f * o), -turn, color.copy(alpha = 0.14f + 0.1f * o))
-        shape(inner, center, px * (1.26f + 0.1f * o), turn * 2, color.copy(alpha = 0.7f), Stroke(2.dp.toPx()))
+        if (o > 0.01f) shape(path, center, size.toPx() * (1f + 0.28f * o), o * 40f, color.copy(alpha = (0.28f * o).coerceIn(0f, 1f)))
     }
 }
 
-/** The picture in its slowly turning halos, who it is, and what to do (or what went wrong). */
+/** The picture, who it is, and what to do (or what went wrong). */
 @Composable
-private fun Header(profile: SyncProfile, color: Color, digits: Int, spin: State<Float>?, message: String?, unlocked: Boolean, size: Dp) {
-    // Each digit makes the halos open up a little.
+private fun Header(profile: SyncProfile, color: Color, digits: Int, message: String?, unlocked: Boolean, size: Dp) {
+    // Each digit makes the edge around the picture grow a little.
     val open by animateFloatAsState(digits / PIN_LENGTH.toFloat(), spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "open")
-    Box(Modifier.size(size * 1.75f), contentAlignment = Alignment.Center) {
-        Halos(color, size, { open }, spin, Modifier.matchParentSize())
+    Box(Modifier.size(size * 1.4f), contentAlignment = Alignment.Center) {
+        Halo(color, size, { open }, Modifier.matchParentSize())
         ProfileAvatar(profile, size, shape = rememberSteppingShape(AvatarShapes, digits))
     }
     Text(greeting(LocalTime.now().hour), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -306,7 +290,7 @@ private fun PinSlots(filled: Int, wrong: Boolean, color: Color, modifier: Modifi
 }
 
 @Composable
-private fun Keypad(keySize: Dp, color: Color, onDigit: (String) -> Unit, onDelete: () -> Unit, onFingerprint: (() -> Unit)?) {
+private fun Keypad(keySize: Dp, color: Color, haze: HazeState?, onDigit: (String) -> Unit, onDelete: () -> Unit, onFingerprint: (() -> Unit)?) {
     val first = remember { FocusRequester() }
     var arrived by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { arrived = true; runCatching { first.requestFocus() } }
@@ -319,12 +303,12 @@ private fun Keypad(keySize: Dp, color: Color, onDigit: (String) -> Unit, onDelet
                     val shown by animateFloatAsState(if (arrived) 1f else 0f, tween(380, delayMillis = (x + y) * 45, easing = EaseOutBack), label = "arrive")
                     val place = Modifier.size(keySize).graphicsLayer { alpha = shown.coerceIn(0f, 1f); scaleX = 0.5f + 0.5f * shown; scaleY = scaleX }
                     when (key) {
-                        "" -> if (onFingerprint != null) PinKey(color, PeopleShapes.of(0), place, solid = false, onClick = onFingerprint) {
+                        "" -> if (onFingerprint != null) PinKey(color, haze, PeopleShapes.of(0), place, onClick = onFingerprint) {
                             Icon(Icons.Rounded.Fingerprint, "Unlock with fingerprint", Modifier.size(keySize * 0.42f))
                         } else Spacer(place)
-                        "⌫" -> PinKey(color, PeopleShapes.of(2), place, solid = false, onClick = onDelete) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
+                        "⌫" -> PinKey(color, haze, PeopleShapes.of(2), place, onClick = onDelete) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
                         else -> PinKey(
-                            color, PeopleShapes.of(key.toInt()),
+                            color, haze, PeopleShapes.of(key.toInt()),
                             if (key == "1") place.focusRequester(first) else place,
                             onClick = { onDigit(key) },
                         ) { Text(key, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold) }
@@ -335,9 +319,9 @@ private fun Keypad(keySize: Dp, color: Color, onDigit: (String) -> Unit, onDelet
     }
 }
 
-/** A key of tinted glass that lights up and turns into [pressed] when it's tapped. */
+/** A key of the same frosted glass as the navigation bar. It lights up in [color] and turns into [pressed] when it's tapped. */
 @Composable
-private fun PinKey(color: Color, pressed: RoundedPolygon, modifier: Modifier, solid: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun PinKey(color: Color, haze: HazeState?, pressed: RoundedPolygon, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val scope = rememberCoroutineScope()
     val down by source.collectIsPressedAsState()
@@ -348,59 +332,22 @@ private fun PinKey(color: Color, pressed: RoundedPolygon, modifier: Modifier, so
     val lit = pop.value.coerceIn(0f, 1f)
     val shape = rememberMorphShape(MaterialShapes.Circle, pressed, lit)
     val onBackground = MaterialTheme.colorScheme.onBackground
-    val top = lerp(color.copy(alpha = 0.3f), color, lit)
-    val bottom = lerp(color.copy(alpha = 0.12f), color, lit)
+    // Tinted with the profile's colour, or the glass turns into a black disc in dark mode.
+    val style = HazeMaterials.ultraThin(lerp(MaterialTheme.colorScheme.surfaceContainerHighest, color, 0.4f))
+    val edge = remember(onBackground) { Brush.verticalGradient(listOf(onBackground.copy(alpha = 0.32f), onBackground.copy(alpha = 0.06f))) }
     Box(
         modifier
             .clip(shape)
-            .then(if (solid || lit > 0f) Modifier.background(Brush.verticalGradient(listOf(top, bottom))) else Modifier)
-            .then(
-                when {
-                    // A clear outline for the remote's focus on TVs.
-                    focused -> Modifier.border(3.dp, onBackground, shape)
-                    solid -> Modifier.border(1.dp, Brush.verticalGradient(listOf(onBackground.copy(alpha = 0.3f), onBackground.copy(alpha = 0.06f))), shape)
-                    else -> Modifier
-                },
-            )
+            .then(if (haze != null) Modifier.hazeBlur(HazeInput.Sources(haze), style).background(onBackground.copy(alpha = 0.05f)) else Modifier.background(onBackground.copy(alpha = 0.09f)))
+            .background(color.copy(alpha = lit))
+            // Light catching the rim; a clear outline for the remote's focus on TVs.
+            .then(if (focused) Modifier.border(3.dp, onBackground, shape) else Modifier.border(1.dp, edge, shape))
             .clickable(source, LocalIndication.current, role = Role.Button) {
                 scope.launch { pop.snapTo(1f); pop.animateTo(0f, spring(0.6f, Spring.StiffnessLow)) }
                 onClick()
             },
         contentAlignment = Alignment.Center,
     ) { content() }
-}
-
-private class Drifter(polygon: RoundedPolygon, val x: Float, val y: Float, val size: Float, val turns: Int, val outline: Boolean = false) {
-    val path = polygon.asPath()
-}
-
-/** Large, faint shapes in the profile's colour, turning and swaying behind everything. */
-@Composable
-internal fun DriftingShapes(color: Color, spin: State<Float>? = rememberSpin()) {
-    val shapes = remember {
-        listOf(
-            Drifter(MaterialShapes.Clover4Leaf, 0.02f, 0.1f, 0.62f, 1),
-            Drifter(MaterialShapes.Sunny, 1f, 0.27f, 0.5f, -1),
-            Drifter(MaterialShapes.Cookie6Sided, 0.98f, 0.93f, 0.8f, 1),
-            Drifter(MaterialShapes.SoftBurst, 0.03f, 0.8f, 0.46f, -2, outline = true),
-            Drifter(MaterialShapes.Cookie9Sided, 0.86f, 0.05f, 0.24f, 2, outline = true),
-        )
-    }
-    // Eases over when another profile is picked.
-    val now by animateColorAsState(color, tween(500), label = "tone")
-    val primary = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxSize()) {
-        val tone = lerp(now, primary, 0.25f)
-        val t = spin?.value ?: 0f
-        val short = size.minDimension
-        shapes.forEachIndexed { i, s ->
-            val at = Offset(
-                size.width * s.x + short * 0.05f * sin(t * 2 + i * 1.3f),
-                size.height * s.y + short * 0.06f * cos(t * 3 + i * 2.1f),
-            )
-            shape(s.path, at, short * s.size, t * s.turns * 360f / TURN, tone.copy(alpha = if (s.outline) 0.35f else 0.16f), if (s.outline) Stroke(2.dp.toPx()) else Fill)
-        }
-    }
 }
 
 /** (Material's own polygon toPath is only for composables.) */

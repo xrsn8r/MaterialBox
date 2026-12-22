@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.test.assertIsDisplayed
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,8 +49,7 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    GradientGrainBackground(profiles.map { Color(it.color) })
-                    DriftingShapes(Color(profiles[0].color))
+                    ProfileBackground(Color(profiles[0].color))
                     ProfileGrid(profiles, currentId = "a", switching = null) { picked = it }
                 }
             }
@@ -65,9 +65,9 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.LIGHT) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    GradientGrainBackground(profiles.map { Color(it.color) })
-                    DriftingShapes(Color(profiles[1].color))
-                    PinEntry(profiles[1], isCurrent = false, check = { pin ->
+                    val haze = dev.chrisbanes.haze.rememberHazeState()
+                    ProfileBackground(Color(profiles[1].color), Modifier.hazeSource(haze))
+                    PinEntry(haze = haze, profile = profiles[1], isCurrent = false, check = { pin ->
                         tried += pin
                         if (pin == "1234") PinResult.OK else PinResult.WRONG
                     }, onUnlocked = { unlocked = true }, onCancel = {})
@@ -93,9 +93,9 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    GradientGrainBackground(profiles.map { Color(it.color) })
-                    DriftingShapes(Color(profiles[0].color))
-                    PinEntry(profiles[0], isCurrent = true, check = { PinResult.WRONG }, onUnlocked = {}, onCancel = {})
+                    val haze = dev.chrisbanes.haze.rememberHazeState()
+                    ProfileBackground(Color(profiles[0].color), Modifier.hazeSource(haze))
+                    PinEntry(haze = haze, profile = profiles[0], isCurrent = true, check = { PinResult.WRONG }, onUnlocked = {}, onCancel = {})
                 }
             }
         }
@@ -116,8 +116,7 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.LIGHT) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    GradientGrainBackground(many.map { Color(it.color) })
-                    DriftingShapes(Color(many[0].color))
+                    ProfileBackground(Color(many[0].color))
                     ProfileGrid(many, currentId = "0", switching = null) { picked = it.name }
                 }
             }

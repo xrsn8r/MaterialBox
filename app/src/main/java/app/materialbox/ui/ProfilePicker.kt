@@ -1,8 +1,11 @@
 package app.materialbox.ui
 
+import android.os.Build
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.hazeSource
+import androidx.compose.animation.animateColorAsState
 import java.time.LocalTime
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.runtime.State
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -10,7 +13,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.EaseOutBack
 import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.toShape
@@ -27,11 +29,6 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,7 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -92,8 +88,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.data.sync.SyncProfile
 import kotlinx.coroutines.launch
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.random.Random
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.lerp
@@ -160,13 +154,14 @@ fun ProfilePickerAtLaunch() {
         // Keeps remote (D-pad) focus inside the picker on TVs, so it can't wander to the page behind.
         Box(Modifier.fillMaxSize().clickable(enabled = false) {}.focusProperties { onExit = { cancelFocusChange() } }.focusGroup()) {
           CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-            GradientGrainBackground(profiles.map { Color(it.color) })
             val pinProfile = profiles.firstOrNull { it.id == pinFor }
             // On a TV the page follows the profile the remote is on.
             var highlighted by remember { mutableStateOf<String?>(null) }
             val shown = pinProfile ?: profiles.firstOrNull { it.id == (switching ?: highlighted ?: state.profileId) } ?: profiles.firstOrNull()
             val tone = shown?.let { Color(it.color) } ?: MaterialTheme.colorScheme.primary
-            DriftingShapes(tone)
+            val haze = rememberHazeState()
+            val frosted = Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current && !LocalAppContainer.current.isTv
+            ProfileBackground(tone, if (frosted) Modifier.hazeSource(haze) else Modifier)
             val biometricOn by LocalAppContainer.current.settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
             AnimatedContent(
                 pinProfile,
@@ -186,6 +181,7 @@ fun ProfilePickerAtLaunch() {
                         onUnlocked = { open(target) },
                         onCancel = { pinFor = null },
                         biometric = biometricOn,
+                        haze = haze.takeIf { frosted },
                     )
                 }
             }
@@ -209,7 +205,6 @@ internal fun ProfileGrid(
         profiles.size <= 6 -> 96.dp
         else -> 78.dp
     }
-    val spin = rememberSpin()
     var arrived by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -229,7 +224,7 @@ internal fun ProfileGrid(
                     // They pop in one after another.
                     val shown by animateFloatAsState(if (arrived) 1f else 0f, tween(420, delayMillis = i * 80, easing = EaseOutBack), label = "arrive")
                     ProfileChoice(
-                        p, i, avatar, spin, current = p.id == currentId, busy = switching == p.id, enabled = switching == null,
+                        p, i, avatar, current = p.id == currentId, busy = switching == p.id, enabled = switching == null,
                         onHighlight = { onHighlight(p) },
                         modifier = Modifier.graphicsLayer { alpha = shown.coerceIn(0f, 1f); scaleX = 0.5f + 0.5f * shown; scaleY = scaleX }
                             .then(if (p.id == startId) Modifier.focusRequester(start) else Modifier),
@@ -248,7 +243,6 @@ private fun ProfileChoice(
     p: SyncProfile,
     index: Int,
     avatar: Dp,
-    spin: State<Float>?,
     current: Boolean,
     busy: Boolean,
     enabled: Boolean,
@@ -260,7 +254,7 @@ private fun ProfileChoice(
     val down by press.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val grow by animateFloatAsState(if (focused) 1.1f else 1f, label = "focus")
-    // The profile in use has its halos part open; touching or focusing one opens them all the way.
+    // The profile in use has a slim edge around it; touching or focusing one makes it grow.
     val open by animateFloatAsState(if (down || focused || busy) 1f else if (current) 0.5f else 0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "open")
     val color = Color(p.color)
     Column(
@@ -273,7 +267,7 @@ private fun ProfileChoice(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(avatar * 1.45f), contentAlignment = Alignment.Center) {
-            Halos(color, avatar * 0.92f, { open }, spin, Modifier.matchParentSize())
+            Halo(color, avatar, { open }, Modifier.matchParentSize())
             Box {
                 ProfileAvatar(p, avatar, ring = focused, busy = busy, shape = rememberMorphShape(press, PeopleShapes.of(index), PeopleShapes.of(index + 1)))
                 if (p.locked) Box(
@@ -298,11 +292,6 @@ internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy
     val base = Color(p.color)
     Box(
         Modifier.size(size)
-            // A glow in the profile's colour. (A real shadow is very slow to draw for a shape like this.)
-            .drawBehind {
-                val r = this.size.minDimension * 0.58f
-                drawCircle(Brush.radialGradient(0.75f to base.copy(alpha = 0.45f), 1f to Color.Transparent, center = center, radius = r), radius = r)
-            }
             .clip(shape)
             // A soft top-left highlight gives the flat colour some depth.
             .background(Brush.linearGradient(listOf(lerpColor(base, Color.White, 0.22f), base, lerpColor(base, Color.Black, 0.18f))))
@@ -314,45 +303,27 @@ internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy
     }
 }
 
-/**
- * A slowly drifting mesh of soft colour blobs (from the profiles' colours) with film grain on top.
- */
+/** Soft light in the profile's colour from the top, with a fainter one behind the keys for their glass to catch. It eases over when another profile is picked. */
 @Composable
-internal fun GradientGrainBackground(colors: List<Color>) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+internal fun ProfileBackground(color: Color, modifier: Modifier = Modifier) {
     val bg = MaterialTheme.colorScheme.background
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    val palette = (colors.distinct() + primary + tertiary).take(4)
-    // Read only while drawing, so the drift never recomposes the picker; it holds still in Battery Saver.
-    val drift = if (LocalPowerSave.current) null else rememberInfiniteTransition(label = "mesh").animateFloat(
-        0f, (2 * Math.PI).toFloat(),
-        infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "t",
-    )
+    val dark = bg.luminance() < 0.5f
+    val now by animateColorAsState(color, tween(500), label = "tone")
     val grain = remember { grainBrush() }
-    Canvas(Modifier.fillMaxSize()) {
-        val t = drift?.value ?: 0f
+    Canvas(modifier.fillMaxSize()) {
         drawRect(bg)
-        val w = size.width; val h = size.height
-        // Blobs small enough that their colours stay distinct instead of mixing to grey.
-        val r = maxOf(w, h) * 0.42f
-        // Each blob circles its own anchor at a different speed and phase.
-        val anchors = listOf(Offset(0.05f, 0.12f), Offset(0.98f, 0.34f), Offset(0.1f, 0.78f), Offset(0.92f, 1.02f))
-        palette.forEachIndexed { i, c ->
-            val a = anchors[i % anchors.size]
-            val speed = 1f + i * 0.35f
-            val center = Offset(
-                w * (a.x + 0.12f * cos(t * speed + i * 1.7f)),
-                h * (a.y + 0.08f * sin(t * speed + i * 2.3f)),
-            )
-            val alpha = if (dark) 0.34f else 0.32f
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = alpha), c.copy(alpha = 0f)), center, r), r, center)
-        }
-        // A gentle vignette keeps the edges calm and the text readable.
-        drawRect(Brush.radialGradient(listOf(Color.Transparent, bg.copy(alpha = if (dark) 0.9f else 0.5f)), Offset(w / 2, h / 2), maxOf(w, h) * 0.7f))
-        // Overlay keeps blacks black: the grain only textures the colour, it doesn't grey it out.
-        drawRect(grain, alpha = if (dark) 0.12f else 0.08f, blendMode = BlendMode.Overlay)
+        val r = maxOf(size.width, size.height) * 0.62f
+        val glow = if (dark) 0.3f else 0.22f
+        drawRect(
+            Brush.radialGradient(
+                0f to now.copy(alpha = glow), 0.5f to now.copy(alpha = glow * 0.35f), 1f to now.copy(alpha = 0f),
+                center = Offset(size.width / 2, 0f), radius = r,
+            ),
+        )
+        val low = Offset(size.width / 2, size.height * 0.72f)
+        drawRect(Brush.radialGradient(listOf(now.copy(alpha = glow * 0.9f), now.copy(alpha = 0f)), low, r * 0.8f))
+        // Just enough grain to stop the glow from showing bands.
+        drawRect(grain, alpha = 0.05f, blendMode = BlendMode.Overlay)
     }
 }
 

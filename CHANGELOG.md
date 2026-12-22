@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.13.1: Cleaner profile and PIN pages
+
+- The drifting shapes, outlines and mixed background colours are gone. Both pages now have one soft glow in the
+  profile's colour.
+- The keys are the same frosted glass as the navigation bar, and take the colour when you tap them.
+- The fade behind the status bar is a little darker in dark mode.
+
 ## 1.13.0: "Who's watching?" matches the PIN page
 
 - The same drifting shapes and greeting, with bigger pictures in turning halos that change shape when touched.
