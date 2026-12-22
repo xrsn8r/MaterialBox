@@ -315,7 +315,6 @@ class TvTest {
                 it["manifest:$url"] = """{"id":"t","version":"1.0.0","name":"Test","resources":["catalog"],"types":["movie"],"catalogs":[{"type":"movie","id":"top","name":"Top"}]}"""
                 it["openrouter_key"] = "sk-test"
                 it["ai_auto_refresh"] = false
-                it["ai_suggestions"] = mb.container.stremio.json.encodeToString(app.materialbox.data.ai.SuggestionsRepository.Saved.serializer(), saved)
             }
             mb.container.suggestions.setModel(app.materialbox.data.ai.AiModel("~a/one-latest", "Maker: One Latest", 1e-7, 5e-7))
         }
@@ -330,7 +329,12 @@ class TvTest {
                 }
             }
         }
-        compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Show 2").assertExists() }.isSuccess }
+        // Suggestions that arrive after the catalogs still show, above them.
+        compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Title 2").assertExists() }.isSuccess }
+        kotlinx.coroutines.runBlocking {
+            app.materialbox.data.DataStorePrefStore(mb.dataStore).edit { it["ai_suggestions"] = mb.container.stremio.json.encodeToString(app.materialbox.data.ai.SuggestionsRepository.Saved.serializer(), saved) }
+        }
+        compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Show 2").assertIsDisplayed() }.isSuccess }
         compose.onNode(hasText("Show 2") and androidx.compose.ui.test.isFocusable()).requestFocus()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(1_000)

@@ -1,5 +1,8 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.ui.unit.Dp
@@ -119,13 +122,20 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
                 TvHeroText(shown, Modifier.height(HeroHeight))
                 val listState = rememberLazyListState()
                 val scope = rememberCoroutineScope()
+                // Rows load at different times, and the list would stay on whichever came first, leaving later
+                // ones out of sight above it. Until you press something here, stay at the top
+                // (focus alone doesn't count: Android gives it to the first poster by itself).
+                var moved by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(moved) {
+                    if (!moved) snapshotFlow { listState.firstVisibleItemIndex }.collect { if (it > 0) listState.requestScrollToItem(0) }
+                }
                 // Rows move only when a row gains focus (it scrolls to the top), never by the small
                 // "bring into view" nudges focus makes, which left the row above half cut off. The
                 // bottom padding lets even the last row reach the top.
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides NoVerticalNudge) {
                 LazyColumn(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().onPreviewKeyEvent { moved = true; false },
                     state = listState,
                     contentPadding = PaddingValues(bottom = (maxHeight - 250.dp).coerceAtLeast(120.dp)),
                 ) {

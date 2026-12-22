@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.16.1: For you always shows on TV
+
+- TV Home: the For you and Continue watching rows no longer end up out of sight above the catalogs when they load
+  a moment later.
+
 ## 1.16.0: TV and Windows get the new design and AI suggestions
 
 - Windows and TV now follow the same design as the phone: the same corners, headings, greys and pill buttons, plain
