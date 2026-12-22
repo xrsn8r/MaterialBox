@@ -1,15 +1,15 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.font.FontWeight
 import app.materialbox.data.model.Company
@@ -17,7 +17,6 @@ import app.materialbox.data.model.Person
 import app.materialbox.data.model.Trailer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,25 +56,6 @@ internal fun SectionHeader(text: String) {
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
     )
-}
-
-@Composable
-internal fun Badge(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
-}
-
-@Composable
-internal fun Rating(source: String, value: String, accent: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(source, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, color = accent)
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    }
 }
 
 @Composable
@@ -125,15 +105,16 @@ internal fun EpisodeCard(
     onLongClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val shape = MaterialTheme.shapes.extraLarge
     Column(
         Modifier
-            .width(260.dp)
-            .clip(MaterialTheme.shapes.large)
-            // Long-press toggles watched.
+            .width(312.dp)
+            .clip(shape)
+            // Long-press opens the watched options.
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() },
-                onLongClickLabel = if (watched) "Mark unwatched" else "Mark watched",
+                onLongClickLabel = "Watched options",
             )
     ) {
         Box {
@@ -144,9 +125,26 @@ internal fun EpisodeCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(MaterialTheme.shapes.large)
+                    .clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             )
+            // The title sits on the picture, over a soft shade.
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
+                    .padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 14.dp),
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
+                Text(episode.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!watched) progress?.let { done ->
+                    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
+                        Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary, CircleShape))
+                    }
+                }
+            }
             if (downloaded) {
                 Icon(
                     Icons.Rounded.DownloadDone,
@@ -154,7 +152,7 @@ internal fun EpisodeCard(
                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(8.dp)
+                        .padding(12.dp)
                         .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
                         .padding(3.dp)
                         .size(18.dp),
@@ -167,31 +165,13 @@ internal fun EpisodeCard(
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
+                        .padding(12.dp)
                         .background(MaterialTheme.colorScheme.primary, CircleShape)
                         .padding(2.dp)
                         .size(20.dp),
                 )
-            } else progress?.let {
-                LinearProgressIndicator(
-                    progress = { it },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp),
-                )
             }
         }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 8.dp, start = 2.dp),
-        )
-        Text(
-            episode.title,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp),
-        )
         episode.overview?.let {
             Text(
                 it,
@@ -199,7 +179,7 @@ internal fun EpisodeCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             )
         }
     }

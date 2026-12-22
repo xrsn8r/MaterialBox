@@ -1,11 +1,18 @@
 package app.materialbox.ui.screens
 
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.hazeSource
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.foundation.Image
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
+import app.materialbox.ui.rememberSoftArt
 import app.materialbox.player.Episodes
 import app.materialbox.data.live.LiveDevice
 import app.materialbox.ui.playOn
 import app.materialbox.ui.DevicePickerDialog
 import app.materialbox.ui.rememberOtherDevices
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
@@ -15,26 +22,19 @@ import androidx.compose.material.icons.rounded.CloudOff
 import kotlinx.coroutines.flow.filter
 import app.materialbox.ui.components.episodeMarks
 import app.materialbox.ui.components.EpisodeActionsSheet
-import app.materialbox.ui.sharedArtwork
-import app.materialbox.ui.SharedOrigin
 import app.materialbox.ui.components.PosterCard
 import app.materialbox.data.resolveRelated
 import app.materialbox.data.model.RelatedTitle
 import app.materialbox.data.model.ScoreRating
-import androidx.compose.material3.FilledTonalIconToggleButton
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkAdded
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import app.materialbox.data.model.ExtraInfo
 import app.materialbox.data.model.Trailer
 import app.materialbox.ui.ArtworkTheme
@@ -45,7 +45,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,17 +52,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -82,12 +75,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -191,13 +181,11 @@ fun DetailsScreen(
     val seed = rememberArtworkSeed(backdrop)
 
     ArtworkTheme(seed) {
-        // The whole page is the shared element: it grows out of the tapped poster and shrinks
-        // back into it, following the predictive back swipe.
-        Surface(
-            Modifier.sharedArtwork(initial.id, active = SharedOrigin.itemId == initial.id).fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
-        ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            val list = rememberLazyListState()
+            val haze = rememberHazeState()
             Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().hazeSource(haze)) {
                 BlurredBackground(backdrop)
                 when (val s = state) {
                     UiState.Loading -> {
@@ -207,6 +195,7 @@ fun DetailsScreen(
                     is UiState.Error -> ErrorBox(s, onRetry = vm::load)
                     is UiState.Ready -> DetailsContent(
                         details = s.data,
+                        list = list,
                         extra = tmdb?.orElse(s.data.extra) ?: s.data.extra,
                         backdrop = backdrop,
                         logo = s.data.logo ?: initial.logo ?: art?.logo,
@@ -229,15 +218,20 @@ fun DetailsScreen(
                         },
                     )
                 }
-                FilledTonalIconButton(
-                    onClick = onBack,
-                    modifier = Modifier.statusBarsPadding().padding(8.dp),
-                ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                }
+                DetailsHeader(
+                    title = ready?.item?.title ?: initial.title,
+                    list = list,
+                    haze = haze,
+                    play = ready?.let { playTarget(it, resume, watched) },
+                    onBack = onBack,
+                    onPlay = { ep -> ready?.let { startEpisode(it, ep) } },
+                )
                 if (savedCopy && ready != null) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 14.dp),
+                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 72.dp),
                     ) {
                         Row(
                             Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -350,8 +344,9 @@ private fun Backdrop(item: MediaItem, backdrop: String?, logo: String?, genres: 
 }
 
 @Composable
-private fun DetailsContent(
+internal fun DetailsContent(
     details: Details,
+    list: LazyListState,
     extra: ExtraInfo,
     backdrop: String?,
     logo: String?,
@@ -370,8 +365,6 @@ private fun DetailsContent(
     onPlayOnTv: ((EpisodeItem) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val allEpisodes = remember(details) { details.seasons.flatMap { it.episodes } }
-    val resumeEpisode = allEpisodes.firstOrNull { it.videoId == resume?.videoId }
     var seasonIndex by rememberSaveable(details.item.id) {
         mutableIntStateOf(
             // Open on the season of the last-watched episode, else the first real season.
@@ -390,88 +383,41 @@ private fun DetailsContent(
     }
 
     LazyColumn(
+        state = list,
         contentPadding = PaddingValues(bottom = 32.dp),
         modifier = Modifier.fillMaxSize().navigationBarsPadding(),
     ) {
         item { Backdrop(details.item, backdrop, logo, details.genres) }
 
-        // Play / resume.
         item {
-            val target: EpisodeItem? = details.movie ?: resumeEpisode
-                ?: nextUnwatched(details, watched)
-                ?: allEpisodes.firstOrNull()
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (target != null) {
-                    val resuming = resume?.videoId == target.videoId && resume.positionMs > 0
-                    val label = buildString {
-                        append(if (resuming) "Resume" else "Play")
-                        if (details.movie == null) append("  ·  ").append(Episodes.label(details, target))
-                    }
-                    Button(onClick = { onEpisode(target) }, modifier = Modifier.weight(1f).height(56.dp)) {
-                        Icon(Icons.Rounded.PlayArrow, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (onChooseStream != null) {
-                        FilledTonalIconButton(onClick = { onChooseStream(target) }, modifier = Modifier.size(56.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.List, "Choose a stream")
-                        }
-                    }
-                    if (onPlayOnTv != null) {
-                        FilledTonalIconButton(onClick = { onPlayOnTv(target) }, modifier = Modifier.size(56.dp)) {
-                            Icon(Icons.Rounded.Tv, "Play on TV")
-                        }
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                FilledTonalIconToggleButton(
-                    checked = onWatchlist,
-                    onCheckedChange = { onToggleWatchlist() },
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(
-                        if (onWatchlist) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
-                        if (onWatchlist) "Remove from watchlist" else "Add to watchlist",
-                    )
-                }
-            }
+            DetailsActions(
+                target = playTarget(details, resume, watched),
+                onWatchlist = onWatchlist,
+                onPlay = onEpisode,
+                onToggleWatchlist = onToggleWatchlist,
+                onChooseStream = onChooseStream,
+                onPlayOnTv = onPlayOnTv,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
         }
 
         // Year, runtime, certification, seasons; then ratings.
-        item {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    details.year?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                    details.runtime?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                    extra.certification?.let { Badge(it) }
-                    if (details.movie == null) {
-                        val n = details.seasons.count { it.number > 0 }
-                        if (n > 1) Text("$n seasons", style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-                if (details.rating != null || extra.tmdbScore != null || ratings.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // MDBList's IMDb score replaces the addon's when both exist.
-                        if (ratings.none { it.source == "IMDb" }) details.rating?.let { Rating("IMDb", it, Color(0xFFF5C518)) }
-                        ratings.firstOrNull { it.source == "IMDb" }?.let { Rating(it.source, it.value, Color(it.accent)) }
-                        extra.tmdbScore?.let { Rating("TMDB", "$it%", Color(0xFF01B4E4)) }
-                        ratings.filter { it.source != "IMDb" }.forEach { Rating(it.source, it.value, Color(it.accent)) }
-                    }
-                }
-            }
+        val seasons = details.seasons.count { it.number > 0 }.takeIf { details.movie == null && it > 1 }
+        val facts = listOfNotNull(details.year, details.runtime, extra.certification, seasons?.let { "$it seasons" })
+        if (facts.isNotEmpty()) item { FactPills(facts, Modifier.padding(top = 8.dp)) }
+        val scores = buildList {
+            // MDBList's IMDb score replaces the addon's when both exist.
+            val imdb = ratings.firstOrNull { it.source == "IMDb" }
+            if (imdb != null) add(imdb) else details.rating?.let { add(ScoreRating("IMDb", it, 0xFFF5C518)) }
+            extra.tmdbScore?.let { add(ScoreRating("TMDB", "$it%", 0xFF01B4E4)) }
+            addAll(ratings.filter { it.source != "IMDb" })
+        }
+        if (scores.isNotEmpty()) item {
+            LazyRow(
+                Modifier.padding(top = 12.dp, bottom = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { items(scores.size) { i -> scores[i].let { RatingTile(it.source, it.value, Color(it.accent)) } } }
         }
 
         extra.tagline?.let { tagline ->
@@ -507,21 +453,7 @@ private fun DetailsContent(
         // Episodes, as a horizontal shelf per season.
         if (details.movie == null && season != null) {
             if (details.seasons.size > 1) {
-                item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 16.dp),
-                    ) {
-                        items(details.seasons.size) { i ->
-                            FilterChip(
-                                selected = i == seasonIndex,
-                                onClick = { seasonIndex = i },
-                                label = { Text(details.seasons[i].label) },
-                            )
-                        }
-                    }
-                }
+                item { SeasonPicker(details.seasons.map { it.label }, seasonIndex, { seasonIndex = it }, Modifier.padding(top = 20.dp, bottom = 4.dp)) }
             } else {
                 item { SectionHeader("Episodes") }
             }
@@ -607,20 +539,21 @@ private fun DetailsContent(
 
 /**
  * Page background: the artwork heavily blurred and dimmed with the page colour (Nuvio-style).
- * Real blur on Android 12+ (all supported devices); the scrim keeps text readable in both modes.
+ * The scrim keeps text readable in both modes.
  */
 @Composable
 private fun BlurredBackground(backdrop: String?) {
     val bg = MaterialTheme.colorScheme.background
+    val art = rememberSoftArt(backdrop)
     Box(Modifier.fillMaxSize()) {
-        AsyncImage(
-            model = backdrop,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .blur(60.dp, BlurredEdgeTreatment.Rectangle),
-        )
+        Crossfade(art, animationSpec = tween(400), label = "background") { image ->
+            if (image != null) Image(
+                image, null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(

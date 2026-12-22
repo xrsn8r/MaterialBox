@@ -271,7 +271,6 @@ private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit)
                         width = Dp.Unspecified,
                         modifier = Modifier.fillMaxWidth(),
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); removing = item },
-                        rowKey = "library",
                     )
                 }
             }

@@ -2,7 +2,6 @@ package app.materialbox.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -29,7 +28,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -56,10 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.blur.materials.HazeMaterials
 
 data class NavBarItem(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
@@ -107,7 +102,7 @@ fun FloatingNavBar(
                         .fillMaxWidth()
                         .height(NavBarControlHeight)
                         .graphicsLayer { alpha = (p * 2f - 1f).coerceIn(0f, 1f) }
-                        .glass(hazeState)
+                        .frosted(hazeState)
                         .padding(6.dp)
                         .clip(CircleShape)
                         .background(if (item != null) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
@@ -130,7 +125,7 @@ fun FloatingNavBar(
         Box(
             Modifier
                 .size(NavBarControlHeight)
-                .glass(hazeState)
+                .frosted(hazeState)
                 .padding(6.dp)
                 .clip(CircleShape)
                 .background(searchBg)
@@ -190,7 +185,7 @@ private fun SwipeablePill(
     BoxWithConstraints(
         modifier
             .height(NavBarControlHeight)
-            .glass(hazeState)
+            .frosted(hazeState)
             .padding(6.dp)
             .pointerInput(count) {
                 val tabW = size.width.toFloat() / count
@@ -251,17 +246,4 @@ private fun SwipeablePill(
             }
         }
     }
-}
-
-/** Frosted capsule: Haze blur on Android 16+ (API 36), translucent surface elsewhere. */
-@Composable
-private fun Modifier.glass(hazeState: HazeState): Modifier {
-    val outline = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-    val base = this.clip(CircleShape)
-    val filled = if (Build.VERSION.SDK_INT >= 36) {
-        base.hazeBlur(HazeInput.Sources(hazeState), HazeMaterials.thin(MaterialTheme.colorScheme.surfaceContainer))
-    } else {
-        base.background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f))
-    }
-    return filled.border(1.dp, outline, CircleShape)
 }

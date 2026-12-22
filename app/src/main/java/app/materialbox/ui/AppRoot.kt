@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -8,23 +10,7 @@ import app.materialbox.player.RemotePlayerOverlay
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import app.materialbox.player.PlayerSession
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.EnterTransition
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.AnimatedContentScope
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
 import app.materialbox.ui.screens.SettingsCategory
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,8 +18,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -88,7 +72,6 @@ import app.materialbox.ui.screens.SettingsScreen
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
-import androidx.navigation.NavBackStackEntry
 import app.materialbox.player.PlaybackHandoff
 import app.materialbox.player.PlaybackLauncher
 
@@ -124,7 +107,7 @@ private val pillTabs = listOf(
     TopLevel(SettingsRoute, SettingsRoute::class, NavBarItem("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)),
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppRoot(
     pendingAddon: String?,
@@ -181,67 +164,53 @@ fun AppRoot(
         nav.navigate(SettingsCategoryRoute(SettingsCategory.ADDONS.name))
     }
 
-    // Home takes its colours from the hero artwork; other screens keep the wallpaper theme.
+    // Home (and the nav bar over it) takes its colours from the hero artwork; other screens keep the
+    // wallpaper theme, including while they slide over Home.
     var homeSeed by remember { mutableStateOf<Int?>(null) }
     val onHome = destination?.hasRoute(HomeRoute::class) == true
 
-    // The wallpaper colours, before Home's hero re-themes things: the remote starts from these.
-    val appScheme = MaterialTheme.colorScheme
-    ArtworkTheme(if (onHome) homeSeed else null) {
+    val slides = rememberPageSlides { entry ->
+        if (entry.destination.hasRoute(SearchRoute::class)) pillTabs.size
+        else pillTabs.indexOfFirst { entry.destination.hasRoute(it.routeClass) }
+    }
+
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     Box(Modifier.fillMaxSize().nestedScroll(compactScroll)) {
-        SharedTransitionLayout(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalSharedScope provides this) {
         NavHost(
             nav,
             startDestination = HomeRoute,
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
-            // Predictive back: the pop transitions follow the back swipe. The page being left stays
-            // opaque and shrinks into a rounded card with your finger (fading only at the very end),
-            // while the previous page settles into place underneath it.
-            // Opening a title from its poster is a container transform instead: the details page
-            // itself grows from the poster (and shrinks back into it), so the page-level motion is
-            // switched off and the screen underneath stays put.
-            enterTransition = {
-                if (opensFromPoster(targetState)) fadeIn(tween(SHARED_MS))
-                else fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(280), initialScale = 0.96f)
-            },
-            exitTransition = {
-                if (opensFromPoster(targetState)) ExitTransition.KeepUntilTransitionsFinished
-                else fadeOut(tween(140, delayMillis = 140))
-            },
-            popEnterTransition = {
-                if (opensFromPoster(initialState)) EnterTransition.None
-                else scaleIn(tween(200), initialScale = 0.95f)
-            },
-            popExitTransition = {
-                if (opensFromPoster(initialState)) fadeOut(tween(SHARED_MS))
-                else scaleOut(tween(200), targetScale = 0.9f) + fadeOut(tween(110, delayMillis = 90))
-            },
+            enterTransition = slides.enter,
+            exitTransition = slides.exit,
+            popEnterTransition = slides.popEnter,
+            popExitTransition = slides.popExit,
+            predictivePopEnterTransition = slides.swipeEnter,
+            predictivePopExitTransition = slides.swipeExit,
         ) {
             composable<HomeRoute> {
-                Page {
-                    HomeScreen(
-                        contentPadding = padding,
-                        onOpen = openDetails,
-                        onOpenSettings = openAddonSettings,
-                        onThemeSeed = { homeSeed = it },
-                    )
+                ArtworkTheme(homeSeed) {
+                    Page(slides, tab = "home") {
+                        HomeScreen(
+                            contentPadding = padding,
+                            onOpen = openDetails,
+                            onOpenSettings = openAddonSettings,
+                            onThemeSeed = { homeSeed = it },
+                        )
+                    }
                 }
             }
-            composable<SearchRoute> { Page { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
-            composable<LibraryRoute> { Page { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
+            composable<SearchRoute> { Page(slides, tab = "search") { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
+            composable<LibraryRoute> { Page(slides, tab = "library") { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
             composable<SettingsRoute> {
-                Page { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
+                Page(slides, tab = "settings") { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
             }
             composable<SettingsCategoryRoute> { entry ->
                 val category = runCatching { SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().id) }.getOrNull()
-                Page { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
+                Page(slides) { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
             }
             composable<DetailsRoute> { entry ->
-                // Transparent while it's a container transform, so only the shared page moves.
-                Page(opaque = !opensFromPoster(entry)) {
+                Page(slides) {
                     DetailsScreen(
                         initial = entry.toRoute<DetailsRoute>().toItem(),
                         onBack = { nav.popBackStack() },
@@ -252,20 +221,13 @@ fun AppRoot(
                 }
             }
         }
-        }
-        }
 
         // Soft scrim behind the status bar on the main tabs. Details has its own dark top gradient.
-        if (showBar) {
-            StatusBarScrim(Modifier.align(Alignment.TopCenter))
-        }
+        StatusBarScrim(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = slides.navBarFraction(showBar) })
 
-        AnimatedVisibility(
-            showBar,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
+        // The bar rises and sinks with the tab page it belongs to, so it follows a back swipe too.
+        val barShown by remember(showBar) { derivedStateOf { slides.navBarFraction(showBar) > 0f } }
+        if (barShown) ArtworkTheme(if (onHome) homeSeed else null) {
             FloatingNavBar(
                 items = pillTabs.map { it.item },
                 selectedIndex = tabIndex,
@@ -275,6 +237,9 @@ fun AppRoot(
                 hazeState = hazeState,
                 compact = compactNow,
                 onExpand = { navCompact = false },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer { translationY = (1f - slides.navBarFraction(showBar)) * size.height },
             )
         }
 
@@ -302,14 +267,12 @@ fun AppRoot(
         }
 
         // Controlling another device (Play on TV): the remote page, or its bar above the navigation.
-        // Not tied to Home's rotating hero colours: the remote takes the playing show's colours.
-        MaterialTheme(colorScheme = appScheme) { RemotePlayerOverlay(miniBottom = miniBottom, miniSide = miniSide, hazeState = hazeState) }
+        RemotePlayerOverlay(miniBottom = miniBottom, miniSide = miniSide, hazeState = hazeState)
 
         // New version found: a banner slides down from the top (hidden while the player fills the screen).
         UpdateBanner(container.updates, visible = !(PlayerSession.active && PlayerSession.covering), modifier = Modifier.align(Alignment.TopCenter))
 
         ProfilePickerAtLaunch()
-    }
     }
     }
 
@@ -390,22 +353,3 @@ private fun StatusBarScrim(modifier: Modifier = Modifier) {
 
 /** How far below the status bar the scrim fades out (roughly a thumb's width). */
 private val FadeBelowStatusBar = 56.dp
-
-/**
- * One NavHost destination: an opaque page so the screen behind never shows through mid-transition,
- * with corners that round off as it shrinks during a predictive back swipe.
- */
-@Composable
-private fun AnimatedContentScope.Page(opaque: Boolean = true, content: @Composable () -> Unit) {
-    val corner by transition.animateDp(label = "pageCorner") { if (it == EnterExitState.Visible) 0.dp else 32.dp }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .then(if (opaque) Modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.background) else Modifier),
-    ) { CompositionLocalProvider(LocalNavScope provides this@Page) { content() } }
-}
-
-/** True when this details page was opened by tapping its poster (so it animates as a shared element). */
-private fun opensFromPoster(entry: NavBackStackEntry): Boolean =
-    SharedOrigin.token != null && entry.destination.hasRoute(DetailsRoute::class) &&
-        runCatching { entry.toRoute<DetailsRoute>().id }.getOrNull() == SharedOrigin.itemId

@@ -9,8 +9,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.Icons
-import app.materialbox.ui.sharedArtwork
-import app.materialbox.ui.SharedOrigin
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,20 +104,14 @@ fun PosterCard(
     width: Dp = 120.dp,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    /** The row it's in, so only the tapped copy of a title animates into its details page. */
-    rowKey: String? = null,
 ) {
-    val token = "$rowKey|${item.id}"
     Column(
         modifier.width(width).combinedClickable(
-            onClick = { SharedOrigin.tapped(rowKey, item.id); onClick() },
+            onClick = onClick,
             onLongClick = onLongClick,
         )
     ) {
-        Card(
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.sharedArtwork(item.id, active = SharedOrigin.token == token),
-        ) {
+        Card(shape = MaterialTheme.shapes.large) {
             AsyncImage(
                 model = item.poster,
                 contentDescription = item.title,
@@ -150,7 +142,7 @@ fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Mod
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(row.items, key = { it.id }) { item ->
-                PosterCard(item, onClick = { onOpen(item) }, rowKey = row.key)
+                PosterCard(item, onClick = { onOpen(item) })
             }
         }
     }

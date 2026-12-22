@@ -11,8 +11,6 @@ import app.materialbox.data.featuredItems
 import app.materialbox.data.explain
 import app.materialbox.data.arrangeByOrder
 import kotlinx.coroutines.flow.first
-import app.materialbox.ui.SharedOrigin
-import app.materialbox.ui.sharedArtwork
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
@@ -261,9 +259,8 @@ private fun ContinueWatchingRow(
                 Card(
                     shape = MaterialTheme.shapes.large,
                     modifier = Modifier.width(240.dp)
-                        .sharedArtwork(entry.item.id, active = SharedOrigin.token == "continue|${entry.item.id}")
                         .clip(MaterialTheme.shapes.large)
-                        .combinedClickable(onClick = { SharedOrigin.tapped("continue", entry.item.id); onOpen(entry.item) }, onLongClick = { onRemove(entry.item) }),
+                        .combinedClickable(onClick = { onOpen(entry.item) }, onLongClick = { onRemove(entry.item) }),
                 ) {
                     AsyncImage(
                         model = entry.item.background ?: entry.item.poster,

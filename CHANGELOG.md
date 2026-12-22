@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.9.0: A fresh look, part one
+
+- Pages slide away with your finger when you swipe back, at full size, and slide in when opened.
+- Redesigned details page: a glass header with the title and Play button once you scroll, a bigger Play
+  button showing how much is left, connected actions, rating tiles and larger episode cards.
+- New app icon on Android, TV, Windows and the web page.
+
 ## 1.0.0
 
 The first stable release: the Android phone app, the Android TV interface, the Windows app and the sync server.
