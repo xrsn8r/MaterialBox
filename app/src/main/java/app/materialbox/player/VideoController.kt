@@ -26,6 +26,10 @@ interface VideoController {
     fun play() { if (!state.value.isPlaying) togglePlay() }
     /** Playback speed, 1.0 = normal. */
     fun setSpeed(speed: Float) {}
+    /** Shows subtitles later (positive) or earlier (negative) than the file says. */
+    fun setSubtitleDelay(ms: Long) {}
+    /** Subtitle size while playing, percent of the default. */
+    fun setSubtitleSize(percent: Int) {}
     fun release()
     /** Display aspect ratio of the video, once known. */
     fun videoAspect(): Float? = null

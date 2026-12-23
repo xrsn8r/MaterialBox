@@ -1,12 +1,5 @@
 package app.materialbox.desktop.ui
 
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,13 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,19 +25,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.materialbox.data.sync.SignInCode
 import app.materialbox.data.sync.SyncManager
-import app.materialbox.data.sync.SyncProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.Canvas
 
 /** First launch: sign in to the server (with a code, or the password), or skip and add addons by hand. */
 @Composable
@@ -123,86 +105,5 @@ fun SignInForm() {
                 OutlinedButton(onClick = { usePassword = true; error = null }) { Text("Use password") }
             }
         }
-    }
-}
-
-/** "Who's watching?" when the account has more than one profile. Locked profiles ask for their PIN. */
-@Composable
-fun ProfilePicker(profiles: List<SyncProfile>, current: String?, onDone: () -> Unit) {
-    val sync = LocalContainer.current.sync
-    val scope = rememberCoroutineScope()
-    var locked by remember { mutableStateOf<SyncProfile?>(null) }
-    fun choose(p: SyncProfile) = scope.launch { sync.switchTo(p); onDone() }
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
-        ProfileLight(Color((locked ?: profiles.firstOrNull { it.id == current } ?: profiles.first()).color))
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(36.dp)) {
-            Text("Who's watching?", style = MaterialTheme.typography.displaySmall)
-            val l = locked
-            if (l != null) PinPad(l, onCancel = { locked = null }) { choose(l) }
-            else Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                profiles.forEach { p ->
-                    val interaction = remember { MutableInteractionSource() }
-                    Column(
-                        Modifier.width(130.dp).hoverGrow(interaction).clickable(interaction, null) {
-                            if (p.locked && p.id != current) locked = p else choose(p)
-                        },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            Modifier.size(112.dp).clip(PersonShape).background(Color(p.color))
-                                .then(if (p.id == current) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, PersonShape) else Modifier),
-                            Alignment.Center,
-                        ) {
-                            Text(p.name.take(1).uppercase(), fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Color.Black.copy(alpha = 0.75f))
-                            if (p.locked) Icon(Icons.Rounded.Lock, "Locked", Modifier.align(Alignment.BottomEnd).padding(10.dp).size(20.dp), tint = Color.Black.copy(alpha = 0.7f))
-                        }
-                        Text(p.name, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PinPad(profile: SyncProfile, onCancel: () -> Unit, onUnlocked: () -> Unit) {
-    val sync = LocalContainer.current.sync
-    val scope = rememberCoroutineScope()
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Enter ${profile.name}'s PIN", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            pin, { v -> pin = v.filter(Char::isDigit).take(4); error = null
-                if (pin.length == 4) scope.launch {
-                    when (sync.checkPin(profile.id, pin)) {
-                        SyncManager.PinResult.OK -> onUnlocked()
-                        SyncManager.PinResult.WRONG -> { error = "Wrong PIN"; pin = "" }
-                        SyncManager.PinResult.TOO_MANY -> { error = "Too many tries. Wait a minute."; pin = "" }
-                        SyncManager.PinResult.OFFLINE -> { error = "Can't reach the server to check the PIN"; pin = "" }
-                    }
-                }
-            },
-            Modifier.width(200.dp), singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center, letterSpacing = 12.sp),
-        )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        TextButton(onClick = onCancel) { Text("Back") }
-    }
-}
-
-
-/** One soft light from the top in the profile's colour, like the phone. It doesn't move. */
-@Composable
-private fun ProfileLight(color: Color) {
-    val bg = MaterialTheme.colorScheme.background
-    val glow = if (bg.luminance() < 0.5f) 0.22f else 0.16f
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(
-            Brush.radialGradient(
-                0f to color.copy(alpha = glow), 0.5f to color.copy(alpha = glow * 0.35f), 1f to color.copy(alpha = 0f),
-                center = Offset(size.width / 2, 0f), radius = maxOf(size.width, size.height) * 0.62f,
-            ),
-        )
     }
 }

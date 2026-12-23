@@ -23,5 +23,10 @@ class DesktopSettings(store: PrefStore) : SettingsRepository(store) {
     val downloadDir: Flow<String> = text(downloadDirKey)
     suspend fun setDownloadDir(path: String) = put(downloadDirKey, path)
 
+    private val homeArtworkKey = stringKey("desktop_home_artwork")
+    /** The banner artwork Home last had, for the haze behind "Who's watching?". */
+    val homeArtwork: Flow<String> = text(homeArtworkKey)
+    suspend fun setHomeArtwork(url: String) = put(homeArtworkKey, url)
+
     companion object { const val MPV_PATH = "desktop_mpv_path" }
 }

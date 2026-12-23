@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import androidx.compose.foundation.layout.fillMaxSize
 import app.materialbox.data.model.EpisodeItem
 import androidx.compose.ui.unit.dp
 import app.materialbox.update.Releases
@@ -139,6 +140,47 @@ class DesktopTest {
             maxOf(r, g, b) - minOf(r, g, b) > 12
         } }
         assertTrue(colourful, "expected the profile's light")
+    }
+
+    /** The PIN page takes the keyboard, says when a PIN is wrong, and opens on the right one. */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun pinPageTakesTheKeyboard() {
+        val profile = app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFF3B82F6, locked = true)
+        val tried = mutableListOf<String>()
+        var unlocked = false
+        var cancelled = false
+        val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
+            app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                androidx.compose.material3.Surface {
+                    app.materialbox.desktop.ui.ProfileBackground(androidx.compose.ui.graphics.Color(profile.color), null)
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), androidx.compose.ui.Alignment.Center) {
+                        app.materialbox.desktop.ui.PinPage(profile, isCurrent = true, check = {
+                            tried += it
+                            if (it == "1234") app.materialbox.data.sync.SyncManager.PinResult.OK else app.materialbox.data.sync.SyncManager.PinResult.WRONG
+                        }, onCancel = { cancelled = true }) { unlocked = true }
+                    }
+                }
+            }
+        }
+        var now = 0L
+        fun frames(n: Int = 20) = repeat(n) { now += 50_000_000L; scene.render(now) }
+        fun type(keys: String) = keys.forEach { c ->
+            val key = androidx.compose.ui.input.key.Key(java.awt.event.KeyEvent.VK_0 + (c - '0'))
+            for (t in listOf(androidx.compose.ui.input.key.KeyEventType.KeyDown, androidx.compose.ui.input.key.KeyEventType.KeyUp))
+                scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(key, t, codePoint = c.code))
+            frames(1)
+        }
+        frames()
+        type("12"); frames()
+        System.getenv("MB_SHOTS")?.let { dir -> java.io.File(dir, "desk-pin.png").writeBytes(scene.render(now).encodeToData()!!.bytes) }
+        type("99"); frames(60)
+        assertEquals(listOf("1299"), tried)
+        assertTrue(!unlocked)
+        type("1234"); frames()
+        assertTrue(unlocked)
+        scene.sendKeyEvent(androidx.compose.ui.input.key.KeyEvent(androidx.compose.ui.input.key.Key.Escape, androidx.compose.ui.input.key.KeyEventType.KeyDown))
+        assertTrue(cancelled)
+        scene.close()
     }
 
     @Test fun everySettingsCategoryDraws() {

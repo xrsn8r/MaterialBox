@@ -122,6 +122,10 @@ fun HomeScreen(nav: Nav) {
     val rows = arrangeByOrder(allRows, rowOrder) { it.key }.filter { it.key !in rowsHidden }
     val featured = featuredItems(allRows.filter { it.key !in heroHidden })
 
+    // For the haze behind "Who's watching?" next time.
+    val artwork = featured.firstNotNullOfOrNull { it.background }
+    LaunchedEffect(artwork) { artwork?.let { c.settings.setHomeArtwork(it) } }
+
     val aiReady by c.suggestions.ready.collectAsState(false)
     val aiOnHome by c.suggestions.onHome.collectAsState(false)
     val aiSaved by c.suggestions.saved.collectAsState()

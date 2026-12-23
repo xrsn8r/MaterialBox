@@ -128,7 +128,10 @@ class DesktopDownloads(
     }
 
     fun retry(record: DownloadRecord) = scope.launch {
-        change(record.id) { it.copy(failure = null, done = false) }
+        var ended = false
+        change(record.id) { e -> ended = e.failure != null || e.done; e.copy(failure = null, done = false) }
+        // It says it failed just before its job is over; starting in that moment would be ignored.
+        if (ended) jobs[record.id]?.join()
         launchDownload(record.id)
     }.let { }
 

@@ -3,6 +3,19 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.23.0: the new PIN page everywhere, and a better TV player
+
+- **Windows and web:** "Who's watching?" and the PIN page now match the phone. Use the keys on screen or your keyboard;
+  Esc goes back.
+- **Windows:** a profile with a PIN now asks for it even if it was the last one used.
+- **TV, seeking:** hold left or right to see the new time in large, how far you've jumped, and where the opening and
+  ending are. It jumps a moment after you let go; OK jumps at once and Back cancels.
+- **TV, audio and subtitles:** one menu with both lists, opening on the track in use and staying open until you press
+  Back. Your default languages come first, and tracks for signs and songs say so when the file does.
+- **TV, subtitles:** change their size, or show them earlier or later, while you watch.
+- **Windows:** retrying a download the moment it failed could leave it stuck.
+- Sync server 1.11.0 (update it with `server/update.sh`).
+
 ## 1.22.1: a tidier PIN page
 
 - The PIN keys sit closer to the dots, without the empty space in between.

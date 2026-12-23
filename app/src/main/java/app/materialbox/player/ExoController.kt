@@ -39,10 +39,11 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
     private var ticker: Job? = null
 
     val player: ExoPlayer
+    private val renderers = ShiftedSubtitles(context)
 
     init {
         val dataSource = OkHttpDataSource.Factory(http).setDefaultRequestProperties(request.headers)
-        player = ExoPlayer.Builder(context)
+        player = ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
@@ -104,6 +105,9 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
 
     override fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
 
+    // (The size is the view's business: see applySubtitleStyle.)
+    override fun setSubtitleDelay(ms: Long) { renderers.delayMs = ms }
+
     override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
 
     private fun trackType(type: TrackType) = if (type == TrackType.AUDIO) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
@@ -118,7 +122,8 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
                     val format = g.getTrackFormat(ti)
                     TrackInfo(
                         id = "$gi:$ti",
-                        label = format.label ?: format.language?.let { languageName(it) } ?: "Track ${ti + 1}",
+                        label = (format.label ?: format.language?.let { languageName(it) } ?: "Track ${ti + 1}")
+                            .let { if (format.label == null && format.selectionFlags and C.SELECTION_FLAG_FORCED != 0) "$it · Forced" else it },
                         language = format.language?.let { languageName(it) },
                         selected = !disabled && g.isTrackSelected(ti),
                     )

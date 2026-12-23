@@ -127,24 +127,54 @@ async function whoIsWatching(live) {
   if (!live()) return;
   if (profiles.length === 1 && !profiles[0].locked) return enter(profiles[0]);
   const last = lastProfile();
-  page.replaceChildren(el('section', { class: 'gate who', '--person': argb((profiles.find((p) => p.id === last) || profiles[0]).color) }, el('h1', { text: "Who's watching?" }),
-    el('div', { class: 'people' }, profiles.map((p) => el('button', { onclick: () => unlock(p) }, person(p), el('span', { text: p.name }), p.locked && icon('lock'))))));
+  people(profiles.find((p) => p.id === last) || profiles[0]);
 }
 
-async function unlock(p) {
-  if (p.locked) {
-    const ok = await dialog(`${p.name}'s PIN`, (close) => {
-      const err = el('p', { class: 'error', role: 'alert' });
-      const input = el('input', { class: 'pin', inputmode: 'numeric', autocomplete: 'off', maxlength: 4, type: 'password', 'aria-label': 'PIN', autofocus: true, oninput: async () => {
-        input.value = input.value.replace(/\D/g, ''); if (input.value.length < 4) return;
-        try { await api('POST', `/profiles/${encodeURIComponent(p.id)}/unlock`, { pin: input.value }); close(true); }
-        catch (e) { err.textContent = e.status === 429 ? 'Too many tries. Wait a minute.' : e.message; input.value = ''; }
-      } });
-      return [input, err];
-    });
-    if (!ok) return;
-  }
-  enter(p);
+/** "Who's watching?" and the PIN page: always dark, over artwork from Home blurred into a haze. */
+const haze = (p, cls, ...content) => page.replaceChildren(el('section', { class: 'gate who ' + cls, '--person': argb(p.color) },
+  el('div', { class: 'haze', 'aria-hidden': 'true' }, img(local.get('art'), '')), content));
+
+function people(current) {
+  haze(current, '', el('h1', { text: "Who's watching?" }),
+    el('div', { class: 'people' }, profiles.map((p) => el('button', { onclick: () => (p.locked ? pinPage(p) : enter(p)) }, el('span', { class: 'face' }, person(p), p.locked && el('span', { class: 'locked', role: 'img', 'aria-label': 'Locked' }, icon('lock'))), el('span', { text: p.name })))));
+}
+
+/** Four dots and the keys; a keyboard works too, and Esc goes back. */
+function pinPage(p) {
+  let pin = '', busy = false;
+  const dots = el('div', { class: 'dots4', role: 'img' }, [0, 1, 2, 3].map(() => el('i'))), err = el('p', { class: 'error', role: 'alert' });
+  const draw = () => { [...dots.children].forEach((d, i) => d.classList.toggle('on', i < pin.length)); dots.setAttribute('aria-label', `${pin.length} of 4 digits entered`); del.disabled = !pin; };
+  const back = () => { stop(); people(p); };
+  const press = async (d) => {
+    if (busy || pin.length > 3) return;
+    pin += d; err.textContent = ''; draw();
+    if (pin.length < 4) return;
+    busy = true;
+    try {
+      await api('POST', `/profiles/${encodeURIComponent(p.id)}/unlock`, { pin });
+      if (dots.isConnected) { stop(); enter(p); }
+      return;
+    } catch (e) {
+      if (e instanceof SignedOut) { stop(); return failed(e); }
+      err.textContent = e.status === 429 ? 'Too many tries. Wait a minute.' : e.name === 'TypeError' ? "Can't check the PIN without a connection" : e.message;
+      dots.classList.add('wrong'); setTimeout(() => dots.classList.remove('wrong'), 400);
+    }
+    pin = ''; busy = false; draw();
+  };
+  const erase = () => { if (!busy) { pin = pin.slice(0, -1); draw(); } };
+  const key = (d) => el('button', { class: 'key', onclick: () => press(d), text: d });
+  const del = el('button', { class: 'key plain', 'aria-label': 'Delete', onclick: erase }, icon('erase'));
+  const typed = (e) => {
+    if (!dots.isConnected) return stop();
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[0-9]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') erase(); else if (e.key === 'Escape') back(); else return;
+    e.preventDefault();
+  };
+  const stop = () => document.removeEventListener('keydown', typed);
+  document.addEventListener('keydown', typed);
+  haze(p, 'pin', person(p), el('h1', { text: p.name }), dots, err, el('div', { class: 'keys' }, [...'123456789'].map(key), el('span'), key('0'), del),
+    el('button', { class: 'other', onclick: back, text: 'Choose another profile' }));
+  draw();
 }
 
 async function enter(p) {
@@ -213,7 +243,7 @@ async function homePage(live) {
   const some = (await Promise.all(forHero.map(([, i]) => fetched[i].p))).filter(Boolean).flatMap((r) => r.items.slice(0, 3));
   if (!live()) return;
   const seen = new Set(), featured = some.filter((i) => i.background && !seen.has(i.id) && seen.add(i.id)).slice(0, 8);
-  if (featured.length) hero(top, featured);
+  if (featured.length) { hero(top, featured); local.set('art', featured[0].background); } // the haze behind "Who's watching?" next time
 }
 
 function hero(into, items) {

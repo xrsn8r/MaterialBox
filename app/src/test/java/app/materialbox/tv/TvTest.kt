@@ -44,7 +44,10 @@ import app.materialbox.data.ThemeMode
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
+import app.materialbox.data.SkipSegment
 import app.materialbox.player.PlaybackRequest
+import app.materialbox.player.TrackInfo
+import app.materialbox.player.TrackType
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.MaterialBoxTheme
 import org.junit.Assert.assertEquals
@@ -141,13 +144,59 @@ class TvTest {
         tv {
             Box(Modifier.fillMaxSize()) {
                 val focus = remember { FocusRequester() }
-                Controls(request, 754_000, 1_420_000, playing = true, engine = PlayerEngine.EXOPLAYER, hasNext = true,
-                    playFocus = focus, onToggle = {}, onSeekBy = {}, onTracks = {}, onNext = {}, onSwitchEngine = {})
+                Controls(request, 754_000, seek = TvSeek(754_000, 904_000), segments = listOf(
+                    SkipSegment(SkipSegment.Kind.OPENING, 60_000, 150_000), SkipSegment(SkipSegment.Kind.ENDING, 1_290_000, 1_380_000),
+                ), duration = 1_420_000, playing = true, engine = PlayerEngine.EXOPLAYER, hasNext = true,
+                    playFocus = focus, onToggle = {}, onSeek = { _, _ -> }, onMenu = {}, onNext = {}, onSwitchEngine = {})
             }
         }
-        compose.onNodeWithText("Subtitles").assertExists()
+        compose.onNodeWithText("Audio & subtitles").assertExists()
         compose.onNodeWithText("Next episode").assertExists()
+        compose.onNodeWithText("+2:30").assertExists()
         shot("tv-player")
+    }
+
+    @Test fun seekingCountsFromWhereItStarted() {
+        var s = TvSeek.step(null, 100_000, 1_000_000, forward = true, repeat = 0)
+        assertEquals(TvSeek(100_000, 110_000), s)
+        // Playback carries on underneath; the distance still counts from the first press.
+        s = TvSeek.step(s, 101_000, 1_000_000, forward = true, repeat = 8)
+        assertEquals(TvSeek(100_000, 140_000), s)
+        assertEquals("+0:40", s.distance)
+        s = TvSeek.step(s.copy(committed = true), 101_000, 1_000_000, forward = false, repeat = 0)
+        assertEquals(TvSeek(140_000, 130_000), s)
+        assertEquals("−0:10", s.distance)
+        assertEquals(0L, TvSeek.step(null, 4_000, 1_000_000, forward = false, repeat = 0).to)
+        assertEquals(999_000L, TvSeek.step(null, 998_000, 1_000_000, forward = true, repeat = 0).to)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun trackMenuOpensOnTheSubtitlesInUseAndStaysOpen() {
+        var subs by androidx.compose.runtime.mutableStateOf(listOf(
+            TrackInfo("1", "English", "English", true), TrackInfo("2", "Signs & Songs · English", "English", false), TrackInfo("3", "Spanish", "Spanish", false),
+        ))
+        var size by androidx.compose.runtime.mutableIntStateOf(100)
+        var delay by androidx.compose.runtime.mutableLongStateOf(0L)
+        tv {
+            Box(Modifier.fillMaxSize()) {
+                TvTrackMenu(listOf(TrackInfo("1", "Japanese", "Japanese", true), TrackInfo("2", "English", "English", false)), subs, size, delay,
+                    onPick = { type, t -> if (type == TrackType.SUBTITLE) subs = subs.map { it.copy(selected = it.id == t?.id) } }, onSize = { size = it }, onDelay = { delay = it })
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        shot("tv-tracks")
+        // One down from English is Signs & Songs.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
+        assertEquals("2", subs.single { it.selected }.id)
+        compose.onNodeWithText("Signs & Songs").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Bigger").performClick()
+        repeat(2) { compose.onNodeWithContentDescription("Earlier").performClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText("110%").assertIsDisplayed()
+        compose.onNodeWithText("0.5 s earlier").assertIsDisplayed()
+        assertEquals(-500L, delay)
     }
 
     @Test fun phoneActivityHandsOverToTheTvAppOnATv() {

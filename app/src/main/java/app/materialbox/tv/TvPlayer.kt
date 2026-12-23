@@ -17,24 +17,18 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ClosedCaption
@@ -45,7 +39,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -84,12 +77,17 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.materialbox.data.PlayerEngine
 import app.materialbox.data.SkipMode
+import androidx.compose.runtime.mutableLongStateOf
+import app.materialbox.data.SkipSegment
+import app.materialbox.data.SubtitleStyle
+import app.materialbox.data.model.MediaKind
+import app.materialbox.player.DefaultLanguages
+import app.materialbox.player.LanguageOptions
 import app.materialbox.player.ExoController
 import app.materialbox.player.LiveBridge
 import app.materialbox.player.RoomBubbles
 import app.materialbox.player.MpvController
 import app.materialbox.player.PlaybackRequest
-import app.materialbox.player.TrackInfo
 import app.materialbox.player.TrackMatcher
 import app.materialbox.player.TrackType
 import app.materialbox.player.VideoController
@@ -104,7 +102,7 @@ import kotlin.math.abs
 /**
  * Full-screen player for the remote. With the controls hidden: OK pauses or plays (or skips an
  * opening / starts Up Next when that button shows), left/right seek (hold to speed up), up/down
- * show the controls. Back hides the controls, then leaves.
+ * show the controls. Back undoes a seek that hasn't happened yet, hides the controls, then leaves.
  */
 @Composable
 fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
@@ -192,17 +190,23 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
     // Controls.
     var controlsVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
-    var panel by remember { mutableStateOf<TrackType?>(null) }
-    var seekPreview by remember { mutableStateOf<Long?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var seek by remember { mutableStateOf<TvSeek?>(null) }
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val actionFocus = remember { FocusRequester() }
+    val menuFocus = remember { FocusRequester() }
+    // Subtitle size is the saved setting; the timing belongs to this one file.
+    val savedStyle = remember(controller) { container.playerPrefs.value.subtitleStyle }
+    var subtitleStyle by remember(controller) { mutableStateOf(savedStyle) }
+    var subtitleDelay by remember(request.url) { mutableLongStateOf(0L) }
+    LaunchedEffect(controller, subtitleDelay) { controller.setSubtitleDelay(subtitleDelay) }
 
     fun show() { controlsVisible = true; interaction++ }
-    fun hide() { controlsVisible = false; panel = null; runCatching { rootFocus.requestFocus() } }
+    fun hide() { controlsVisible = false; menu = false; runCatching { rootFocus.requestFocus() } }
 
-    LaunchedEffect(controlsVisible, interaction, state.isPlaying, panel) {
-        if (controlsVisible && state.isPlaying && panel == null) {
+    LaunchedEffect(controlsVisible, interaction, state.isPlaying, menu, seek) {
+        if (controlsVisible && state.isPlaying && !menu && seek == null) {
             delay(5_000)
             hide()
         }
@@ -216,28 +220,31 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
         if (!controlsVisible && (activeSegment != null || showUpNext)) runCatching { actionFocus.requestFocus() }
     }
     LaunchedEffect(toast) { if (toast != null) { delay(2_500); toast = null } }
-    // Clears the seek preview a moment after the last press.
-    LaunchedEffect(seekPreview) {
-        val target = seekPreview ?: return@LaunchedEffect
-        delay(700)
-        controller.seekTo(target)
-        delay(300)
-        seekPreview = null
+    // Jumps a moment after the last press, or at once with OK.
+    LaunchedEffect(seek) {
+        val s = seek ?: return@LaunchedEffect
+        if (!s.committed) { delay(700); seek = s.copy(committed = true); return@LaunchedEffect }
+        controller.seekTo(s.to)
+        delay(300) // until the player reports the new position
+        seek = null
     }
 
     fun seekStep(forward: Boolean, repeat: Int) {
-        val step = 10_000L * (1 + repeat / 4).coerceAtMost(6)
-        val from = seekPreview ?: state.positionMs
-        val to = (from + if (forward) step else -step).coerceIn(0, (state.durationMs - 1_000).coerceAtLeast(0))
-        seekPreview = to
+        seek = TvSeek.step(seek, state.positionMs, state.durationMs, forward, repeat)
+    }
+    fun commitSeek(): Boolean {
+        val s = seek?.takeIf { !it.committed } ?: return false
+        seek = s.copy(committed = true)
+        return true
     }
 
     BackHandler {
         when {
-            activeSegment != null && skipMode == SkipMode.BUTTON && panel == null && !controlsVisible -> {
+            seek?.committed == false -> seek = null
+            menu -> { menu = false; interaction++ }
+            activeSegment != null && skipMode == SkipMode.BUTTON && !controlsVisible -> {
                 skip.dismiss(activeSegment); runCatching { rootFocus.requestFocus() }
             }
-            panel != null -> { panel = null; runCatching { playFocus.requestFocus() } }
             controlsVisible -> hide()
             else -> onExit()
         }
@@ -259,6 +266,8 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
                     Key.MediaRewind -> { if (ev.type == KeyEventType.KeyDown) seekStep(false, native.repeatCount); return@onPreviewKeyEvent true }
                     Key.MediaNext -> { if (ev.type == KeyEventType.KeyDown) playNext(); return@onPreviewKeyEvent true }
                 }
+                val ok = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
+                if (!controlsVisible && ok && ev.type == KeyEventType.KeyDown && commitSeek()) return@onPreviewKeyEvent true
                 if (controlsVisible) {
                     if (ev.type == KeyEventType.KeyDown) interaction++
                     return@onPreviewKeyEvent false
@@ -281,7 +290,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
                 }
             },
     ) {
-        TvVideoSurface(controller)
+        TvVideoSurface(controller, subtitleStyle)
 
         if (state.isBuffering && !state.ended && state.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
@@ -294,23 +303,31 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
             }
         }
 
-        // Seek preview while the controls are hidden.
-        AnimatedVisibility(seekPreview != null && !controlsVisible, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            SeekBar(seekPreview ?: state.positionMs, state.durationMs, Modifier.padding(horizontal = TvSideMargin, vertical = TvTopMargin + 8.dp), focused = false)
+        // Seeking while the controls are hidden. Kept while it fades out.
+        var lastSeek by remember { mutableStateOf<TvSeek?>(null) }
+        seek?.let { lastSeek = it }
+        AnimatedVisibility(seek != null && !controlsVisible, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f)))) {
+                SeekBar(state.positionMs, state.durationMs, lastSeek, skip.segments, Modifier.padding(start = TvSideMargin, end = TvSideMargin, top = 72.dp, bottom = TvTopMargin + 8.dp), focused = false)
+            }
         }
 
-        AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(controlsVisible && !menu, enter = fadeIn(), exit = fadeOut()) {
             Controls(
                 request = request,
-                position = seekPreview ?: state.positionMs,
+                position = state.positionMs,
+                seek = seek,
+                segments = skip.segments,
                 duration = state.durationMs,
                 playing = state.isPlaying,
                 engine = activeEngine,
                 hasNext = upNext.episode != null,
                 playFocus = playFocus,
+                menuFocus = menuFocus,
                 onToggle = { controller.togglePlay(); interaction++ },
-                onSeekBy = { d -> seekStep(d > 0, 0) },
-                onTracks = { panel = it },
+                onSeek = ::seekStep,
+                onCommit = ::commitSeek,
+                onMenu = { menu = true },
                 onNext = {
                     if (upNext.request != null) playNext() else scope.launch {
                         toast = "Finding the next episode…"
@@ -334,7 +351,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
             }
             else -> null
         }
-        if (action != null && panel == null) {
+        if (action != null && !menu) {
             Box(Modifier.align(Alignment.BottomEnd).padding(end = TvSideMargin, bottom = if (controlsVisible) 150.dp else TvTopMargin + 20.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!showUpNext && activeSegment != null) {
@@ -355,17 +372,35 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
             }
         }
 
-        panel?.let { type ->
-            TrackPanel(
-                type = type,
-                tracks = remember(type, panel) { controller.tracks(type) },
-                onPick = { track ->
+        if (menu) {
+            // Changes show in the list as soon as the player has made them.
+            var tracks by remember { mutableStateOf(TrackType.entries.associateWith { controller.tracks(it) }) }
+            LaunchedEffect(controller) { while (true) { delay(400); tracks = TrackType.entries.associateWith { controller.tracks(it) } } }
+            val languages by container.settings.defaultLanguages.collectAsStateWithLifecycle(initialValue = DefaultLanguages())
+            val anime = request.item.kind == MediaKind.ANIME
+            TvTrackMenu(
+                audio = TrackMatcher.arrange(tracks[TrackType.AUDIO].orEmpty(), LanguageOptions.choice(languages.audio(anime))?.language),
+                subtitles = TrackMatcher.arrange(tracks[TrackType.SUBTITLE].orEmpty(), LanguageOptions.choice(languages.subs(anime))?.language),
+                sizePercent = subtitleStyle.sizePercent,
+                delayMs = subtitleDelay,
+                onPick = { type, track ->
                     controller.selectTrack(type, track?.id)
                     container.appScope.launch { container.settings.rememberTrack(request.item.id, type, TrackMatcher.choiceFor(track)) }
-                    panel = null
-                    interaction++
                 },
+                onSize = { size ->
+                    subtitleStyle = subtitleStyle.copy(sizePercent = size)
+                    controller.setSubtitleSize(size)
+                    val style = subtitleStyle
+                    container.appScope.launch { container.settings.setSubtitleStyle(style) }
+                },
+                onDelay = { subtitleDelay = it },
             )
+        }
+        // Closing the menu goes back to its button.
+        var menuWasOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(menu) {
+            if (menuWasOpen && !menu && controlsVisible) { delay(50); runCatching { menuFocus.requestFocus() } }
+            menuWasOpen = menu
         }
 
         RoomBubbles(Modifier.align(Alignment.CenterEnd).padding(end = 32.dp).widthIn(max = 320.dp))
@@ -383,10 +418,7 @@ private val hiddenKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, 
 /** SurfaceView for both engines: the cheapest path, and the one that lets the TV's hardware compose video. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun TvVideoSurface(controller: VideoController) {
-    val prefs = LocalAppContainer.current.playerPrefs
-    // Read once per player: changing it mid-playback would rebuild the video view.
-    val style = remember(controller) { prefs.value.subtitleStyle }
+private fun TvVideoSurface(controller: VideoController, style: SubtitleStyle) {
     when (controller) {
         is ExoController -> AndroidView(
             factory = { ctx ->
@@ -395,10 +427,9 @@ private fun TvVideoSurface(controller: VideoController) {
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     isFocusable = false
                     player = controller.player
-                    subtitleView?.let { applySubtitleStyle(it, style) }
                 }
             },
-            update = { it.player = controller.player },
+            update = { view -> view.player = controller.player; view.subtitleView?.let { applySubtitleStyle(it, style) } },
             modifier = Modifier.fillMaxSize(),
         )
         is MpvController -> AndroidView(
@@ -422,14 +453,20 @@ private fun TvVideoSurface(controller: VideoController) {
 internal fun Controls(
     request: PlaybackRequest,
     position: Long,
+    seek: TvSeek? = null,
+    segments: List<SkipSegment> = emptyList(),
     duration: Long,
     playing: Boolean,
     engine: PlayerEngine,
     hasNext: Boolean,
     playFocus: FocusRequester,
+    menuFocus: FocusRequester = remember { FocusRequester() },
     onToggle: () -> Unit,
-    onSeekBy: (Long) -> Unit,
-    onTracks: (TrackType) -> Unit,
+    /** Forward or back, and how long the button has been held. */
+    onSeek: (Boolean, Int) -> Unit,
+    /** Jumps now if a seek is waiting; false when there's none. */
+    onCommit: () -> Boolean = { false },
+    onMenu: () -> Unit,
     onNext: () -> Unit,
     onSwitchEngine: () -> Unit,
 ) {
@@ -445,15 +482,15 @@ internal fun Controls(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = TvSideMargin, vertical = TvTopMargin)) {
             var barFocused by remember { mutableStateOf(false) }
             SeekBar(
-                position, duration,
+                position, duration, seek, segments,
                 Modifier
                     .onFocusChanged { barFocused = it.isFocused }
                     .onKeyEvent { ev ->
                         if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
                         when (ev.key) {
-                            Key.DirectionLeft -> { onSeekBy(-10_000); true }
-                            Key.DirectionRight -> { onSeekBy(10_000); true }
-                            Key.DirectionCenter, Key.Enter -> { onToggle(); true }
+                            Key.DirectionLeft -> { onSeek(false, ev.nativeKeyEvent.repeatCount); true }
+                            Key.DirectionRight -> { onSeek(true, ev.nativeKeyEvent.repeatCount); true }
+                            Key.DirectionCenter, Key.Enter -> { if (!onCommit()) onToggle(); true }
                             else -> false
                         }
                     }
@@ -463,11 +500,10 @@ internal fun Controls(
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundControl(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", Modifier.focusRequester(playFocus), onToggle)
-                RoundControl(Icons.Rounded.Replay10, "Back 10 seconds") { onSeekBy(-10_000) }
-                RoundControl(Icons.Rounded.Forward10, "Forward 10 seconds") { onSeekBy(10_000) }
+                RoundControl(Icons.Rounded.Replay10, "Back 10 seconds") { onSeek(false, 0) }
+                RoundControl(Icons.Rounded.Forward10, "Forward 10 seconds") { onSeek(true, 0) }
                 Spacer(Modifier.width(12.dp))
-                TvButton("Audio", Icons.Rounded.RecordVoiceOver) { onTracks(TrackType.AUDIO) }
-                TvButton("Subtitles", Icons.Rounded.ClosedCaption) { onTracks(TrackType.SUBTITLE) }
+                TvButton("Audio & subtitles", Icons.Rounded.ClosedCaption, modifier = Modifier.focusRequester(menuFocus), onClick = onMenu)
                 if (hasNext) TvButton("Next episode", Icons.Rounded.SkipNext, onClick = onNext)
                 TvButton(engine.label, Icons.Rounded.SwapHoriz, onClick = onSwitchEngine)
             }
@@ -486,65 +522,5 @@ private fun RoundControl(icon: ImageVector, description: String, modifier: Modif
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(28.dp))
-    }
-}
-
-@Composable
-private fun SeekBar(position: Long, duration: Long, modifier: Modifier = Modifier, focused: Boolean) {
-    val progress = if (duration > 0) position.toFloat() / duration else 0f
-    Column(modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth().height(if (focused) 10.dp else 6.dp)
-                .then(if (focused) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
-                .background(Color.White.copy(alpha = 0.25f), CircleShape),
-        ) {
-            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary, CircleShape))
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth()) {
-            Text(formatTime(position), color = Color.White, style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.weight(1f))
-            Text("−" + formatTime((duration - position).coerceAtLeast(0)), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-private fun formatTime(ms: Long): String {
-    val total = ms / 1000
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
-
-@Composable
-private fun TrackPanel(type: TrackType, tracks: List<TrackInfo>, onPick: (TrackInfo?) -> Unit) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f)))) {
-        Column(Modifier.align(Alignment.CenterEnd).width(380.dp).fillMaxHeight().padding(top = TvTopMargin, end = TvSideMargin, bottom = TvTopMargin)) {
-            Text(if (type == TrackType.AUDIO) "Audio" else "Subtitles", style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Spacer(Modifier.height(12.dp))
-            val rows: List<TrackInfo?> = (if (type == TrackType.SUBTITLE) listOf(null) else emptyList<TrackInfo?>()) + tracks
-            if (tracks.isEmpty() && type == TrackType.AUDIO) Text("No other audio tracks", color = Color.White.copy(alpha = 0.7f))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
-                items(rows.size) { i ->
-                    val t = rows[i]
-                    val selected = t?.selected ?: tracks.none { it.selected }
-                    var focused by remember { mutableStateOf(false) }
-                    Text(
-                        (if (selected) "✓  " else "    ") + (t?.label ?: "Off"),
-                        color = if (focused) Color.Black else Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                            .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
-                            .tvFocus(RoundedCornerShape(12.dp), scale = 1.02f, onFocus = { focused = it }) { onPick(t) }
-                            .background(if (focused) Color.White else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                    )
-                }
-            }
-        }
     }
 }

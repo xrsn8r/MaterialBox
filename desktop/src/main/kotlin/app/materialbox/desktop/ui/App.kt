@@ -146,7 +146,7 @@ private fun Root() {
     when {
         addons == null -> Unit
         !account.signedIn && addons!!.isEmpty() && !skippedWelcome -> DragStrip { Welcome(onSkip = { skippedWelcome = true }) }
-        account.signedIn && !pickedProfile && ask && profiles.size > 1 -> DragStrip { ProfilePicker(profiles, current = account.profileId) { pickedProfile = true } }
+        account.signedIn && !pickedProfile && ask && (profiles.size > 1 || profiles.any { it.id == account.profileId && it.locked }) -> DragStrip { ProfilePicker(profiles, current = account.profileId) { pickedProfile = true } }
         else -> Main()
     }
 }

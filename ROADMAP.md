@@ -16,7 +16,7 @@ self-hosted sync server. Ideas for later:
 
 ## TV
 
-- Seek preview while holding left or right, and a remote-friendly audio and subtitle menu.
+- Picture previews while seeking, if they can be had without opening the stream a second time.
 
 ## Phone
 

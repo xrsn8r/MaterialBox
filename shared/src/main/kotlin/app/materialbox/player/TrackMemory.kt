@@ -42,6 +42,22 @@ object TrackMatcher {
         return match?.let { Pick.Track(it.id) } ?: Pick.None
     }
 
+    /** [language]'s tracks first (full ones before "Signs & Songs"), then the rest as the file has them. */
+    fun arrange(tracks: List<TrackInfo>, language: String?): List<TrackInfo> = tracks.sortedBy { t ->
+        when {
+            language == null || !t.language.equals(language, ignoreCase = true) -> 2
+            PARTIAL.any { it in t.label.lowercase() } -> 1
+            else -> 0
+        }
+    }
+
+    /** A track in two parts: its language, and what else the file says about it ("Signs & Songs"). */
+    fun describe(track: TrackInfo): Pair<String, String?> {
+        val language = track.language ?: return track.label to null
+        val rest = track.label.split(" · ").filterNot { it.equals(language, ignoreCase = true) }.joinToString(" · ")
+        return language to rest.ifBlank { null }
+    }
+
     private val PARTIAL = listOf("sign", "song", "forced")
 }
 

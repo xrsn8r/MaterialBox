@@ -132,6 +132,8 @@ class MpvController(
                 setOptionString("start", "${request.startPositionMs / 1000.0}")
             }
             applySubtitleStyle(prefs.subtitleStyle)
+            // On TV the size also applies to styled anime subtitles, which are most of them.
+            if (lowPower && prefs.subtitleStyle.sizePercent != 100) setOptionString("sub-ass-override", "scale")
             // The user's own mpv.conf (Settings → Players) loads at init and wins over the defaults above.
             // Skipped on TV: it's tuned for the phone, and options like deband or fancy scalers stall a TV box.
             if (prefs.mpvConfig.isNotBlank() && !lowPower) {
@@ -230,6 +232,16 @@ class MpvController(
 
     override fun setSpeed(speed: Float) {
         if (!released) mpv.setPropertyDouble("speed", speed.toDouble())
+    }
+
+    override fun setSubtitleDelay(ms: Long) {
+        if (!released) mpv.setPropertyDouble("sub-delay", ms / 1000.0)
+    }
+
+    override fun setSubtitleSize(percent: Int) {
+        if (released) return
+        mpv.setPropertyString("sub-ass-override", if (percent == 100) "no" else "scale")
+        mpv.setPropertyDouble("sub-scale", percent / 100.0)
     }
 
     override fun seekTo(positionMs: Long) {

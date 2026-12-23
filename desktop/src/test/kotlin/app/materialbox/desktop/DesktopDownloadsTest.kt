@@ -136,6 +136,19 @@ class DesktopDownloadsTest {
         Unit
     }
 
+    /** Retrying the instant it fails used to be ignored now and then. */
+    @Test fun retryingAtOnceAlwaysStarts() = runBlocking {
+        val d = downloads()
+        status = 403
+        val r = d.enqueue(details, eps[0], option())
+        repeat(300) { d.await(r.id, State.FAILED); d.retry(r); d.statuses.first { it[r.id]?.active == true || it[r.id]?.text?.isNotEmpty() == true } }
+        d.await(r.id, State.FAILED)
+        status = 200
+        d.retry(r)
+        d.await(r.id, State.DONE)
+        Unit
+    }
+
     @Test fun cancellingRemovesThePartialFileAtOnce() = runBlocking {
         stall = true
         val d = downloads()
