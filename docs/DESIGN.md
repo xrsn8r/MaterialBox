@@ -20,7 +20,7 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
 | Thumbnails inside a card | 12dp (`shapes.medium`) |
 | Cards, posters, tiles | 20dp (`shapes.large`) |
 | Sheets and dialogs | 28dp (`shapes.extraLarge`) |
-| People: profiles and cast | `PersonShape`, and nothing else uses it |
+| People: profiles and cast | `PersonShape`, and nothing else uses it. Profiles use `ProfilePicture` |
 
 ## Glass
 Only for things that float over content: navigation, sheets, headers, the mini-player and player controls.

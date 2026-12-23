@@ -1,5 +1,8 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.material.icons.rounded.Close
+import app.materialbox.data.historyLine
+import app.materialbox.data.historyDays
 import app.materialbox.data.attempt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +63,44 @@ import java.awt.Desktop
 import java.time.LocalDate
 
 /** The Library page's sections. */
-enum class LibraryTab(val label: String) { TITLES("My titles"), CALENDAR("Calendar"), DOWNLOADS("Downloads") }
+enum class LibraryTab(val label: String) { TITLES("My titles"), HISTORY("History"), CALENDAR("Calendar"), DOWNLOADS("Downloads") }
+
+/** Everything watched, newest first, under the day it was watched. */
+@Composable
+internal fun HistoryTab(nav: Nav) {
+    val c = LocalContainer.current
+    val log by c.library.log.collectAsState(null)
+    var clearing by remember { mutableStateOf(false) }
+    val entries = log ?: return
+    if (entries.isEmpty()) {
+        Empty("Nothing watched yet", "Episodes and films you watch are listed here, newest first.")
+        return
+    }
+    val days = remember(entries) { historyDays(entries) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = PageMargin, end = PageMargin, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "count") {
+            Row(Modifier.fillMaxWidth().widthIn(max = 1000.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${entries.size} watched", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { clearing = true }) { Text("Clear") }
+            }
+        }
+        days.forEach { (day, list) ->
+            item(key = "d-$day") { Text(day, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium) }
+            items(list, key = { "${it.item.id}|${it.videoId}" }) { e ->
+                TitleRow(e.item, historyLine(e), onClick = { nav.open(e.item) }) {
+                    IconButton(onClick = { c.scope.launch { c.library.removeFromLog(e.item.id, e.videoId) } }) { Icon(Icons.Rounded.Close, "Remove ${e.item.title} from history") }
+                }
+            }
+        }
+    }
+    if (clearing) AlertDialog(
+        onDismissRequest = { clearing = false },
+        title = { Text("Clear watch history?") },
+        text = { Text("This only clears this list. Continue watching, watched ticks and Simkl aren't changed.") },
+        confirmButton = { Button(onClick = { clearing = false; c.scope.launch { c.library.clearLog() } }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = { clearing = false }) { Text("Cancel") } },
+    )
+}
 
 /** Episodes of shows you follow, from a week ago to two months ahead. */
 @Composable

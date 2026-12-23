@@ -3,6 +3,8 @@
 // Text from the server or addons is only ever set with textContent (never as HTML).
 "use strict";
 
+import { CHARACTERS, character } from "./characters.js";
+
 const COLORS = [0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF7C6F00];
 const TOKEN_KEY = "mb_token";
 const app = document.getElementById("app");
@@ -195,11 +197,15 @@ function renderMain() {
   );
 }
 
+/** A profile's picture: its character, or the first letter of its name, on its colour. */
+const avatar = (p, size = "") => el("span", { class: `avatar ${size}`, style: `background:${hex(p.color)}` },
+  character(p.avatar, p.color) || (p.name || "?").slice(0, 1).toUpperCase());
+
 function profilesGrid() {
   const tiles = state.profiles.map((p) => el("button", {
     class: "profile-tile", "aria-pressed": String(p.id === state.selected), onclick: () => selectProfile(p.id),
   }, el("span", { class: "avatar-wrap" },
-    el("span", { class: "avatar", style: `background:${hex(p.color)}`, text: (p.name || "?").slice(0, 1).toUpperCase() }),
+    avatar(p),
     p.locked ? el("span", { class: "lock-badge", title: "Locked with a PIN" }, icon("lock")) : null), p.name));
   if (state.profiles.length < 8) {
     tiles.push(el("button", { class: "profile-tile add", onclick: addProfile },
@@ -212,7 +218,8 @@ async function addProfile() {
   await guarded(async () => {
     const used = new Set(state.profiles.map((p) => Number(p.color)));
     const color = COLORS.find((c) => !used.has(c)) ?? COLORS[state.profiles.length % COLORS.length];
-    const p = await api("POST", "/profiles", { name: "Profile " + (state.profiles.length + 1), color });
+    const free = CHARACTERS.find((c) => !state.profiles.some((p) => p.avatar === c.id));
+    const p = await api("POST", "/profiles", { name: "Profile " + (state.profiles.length + 1), color, avatar: free?.id });
     state.profiles.push(p);
     state.selected = p.id;
     await loadOverview();
@@ -225,17 +232,25 @@ async function addProfile() {
 function profileCard(p) {
   const name = el("input", { id: "profile-name", value: p.name, maxlength: "40", "aria-label": "Profile name" });
   let color = Number(p.color);
+  let look = CHARACTERS.some((c) => c.id === p.avatar) ? p.avatar : "";
+  const looks = el("div", { class: "looks", role: "radiogroup", "aria-label": "Picture" });
+  const drawLooks = () => looks.replaceChildren(...[{ id: "", name: "First letter" }, ...CHARACTERS].map((c) => el("button", {
+    class: "look", role: "radio", "aria-checked": String(c.id === look), "aria-label": c.name, title: c.name,
+    onclick: () => { look = c.id; drawLooks(); looks.querySelector('[aria-checked="true"]').focus(); },
+  }, avatar({ name: name.value || p.name, color, avatar: c.id }))));
+  drawLooks();
   const swatches = el("div", { class: "swatches", role: "radiogroup", "aria-label": "Colour" },
     COLORS.map((c) => el("button", {
       class: "swatch", role: "radio", "aria-checked": String(c === color), "aria-label": hex(c), style: `background:${hex(c)}`,
       onclick: (e) => {
         color = c;
         for (const s of swatches.children) s.setAttribute("aria-checked", String(s === e.currentTarget));
+        drawLooks();
       },
     })));
   const save = async () => guarded(async () => {
-    const updated = await api("PATCH", `/profiles/${encodeURIComponent(p.id)}`, { name: name.value.trim() || p.name, color });
-    Object.assign(p, updated);
+    const updated = await api("PATCH", `/profiles/${encodeURIComponent(p.id)}`, { name: name.value.trim() || p.name, color, avatar: look });
+    Object.assign(p, { avatar: null }, updated);
     renderMain();
     toast("Saved");
   });
@@ -244,6 +259,7 @@ function profileCard(p) {
     el("h2", { text: "Profile" }),
     el("div", { class: "stack", style: "margin-top:16px" },
       el("label", { class: "field", for: "profile-name" }, "Name", name),
+      el("div", { class: "field" }, el("span", { class: "small muted", text: "Picture" }), looks),
       el("div", { class: "field" }, el("span", { class: "small muted", text: "Colour" }), swatches),
       el("div", { class: "row" },
         el("button", { class: "filled", onclick: save, text: "Save" }),
@@ -292,7 +308,7 @@ function profileHeader(p) {
   const tabs = [["profile", "Profile & addons"], ["library", "Library"], ["settings", "Settings"]];
   return el("section", { class: "card", style: "margin-top:16px" },
     el("div", { class: "row" },
-      el("span", { class: "avatar small", style: `background:${hex(p.color)}`, text: p.name.slice(0, 1).toUpperCase() }),
+      avatar(p, "small"),
       el("h2", { class: "grow", text: p.name })),
     el("div", { class: "stats" },
       stat(counts.progress, "in progress"), stat(counts.watched, "episodes watched"), stat(counts.watchlist, "on watchlist")),

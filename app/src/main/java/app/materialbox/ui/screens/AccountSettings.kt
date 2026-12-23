@@ -1,21 +1,34 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.toShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.mutableLongStateOf
+import app.materialbox.ui.GlassSheet
+import app.materialbox.ui.PROFILE_COLORS
+import app.materialbox.ui.PersonShape
+import app.materialbox.ui.ProfileAvatar
+import app.materialbox.ui.ProfileCharacters
+import app.materialbox.ui.ProfileLookPicker
+import app.materialbox.ui.ProfilePicture
 import app.materialbox.data.attempt
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.rounded.Lock
 import app.materialbox.data.sync.SyncManager
 import androidx.compose.material3.Switch
 import android.text.format.DateUtils
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -40,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -53,8 +65,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import app.materialbox.ui.Biometrics
 import app.materialbox.ui.WatchTogetherSheet
-
-private val PROFILE_COLORS = listOf(0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF7C6F00)
 
 /** Settings → Accounts → MaterialBox account: sign in to your sync server, profiles, devices. */
 @Composable
@@ -105,7 +115,8 @@ fun AccountSettings() {
     } else {
         var profiles by remember { mutableStateOf<List<SyncProfile>>(emptyList()) }
         var devices by remember { mutableStateOf<List<SyncDevice>>(emptyList()) }
-        var adding by remember { mutableStateOf(false) }
+        // An empty id is a new one.
+        var editing by remember { mutableStateOf<SyncProfile?>(null) }
         var switching by remember { mutableStateOf<SyncProfile?>(null) }
         suspend fun reload() {
             attempt { sync.profiles() }.onSuccess { profiles = it }
@@ -145,13 +156,18 @@ fun AccountSettings() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ProfileDot(p)
+                    ProfileAvatar(p, 44.dp)
                     Text(p.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     if (p.locked) Icon(Icons.Rounded.Lock, "Locked with a PIN", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (active) Icon(Icons.Rounded.Check, "Active profile", tint = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = { editing = p }) { Icon(Icons.Rounded.Edit, "Edit ${p.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
-            TextButton(onClick = { adding = true }) { Text("Add profile") }
+            TextButton(onClick = {
+                val color = PROFILE_COLORS.firstOrNull { c -> profiles.none { it.color == c } } ?: PROFILE_COLORS[profiles.size % PROFILE_COLORS.size]
+                val character = ProfileCharacters.all.firstOrNull { c -> profiles.none { it.avatar == c.id } }
+                editing = SyncProfile("", "", color, avatar = character?.id)
+            }) { Text("Add profile") }
             if (profiles.size > 1) {
                 val ask by sync.askAtLaunch.collectAsStateWithLifecycle(initialValue = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,20 +198,11 @@ fun AccountSettings() {
             }
         }
 
-        if (adding) {
-            var name by remember { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { adding = false },
-                title = { Text("Add profile") },
-                text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
-                confirmButton = {
-                    TextButton(enabled = name.isNotBlank(), onClick = {
-                        adding = false
-                        scope.launch { attempt { sync.createProfile(name.trim(), PROFILE_COLORS[profiles.size % PROFILE_COLORS.size]) }; reload() }
-                    }) { Text("Add") }
-                },
-                dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
-            )
+        editing?.let { p ->
+            ProfileEditorSheet(p, onDismiss = { editing = null }) { name, color, avatar ->
+                if (p.id.isEmpty()) sync.createProfile(name, color, avatar) else sync.updateProfile(p.id, name, color, avatar)
+                reload()
+            }
         }
         switching?.let { p ->
             var pin by remember(p.id) { mutableStateOf("") }
@@ -250,7 +257,7 @@ fun AccountSettings() {
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) { ProfileDot(p); Text(p.name, style = MaterialTheme.typography.bodyLarge) }
+                        ) { ProfileAvatar(p, 44.dp); Text(p.name, style = MaterialTheme.typography.bodyLarge) }
                     }
                 }
             },
@@ -259,10 +266,40 @@ fun AccountSettings() {
     }
 }
 
+/** A profile's name, character and colour. [save] throws when the server can't be reached. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ProfileDot(p: SyncProfile) {
-    Box(Modifier.size(32.dp).clip(CircleShape).background(Color(p.color)), contentAlignment = Alignment.Center) {
-        Text(p.name.take(1).uppercase(), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+private fun ProfileEditorSheet(profile: SyncProfile, onDismiss: () -> Unit, save: suspend (String, Long, String?) -> Unit) {
+    val scope = rememberCoroutineScope()
+    GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+            var busy by remember { mutableStateOf(false) }
+            var error by remember { mutableStateOf<String?>(null) }
+            ProfileEditor(profile, busy, error) { name, color, avatar ->
+                busy = true; error = null
+                scope.launch {
+                    attempt { save(name, color, avatar) }.onSuccess { onDismiss() }.onFailure { error = it.message ?: "Couldn't save"; busy = false }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ProfileEditor(profile: SyncProfile, busy: Boolean, error: String?, onSave: (String, Long, String?) -> Unit) {
+    var name by remember { mutableStateOf(profile.name) }
+    var color by remember { mutableLongStateOf(profile.color) }
+    var avatar by remember { mutableStateOf(profile.avatar) }
+    val shape = PersonShape.toShape()
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        ProfilePicture(name, color, avatar, 104.dp, shape)
+        OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+        ProfileLookPicker(name, color, avatar, shape, onAvatar = { avatar = it }, onColor = { color = it })
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        Button(onClick = { onSave(name.trim(), color, avatar) }, Modifier.fillMaxWidth(), enabled = !busy && name.isNotBlank()) {
+            Text(if (busy) "Saving…" else if (profile.id.isEmpty()) "Add profile" else "Save")
+        }
     }
 }
 

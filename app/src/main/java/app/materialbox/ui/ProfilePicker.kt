@@ -34,7 +34,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +47,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -80,7 +78,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.data.sync.SyncProfile
 import androidx.activity.compose.LocalActivity
@@ -104,7 +101,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 
 /**
@@ -296,20 +292,8 @@ private fun ProfileChoice(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false, shape: Shape = PersonShape.toShape()) {
-    val base = Color(p.color)
-    Box(
-        Modifier.size(size)
-            .clip(shape)
-            // A soft top-left highlight gives the flat colour some depth.
-            .background(Brush.linearGradient(listOf(lerpColor(base, Color.White, 0.22f), base, lerpColor(base, Color.Black, 0.18f))))
-            .then(if (ring) Modifier.border(3.dp, MaterialTheme.colorScheme.onBackground, shape) else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(size * 0.4f))
-        else Text(p.name.take(1).uppercase(), color = Color.White, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold)
-    }
-}
+internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false, shape: Shape = PersonShape.toShape()) =
+    ProfilePicture(p.name, p.color, p.avatar, size, shape, ring = ring, busy = busy)
 
 /**
  * Near-black with something from Home blurred into a haze behind it. Without artwork (first launch, or a TV,
@@ -387,5 +371,3 @@ private fun grainBrush(): ShaderBrush {
 
 /** "Kids' PIN", "Alex's PIN". */
 internal fun possessive(name: String) = if (name.endsWith('s', ignoreCase = true)) "$name'" else "$name's"
-
-private fun lerpColor(a: Color, b: Color, f: Float) = lerp(a, b, f)

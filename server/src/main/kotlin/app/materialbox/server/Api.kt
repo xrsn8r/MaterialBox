@@ -55,7 +55,7 @@ import kotlin.time.Duration.Companion.minutes
 
 @Serializable data class LoginRequest(val password: String, val deviceName: String = "Device")
 @Serializable data class LoginResponse(val token: String, val deviceId: String, val profiles: List<Profile>)
-@Serializable data class ProfileRequest(val name: String? = null, val color: Long? = null)
+@Serializable data class ProfileRequest(val name: String? = null, val color: Long? = null, val avatar: String? = null)
 @Serializable data class SyncRequest(val profile: String, val since: Long = 0, val changes: List<SyncRecord> = emptyList())
 @Serializable data class SyncResponse(val seq: Long, val changes: List<SyncRecord>, val more: Boolean)
 @Serializable data class Health(val ok: Boolean, val version: String)
@@ -72,7 +72,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class PairInfo(val deviceName: String)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.11.1"
+const val SERVER_VERSION = "1.12.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -268,11 +268,11 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                         call.respond(HttpStatusCode.Conflict, ApiError("At most $MAX_PROFILES profiles"))
                         return@post
                     }
-                    call.respond(HttpStatusCode.Created, store.createProfile(req.name ?: "Profile", req.color ?: Store.DEFAULT_COLOR))
+                    call.respond(HttpStatusCode.Created, store.createProfile(req.name ?: "Profile", req.color ?: Store.DEFAULT_COLOR, req.avatar))
                 }
                 patch("/profiles/{id}") {
                     val req = call.receive<ProfileRequest>()
-                    val p = store.updateProfile(call.parameters["id"]!!, req.name, req.color)
+                    val p = store.updateProfile(call.parameters["id"]!!, req.name, req.color, req.avatar)
                     if (p != null) call.respond(p) else call.respond(HttpStatusCode.NotFound, ApiError("No such profile"))
                 }
                 delete("/profiles/{id}") {

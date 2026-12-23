@@ -10,12 +10,9 @@ self-hosted sync server. Ideas for later:
 - A check on a real iPhone and Mac. WebKit has only been tried in a test browser.
 - Downloads, possibly.
 
-## Windows
-
-- The full watch history (Library shows the most recent titles).
-
 ## TV
 
+- Choosing a profile's character with the remote (the phone, Windows and the web page can).
 - Picture previews while seeking, if they can be had without opening the stream a second time.
 
 ## Phone

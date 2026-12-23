@@ -97,7 +97,7 @@ licence is next to the files in `src/main/resources/web/watch/lib`. The only cha
 
 Open `https://<your domain>` in any browser and sign in with the account password. For each profile:
 
-- **Profile & addons:** rename, recolour or delete it; add and remove its addons, or copy addons
+- **Profile & addons:** rename it, choose its character and colour, or delete it; add and remove its addons, or copy addons
   from another profile.
 - **Library:** see Continue watching, the watchlist and watch history, and remove anything.
 - **Settings:** theme, pure black, trailer previews, autoplay, skipping, ambient mode, and which

@@ -254,9 +254,23 @@ class SyncManager(
         useProfile(profile, keepLocal = false)
     }
 
-    suspend fun createProfile(name: String, color: Long): SyncProfile =
-        authed("POST", "/api/profiles", api.body(ProfileBody.serializer(), ProfileBody(name, color)))
-            .let { api.read(SyncProfile.serializer(), it) }
+    suspend fun createProfile(name: String, color: Long, avatar: String? = null): SyncProfile =
+        saveProfile("POST", "/api/profiles", ProfileBody(name, color, avatar.orEmpty()))
+
+    /** Changes a profile's name and picture on every device. */
+    suspend fun updateProfile(id: String, name: String, color: Long, avatar: String?): SyncProfile {
+        val saved = saveProfile("PATCH", "/api/profiles/$id", ProfileBody(name, color, avatar.orEmpty()))
+        store.edit { if (it[profileKey] == id) it[profileNameKey] = saved.name }
+        return saved
+    }
+
+    /** An empty character means the first letter; leaving it out would keep the one before. */
+    private suspend fun saveProfile(method: String, path: String, body: ProfileBody): SyncProfile {
+        val saved = api.read(SyncProfile.serializer(), authed(method, path, api.body(ProfileBody.serializer(), body)))
+        attempt { profiles() }
+        if (!body.avatar.isNullOrEmpty() && saved.avatar == null) throw SyncException("Update your sync server to use characters. The rest was saved.")
+        return saved
+    }
 
     suspend fun devices(): List<SyncDevice> = authed("GET", "/api/devices").let { api.read(ListSerializer(SyncDevice.serializer()), it) }
 

@@ -12,7 +12,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
-@Serializable data class SyncProfile(val id: String, val name: String, val color: Long, val createdAt: Long = 0, val locked: Boolean = false)
+@Serializable data class SyncProfile(
+    val id: String, val name: String, val color: Long, val createdAt: Long = 0, val locked: Boolean = false,
+    /** The character on its picture (`ProfileCharacters`), or null for its first letter. */
+    val avatar: String? = null,
+)
 @Serializable internal data class PinBody(val pin: String)
 @Serializable data class SyncDevice(val id: String, val name: String, val createdAt: Long, val lastSeen: Long, val current: Boolean = false)
 @Serializable internal data class LoginBody(val password: String, val deviceName: String)
@@ -28,7 +32,7 @@ data class SignInCode(val server: String, val code: String, val secret: String, 
 @Serializable internal data class LoginReply(val token: String, val deviceId: String, val profiles: List<SyncProfile>)
 @Serializable internal data class SyncBody(val profile: String, val since: Long, val changes: List<SyncRecord>)
 @Serializable internal data class SyncReply(val seq: Long, val changes: List<SyncRecord>, val more: Boolean)
-@Serializable internal data class ProfileBody(val name: String? = null, val color: Long? = null)
+@Serializable internal data class ProfileBody(val name: String? = null, val color: Long? = null, val avatar: String? = null)
 @Serializable internal data class ErrorReply(val error: String)
 
 /** The server refused, with its HTTP status in [code] when it gave one. */

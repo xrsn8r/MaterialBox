@@ -7,6 +7,7 @@ import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.sync.SignInCode
 import app.materialbox.data.sync.SyncManager
+import app.materialbox.data.sync.SyncException
 import app.materialbox.data.sync.SyncProfile
 import app.materialbox.data.writeAtomically
 import com.sun.net.httpserver.HttpServer
@@ -83,6 +84,7 @@ class SyncManagerTest {
                     down -> null
                     portal -> "<html>Welcome to our Wi-Fi</html>"
                     path == "/api/login" -> """{"token":"t","deviceId":"d","profiles":${profiles.joinToString(",", "[", "]") { json.encodeToString(SyncProfile.serializer(), it) }}}"""
+                    path.startsWith("/api/profiles") -> profiles(ex.requestMethod, path.substringAfterLast('/'), body)
                     path == "/api/sync" -> sync(json.parseToJsonElement(body).jsonObject)
                     else -> "[]"
                 }
@@ -94,6 +96,20 @@ class SyncManagerTest {
             start()
         }
         val url = "http://127.0.0.1:${http.address.port}"
+
+        val people = profiles.toMutableList()
+        /** A server from before characters: it ignores them. */
+        @Volatile var older = false
+        private fun profiles(method: String, id: String, body: String): String {
+            fun text(p: SyncProfile) = json.encodeToString(SyncProfile.serializer(), p)
+            if (method == "GET") return people.joinToString(",", "[", "]", transform = ::text)
+            val req = json.parseToJsonElement(body).jsonObject
+            fun said(key: String) = req[key]?.jsonPrimitive?.content
+            val before = people.firstOrNull { it.id == id } ?: SyncProfile("new", "", 0)
+            val p = before.copy(name = said("name")!!, color = said("color")!!.toLong(), avatar = if (older) null else said("avatar")?.ifEmpty { null })
+            people.removeAll { it.id == p.id }; people += p
+            return text(p)
+        }
 
         private fun sync(req: JsonObject): String {
             val scope = req["profile"]!!.jsonPrimitive.content
@@ -144,6 +160,19 @@ class SyncManagerTest {
     @AfterTest fun tidy() { scope.cancel(); servers.forEach { it.stop() }; dir.deleteRecursively() }
 
     private fun test(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(20_000, block) }
+
+    @Test fun aProfileCanGetAnotherNameAndCharacter() = test {
+        val s = server(anna, ben); val d = Device()
+        d.sync.signIn(s.url, "pw"); d.sync.useProfile(anna, keepLocal = true)
+        d.sync.updateProfile("anna", "Ann", 9, "fox")
+        assertEquals(listOf("Ben" to null, "Ann" to "fox"), d.sync.cachedProfiles.first().map { it.name to it.avatar })
+        assertEquals("Ann", d.sync.state.first { it.profileName != "Anna" }.profileName)
+        assertNull(d.sync.updateProfile("anna", "Ann", 9, null).avatar) // back to the letter
+        assertEquals("owl", d.sync.createProfile("Kid", 3, "owl").avatar)
+        s.older = true
+        assertTrue("Update your sync server" in assertFailsWith<SyncException> { d.sync.updateProfile("anna", "Anne", 9, "cat") }.message!!)
+        assertEquals("Anne", d.sync.cachedProfiles.first().single { it.id == "anna" }.name) // the rest was saved
+    }
 
     @Test fun switchingProfilesOfflineKeepsWhatWasNotSent() = test {
         val s = server(anna, ben); val d = Device()

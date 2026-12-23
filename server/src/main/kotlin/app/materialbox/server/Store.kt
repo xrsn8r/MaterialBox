@@ -25,7 +25,7 @@ data class SyncRecord(
 )
 
 @Serializable
-data class Profile(val id: String, val name: String, val color: Long, val createdAt: Long, val locked: Boolean = false)
+data class Profile(val id: String, val name: String, val color: Long, val createdAt: Long, val locked: Boolean = false, val avatar: String? = null)
 
 @Serializable
 data class Device(val id: String, val name: String, val createdAt: Long, val lastSeen: Long, val current: Boolean = false)
@@ -67,8 +67,10 @@ class Store(private val file: File) : AutoCloseable {
             st.execute("CREATE INDEX IF NOT EXISTS records_seq ON records (profile_id, seq)")
             st.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             // Added in 1.3.0: an optional hashed PIN per profile.
-            val hasPin = st.executeQuery("PRAGMA table_info(profiles)").use { rs -> generateSequence { if (rs.next()) rs.getString("name") else null }.any { it == "pin_hash" } }
-            if (!hasPin) st.execute("ALTER TABLE profiles ADD COLUMN pin_hash TEXT")
+            val columns = st.executeQuery("PRAGMA table_info(profiles)").use { rs -> generateSequence { if (rs.next()) rs.getString("name") else null }.toSet() }
+            if ("pin_hash" !in columns) st.execute("ALTER TABLE profiles ADD COLUMN pin_hash TEXT")
+            // Added in 1.12.0: the character on a profile's picture.
+            if ("avatar" !in columns) st.execute("ALTER TABLE profiles ADD COLUMN avatar TEXT")
         }
         synchronized(lock) {
             if (profiles().isEmpty()) createProfile("Me", DEFAULT_COLOR)
@@ -114,26 +116,30 @@ class Store(private val file: File) : AutoCloseable {
     // --- Profiles ---
 
     fun profiles(): List<Profile> = synchronized(lock) {
-        conn.prepareStatement("SELECT id, name, color, created_at, pin_hash IS NOT NULL FROM profiles ORDER BY created_at").use {
-            it.executeQuery().use { rs -> buildList { while (rs.next()) add(Profile(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4), rs.getInt(5) == 1)) } }
+        conn.prepareStatement("SELECT id, name, color, created_at, pin_hash IS NOT NULL, avatar FROM profiles ORDER BY created_at").use {
+            it.executeQuery().use { rs -> buildList { while (rs.next()) add(Profile(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4), rs.getInt(5) == 1, rs.getString(6))) } }
         }
     }
 
     fun profile(id: String): Profile? = profiles().firstOrNull { it.id == id }
 
-    fun createProfile(name: String, color: Long, now: Long = System.currentTimeMillis()): Profile = synchronized(lock) {
-        val p = Profile(UUID.randomUUID().toString(), name.trim().take(MAX_NAME).ifEmpty { "Profile" }, color, now)
-        conn.prepareStatement("INSERT INTO profiles (id, name, color, created_at) VALUES (?,?,?,?)").use {
-            it.setString(1, p.id); it.setString(2, p.name); it.setLong(3, p.color); it.setLong(4, p.createdAt); it.executeUpdate()
+    fun createProfile(name: String, color: Long, avatar: String? = null, now: Long = System.currentTimeMillis()): Profile = synchronized(lock) {
+        val p = Profile(UUID.randomUUID().toString(), name.trim().take(MAX_NAME).ifEmpty { "Profile" }, color, now, avatar = character(avatar))
+        conn.prepareStatement("INSERT INTO profiles (id, name, color, created_at, avatar) VALUES (?,?,?,?,?)").use {
+            it.setString(1, p.id); it.setString(2, p.name); it.setLong(3, p.color); it.setLong(4, p.createdAt); it.setString(5, p.avatar); it.executeUpdate()
         }
         p
     }
 
-    fun updateProfile(id: String, name: String?, color: Long?): Profile? = synchronized(lock) {
+    /** The apps know which characters there are; the server only keeps the name. */
+    private fun character(name: String?): String? = name?.takeIf { it.matches(Regex("[a-z]{1,20}")) }
+
+    /** Null leaves a value as it is; an empty [avatar] goes back to the first letter. */
+    fun updateProfile(id: String, name: String?, color: Long?, avatar: String? = null): Profile? = synchronized(lock) {
         val p = profile(id) ?: return null
-        val updated = p.copy(name = name?.trim()?.take(MAX_NAME)?.ifEmpty { null } ?: p.name, color = color ?: p.color)
-        conn.prepareStatement("UPDATE profiles SET name = ?, color = ? WHERE id = ?").use {
-            it.setString(1, updated.name); it.setLong(2, updated.color); it.setString(3, id); it.executeUpdate()
+        val updated = p.copy(name = name?.trim()?.take(MAX_NAME)?.ifEmpty { null } ?: p.name, color = color ?: p.color, avatar = if (avatar == null) p.avatar else character(avatar))
+        conn.prepareStatement("UPDATE profiles SET name = ?, color = ?, avatar = ? WHERE id = ?").use {
+            it.setString(1, updated.name); it.setLong(2, updated.color); it.setString(3, updated.avatar); it.setString(4, id); it.executeUpdate()
         }
         updated
     }

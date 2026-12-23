@@ -1,5 +1,9 @@
 package app.materialbox.desktop
 
+import androidx.compose.foundation.layout.padding
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import androidx.compose.foundation.layout.fillMaxSize
 import app.materialbox.data.model.EpisodeItem
 import androidx.compose.ui.unit.dp
@@ -91,7 +95,7 @@ class DesktopTest {
     }
 
     /** Two desktop installs signed in to a real server (MB_E2E_SERVER) share progress. */
-    @Test fun twoComputersShareProgressThroughTheServer() = runBlocking {
+    @Test fun twoComputersShareProgressThroughTheServer(): Unit = runBlocking {
         val server = System.getenv("MB_E2E_SERVER") ?: return@runBlocking
         val password = System.getenv("MB_E2E_PASSWORD")!!
         withTimeout(60_000) {
@@ -110,6 +114,22 @@ class DesktopTest {
             b.sync.syncNow()
             assertEquals(300_000, b.library.resumePosition(show.id, "tvdb:1:1:3"))
             assertEquals(ThemeMode.DARK, b.settings.themeMode.first())
+
+            // A character chosen on one shows on the other, and in its settings.
+            val me = a.sync.profiles().first()
+            a.sync.updateProfile(me.id, me.name, me.color, "robot")
+            a.sync.createProfile("Guest", 0xFFC2410C, "bunny")
+            assertEquals("robot", b.sync.profiles().single { it.id == me.id }.avatar)
+            val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
+                androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides b) {
+                    app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                        androidx.compose.material3.Surface { app.materialbox.desktop.ui.SettingsScreen(app.materialbox.desktop.ui.SettingsCategory.ACCOUNTS) }
+                    }
+                }
+            }
+            repeat(20) { scene.render(it * 100_000_000L); kotlinx.coroutines.delay(60) }
+            val image = scene.render(3_000_000_000L); scene.close()
+            System.getenv("MB_SHOTS")?.let { d -> java.io.File(d, "desk-account.png").writeBytes(image.encodeToData()!!.bytes) }
         }
     }
 
@@ -117,8 +137,8 @@ class DesktopTest {
     @Test fun profilePickerHasItsColourBackground() {
         val container = AppContainer(tmp())
         val profiles = listOf(
-            app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFFE57373),
-            app.materialbox.data.sync.SyncProfile("b", "Guest", 0xFF64B5F6),
+            app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFFE57373, avatar = "fox"),
+            app.materialbox.data.sync.SyncProfile("b", "Guest", 0xFF64B5F6, avatar = "ghost"),
         )
         val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
             androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides container) {
@@ -379,6 +399,12 @@ class DesktopTest {
             System.getenv("MB_SHOTS")?.let { d -> java.io.File(d, "desk-$name.png").writeBytes(image.encodeToData()!!.bytes) }
         }
         val nav = app.materialbox.desktop.ui.Nav()
+        val now = System.currentTimeMillis()
+        container.library.record(WatchEntry(show, "tvdb:1:1:1", "S1 · E1", 1_390_000, 1_400_000, now - 40L * 86_400_000))
+        container.library.record(WatchEntry(show, "tvdb:1:1:2", "S1 · E2", 1_390_000, 1_400_000, now - 86_400_000))
+        container.library.record(WatchEntry(show, "tvdb:1:1:3", "S1 · E3", 300_000, 1_400_000, now))
+        nav.libraryTab = app.materialbox.desktop.ui.LibraryTab.HISTORY
+        shot("history") { app.materialbox.desktop.ui.LibraryScreen(nav) }
         nav.libraryTab = app.materialbox.desktop.ui.LibraryTab.DOWNLOADS
         shot("downloads") { app.materialbox.desktop.ui.LibraryScreen(nav) }
         val coming = app.materialbox.data.CalendarRepository.select(listOf(details), java.time.LocalDate.now(), java.time.ZoneId.of("UTC"))
@@ -391,6 +417,51 @@ class DesktopTest {
                 }
             }
         }
+    }
+
+    @Test fun historyIsGroupedByDay() {
+        val zone = java.time.ZoneId.of("UTC"); val today = java.time.LocalDate.of(2026, 3, 10)
+        fun at(day: String, time: String) = java.time.Instant.parse("${day}T$time:00Z").toEpochMilli()
+        val list = listOf(
+            WatchEntry(show, "3", "S1 · E3", 300_000, 1_200_000, at("2026-03-10", "21:40")), WatchEntry(show, "2", "S1 · E2", 1_190_000, 1_200_000, at("2026-03-10", "00:05")),
+            WatchEntry(show, "1", "Movie", 1_190_000, 1_200_000, at("2026-03-09", "23:59")), WatchEntry(show, "0", "", 0, 0, at("2025-12-31", "12:00")),
+        )
+        val days = app.materialbox.data.historyDays(list, zone, today)
+        assertEquals(listOf(2, 1, 1), days.map { it.second.size })
+        assertEquals(listOf("Today", "Yesterday"), days.map { it.first }.take(2))
+        assertTrue("2025" in days.last().first)
+        assertEquals(listOf("S1 · E3 · 25% · 21:40", "S1 · E2 · Finished · 00:05", "Finished · 23:59", "0% · 12:00"), list.map { app.materialbox.data.historyLine(it, zone) })
+    }
+
+    /** The web pages draw the same characters as the apps. */
+    @Test fun charactersMatchTheWebPages() {
+        val js = java.io.File("../server/src/main/resources/web/characters.js").readText()
+        val web = Json.parseToJsonElement("[" + js.substringAfter("CHARACTERS = [").substringBefore("\n];") + "]").jsonArray.map { it.jsonObject }
+        val apps = app.materialbox.ui.ProfileCharacters.all
+        assertEquals(apps.map { it.id to it.name }, web.map { it["id"]!!.jsonPrimitive.content to it["name"]!!.jsonPrimitive.content })
+        apps.zip(web).forEach { (a, w) ->
+            assertEquals(a.shapes.map { Triple(it.tone.toString(), it.path, it.width) }, w["shapes"]!!.jsonArray.map { s -> s.jsonArray.let { Triple(it[0].jsonPrimitive.content, it[1].jsonPrimitive.content, it[2].jsonPrimitive.content.toFloat()) } }, a.id)
+        }
+        // The server only keeps short plain names.
+        assertTrue(apps.all { it.id.matches(Regex("[a-z]{1,20}")) } && apps.map { it.id }.toSet().size == apps.size)
+        val colors = java.io.File("../server/src/main/resources/web/app.js").readText().substringAfter("const COLORS = [").substringBefore("]").split(",").map { it.trim().removePrefix("0x").toLong(16) }
+        assertEquals(app.materialbox.ui.PROFILE_COLORS, colors)
+    }
+
+    /** The characters to choose from. */
+    @Test fun profileLooksDraw() {
+        val scene = androidx.compose.ui.ImageComposeScene(460, 560) {
+            app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                androidx.compose.material3.Surface {
+                    app.materialbox.ui.ProfileLookPicker("Alex", 0xFF2563EB, "ninja", app.materialbox.desktop.ui.PersonShape, {}, {}, androidx.compose.ui.Modifier.padding(30.dp))
+                }
+            }
+        }
+        val image = scene.render(1_000_000_000L); scene.close()
+        System.getenv("MB_SHOTS")?.let { d -> java.io.File(d, "desk-looks.png").writeBytes(image.encodeToData()!!.bytes) }
+        val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
+        val white = (0 until 460 step 4).sumOf { x -> (0 until 400 step 4).count { y -> bitmap.getColor(x, y) == 0xFFFFFFFF.toInt() } }
+        assertTrue(white > 200, "expected the characters' white bodies, found $white")
     }
 
     /** Marking from the menu fills in the episodes and clears them again. */
@@ -434,6 +505,8 @@ class DesktopTest {
             c.sync.signIn(server, password); c.sync.syncNow()
             assertEquals("sk-a", c.suggestions.key.first(), "and put back for everyone")
             // A device that skipped the key before updating gets it once it knows the setting.
+            // (It updates between syncs, so let the one that signing in started finish.)
+            kotlinx.coroutines.delay(1_500)
             c.prefs.edit { it.remove("openrouter_key"); it["sync_codec"] = 1L }
             c.sync.syncNow()
             assertEquals("sk-a", c.suggestions.key.first())

@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.historyDays
+import app.materialbox.data.historyLine
 import app.materialbox.data.attempt
 import app.materialbox.ui.components.selectedColors
 import androidx.compose.foundation.shape.CircleShape
@@ -57,7 +59,6 @@ import app.materialbox.data.DownloadStatus
 import app.materialbox.player.PlaybackHandoff
 import app.materialbox.player.PlaybackRequest
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -104,8 +105,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.ui.graphics.vector.ImageVector
-import java.time.Instant
-import java.time.ZoneId
 
 
 @Composable
@@ -478,7 +477,7 @@ private fun HistoryTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Uni
             dismissButton = { TextButton(onClick = { clearing = false }) { Text("Cancel") } },
         )
     }
-    val days = remember(entries) { entries.groupBy { dayLabel(it.updatedAt) }.toList() }
+    val days = remember(entries) { historyDays(entries) }
     LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -515,25 +514,10 @@ private fun HistoryRow(entry: WatchEntry, onClick: () -> Unit, onLongClick: () -
         Column(Modifier.weight(1f)) {
             Text(entry.item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(entry.episodeLabel.takeIf { it.isNotBlank() && it != "Movie" }, if (entry.progress >= 0.9f) "Finished" else "${(entry.progress * 100).toInt()}%", timeLabel(entry.updatedAt)).joinToString(" · "),
+                historyLine(entry),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
-
-private fun dayLabel(millis: Long): String {
-    val zone = ZoneId.systemDefault()
-    val day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
-    val today = LocalDate.now(zone)
-    return when (day) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEEE, d MMMM" else "d MMMM yyyy"))
-    }
-}
-
-private fun timeLabel(millis: Long): String =
-    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalTime()
-        .format(DateTimeFormatter.ofPattern("HH:mm"))

@@ -1,4 +1,5 @@
 import { api, accept, library, lastProfile, local, signOut, signedIn, SignedOut } from './store.js';
+import { character } from '../characters.js';
 import * as addons from './addons.js';
 import * as filters from './filters.js';
 import { argb, choices, clock, dialog, el, icon, iconButton, img, pill, toast } from './ui.js';
@@ -53,7 +54,7 @@ function drawNav(current) {
     ...TABS.map(([to, label, ic]) => el('a', { href: '#' + to, 'aria-current': current === to ? 'page' : null }, icon(ic), el('span', { text: label }))),
     el('button', { class: 'me', onclick: account, 'aria-label': `${profile.name}: account` }, person(profile), el('span', { text: profile.name })));
 }
-const person = (p) => el('span', { class: 'person', '--person': argb(p.color), text: (p.name.trim()[0] || '?').toUpperCase() });
+const person = (p) => el('span', { class: 'person', '--person': argb(p.color) }, character(p.avatar, p.color) || (p.name.trim()[0] || '?').toUpperCase());
 
 async function account() {
   const pick = await dialog(profile.name, (close) => choices([

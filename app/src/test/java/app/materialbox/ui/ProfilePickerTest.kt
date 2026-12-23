@@ -1,5 +1,9 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,8 +37,8 @@ class ProfilePickerTest {
     @get:Rule val compose = createComposeRule()
 
     private val profiles = listOf(
-        SyncProfile("a", "Alex", 0xFF0B8A6B),
-        SyncProfile("b", "Kids", 0xFFC2410C, locked = true),
+        SyncProfile("a", "Alex", 0xFF0B8A6B, avatar = "bunny"),
+        SyncProfile("b", "Kids", 0xFFC2410C, locked = true, avatar = "ninja"),
     )
 
     /** Stands in for a backdrop from Home. */
@@ -52,6 +56,30 @@ class ProfilePickerTest {
         val dir = System.getenv("MB_SHOTS") ?: return
         val bmp = compose.onRoot().captureToImage().asAndroidBitmap()
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Choosing a character and colour, then saving, passes on exactly what was picked. */
+    @Test fun aProfileGetsACharacter() {
+        val saved = mutableListOf<Triple<String, Long, String?>>()
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.layout.Column(Modifier.safeDrawingPadding().padding(24.dp)) {
+                        app.materialbox.ui.screens.ProfileEditor(SyncProfile("a", "Alex", 0xFF6B45E0), busy = false, error = null) { n, c, a -> saved += Triple(n, c, a) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("First letter").assertIsSelected()
+        compose.onNodeWithContentDescription("Fox").performClick()
+        compose.onNodeWithContentDescription("Fox").assertIsSelected()
+        compose.onNodeWithContentDescription("Colour 4").performClick()
+        compose.waitForIdle()
+        shot("profile-editor")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithContentDescription("First letter").performClick()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(listOf(Triple("Alex", 0xFF2563EB, "fox"), Triple("Alex", 0xFF2563EB, null)), saved)
     }
 
     @Test fun lockedProfilesShowALock() {

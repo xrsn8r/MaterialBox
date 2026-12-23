@@ -1,5 +1,12 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import app.materialbox.ui.ProfileLookPicker
+import app.materialbox.ui.ProfilePicture
 import app.materialbox.data.attempt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -136,14 +143,41 @@ private fun People(profiles: List<SyncProfile>, current: String?, onPick: (SyncP
 }
 
 @Composable
-private fun Avatar(p: SyncProfile, size: Dp, ring: Boolean = false) {
-    val base = Color(p.color)
-    Box(
-        Modifier.size(size).clip(PersonShape)
-            .background(Brush.linearGradient(listOf(lerp(base, Color.White, 0.22f), base, lerp(base, Color.Black, 0.18f))))
-            .then(if (ring) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, PersonShape) else Modifier),
-        Alignment.Center,
-    ) { Text(p.name.take(1).uppercase(), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold, color = Color.White) }
+internal fun Avatar(p: SyncProfile, size: Dp, ring: Boolean = false) = ProfilePicture(p.name, p.color, p.avatar, size, PersonShape, ring = ring)
+
+/** Lets the side bar and Settings open "Who's watching?". */
+object ProfileSwitcher { var open by mutableStateOf(false) }
+
+/** Changes a profile's name, character and colour, or adds one when its id is empty. [save] throws when the server can't be reached. */
+@Composable
+internal fun ProfileEditor(profile: SyncProfile, onDismiss: () -> Unit, save: suspend (String, Long, String?) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(profile.name) }
+    var color by remember { mutableStateOf(profile.color) }
+    var avatar by remember { mutableStateOf(profile.avatar) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun submit() {
+        if (busy || name.isBlank()) return
+        busy = true; error = null
+        scope.launch { attempt { save(name.trim(), color, avatar) }.onSuccess { onDismiss() }.onFailure { error = it.message ?: "Couldn't save"; busy = false } }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (profile.id.isEmpty()) "Add profile" else "Edit profile") },
+        text = {
+            Column(Modifier.width(400.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    ProfilePicture(name, color, avatar, 88.dp, PersonShape)
+                    OutlinedTextField(name, { name = it.take(40) }, Modifier.weight(1f).onEnter(::submit), label = { Text("Name") }, singleLine = true)
+                }
+                ProfileLookPicker(name, color, avatar, PersonShape, onAvatar = { avatar = it }, onColor = { color = it })
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { Button(onClick = ::submit, enabled = !busy && name.isNotBlank()) { Text(if (busy) "Saving…" else "Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Who it is, four dots and the keys. Click them, or type on the keyboard; Esc goes back. */

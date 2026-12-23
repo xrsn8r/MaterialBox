@@ -1,5 +1,8 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.material.icons.rounded.Edit
+import app.materialbox.ui.PROFILE_COLORS
+import app.materialbox.ui.ProfileCharacters
 import app.materialbox.data.attempt
 import app.materialbox.desktop.defaultDownloadDir
 import javax.swing.JFileChooser
@@ -443,23 +446,28 @@ private fun AccountSection() {
         FilledTonalButton(onClick = { scope.launch { attempt { c.sync.syncNow() }; reload() } }, enabled = !state.syncing) { Text("Sync now") }
         OutlinedButton(onClick = { scope.launch { c.sync.signOut() } }) { Text("Sign out") }
     }
-    if (profiles.size > 1) {
-        Text("Profile", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            profiles.forEach { p ->
-                val active = p.id == state.profileId
-                Surface(
-                    onClick = { if (!active && !p.locked) scope.launch { c.sync.switchTo(p) } }, shape = CircleShape,
-                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                ) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(14.dp).padding(0.dp)) { Surface(Modifier.fillMaxSize(), shape = CircleShape, color = Color(p.color)) {} }
-                        Spacer(Modifier.width(8.dp)); Text(p.name + if (p.locked && !active) " 🔒" else "")
-                    }
-                }
-            }
+    var editing by remember { mutableStateOf<SyncProfile?>(null) }
+    Text("Profiles", style = MaterialTheme.typography.titleMedium)
+    profiles.forEach { p ->
+        val active = p.id == state.profileId
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Avatar(p, 44.dp)
+            Text(p.name, Modifier.weight(1f), fontWeight = if (active) FontWeight.SemiBold else null)
+            // A locked one asks for its PIN on "Who's watching?".
+            if (active) Text("In use", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else TextButton(onClick = { if (p.locked) ProfileSwitcher.open = true else scope.launch { attempt { c.sync.switchTo(p) } } }) { Text(if (p.locked) "Unlock" else "Switch") }
+            IconButton(onClick = { editing = p }) { Icon(Icons.Rounded.Edit, "Edit ${p.name}") }
         }
-        if (profiles.any { it.locked && it.id != state.profileId }) Hint("To open a locked profile, restart the app and pick it on the “Who's watching?” screen.")
+    }
+    TextButton(onClick = {
+        val color = PROFILE_COLORS.firstOrNull { x -> profiles.none { it.color == x } } ?: PROFILE_COLORS[profiles.size % PROFILE_COLORS.size]
+        editing = SyncProfile("", "", color, avatar = ProfileCharacters.all.firstOrNull { x -> profiles.none { it.avatar == x.id } }?.id)
+    }) { Text("Add profile") }
+    editing?.let { p ->
+        ProfileEditor(p, onDismiss = { editing = null }) { name, color, avatar ->
+            if (p.id.isEmpty()) c.sync.createProfile(name, color, avatar) else c.sync.updateProfile(p.id, name, color, avatar)
+            reload()
+        }
     }
     if (devices.isNotEmpty()) {
         Text("Signed-in devices", style = MaterialTheme.typography.titleMedium)

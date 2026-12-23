@@ -1,5 +1,6 @@
 package app.materialbox.server
 
+import io.ktor.client.request.patch
 import io.ktor.client.statement.readRawBytes
 import kotlinx.serialization.json.jsonArray
 import io.ktor.client.statement.bodyAsText
@@ -197,6 +198,22 @@ class ServerTest {
         assertEquals(HttpStatusCode.Conflict, client.delete("/api/profiles/${me.id}") { bearerAuth(t.token) }.status)
     }
 
+    @Test fun profilesKeepTheirCharacter() = withServer { client, _ ->
+        val t = client.login().body<LoginResponse>()
+        suspend fun change(id: String, body: String) = client.patch("/api/profiles/$id") {
+            bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(body)
+        }.body<Profile>()
+        val kid = client.post("/api/profiles") {
+            bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(ProfileRequest("Kid", 0xFF00AA00, "fox"))
+        }.body<Profile>()
+        assertEquals("fox", kid.avatar)
+        assertEquals("fox", change(kid.id, """{"name":"Kiddo"}""").avatar) // Older apps don't send one.
+        assertEquals("owl", change(kid.id, """{"avatar":"owl"}""").avatar)
+        assertEquals("Kiddo", client.get("/api/profiles") { bearerAuth(t.token) }.body<List<Profile>>().single { it.avatar == "owl" }.name)
+        assertNull(change(kid.id, """{"avatar":""}""").avatar)
+        assertNull(change(kid.id, """{"avatar":"<svg>"}""").avatar)
+    }
+
     @Test fun changesSyncBetweenDevicesAndNewestWins() = withServer { client, _ ->
         val phone = client.login().body<LoginResponse>()
         val tv = client.login().body<LoginResponse>()
@@ -239,6 +256,19 @@ class ServerTest {
             setBody(SyncRequest(t.profiles.single().id, 0, listOf(SyncRecord("x", "k", JsonPrimitive("a".repeat(70_000)), updatedAt = 1))))
         }
         assertEquals(HttpStatusCode.BadRequest, big.status)
+    }
+
+    /** A database from before characters (and PINs) opens, keeps its profiles and can be changed. */
+    @Test fun olderDatabasesAreUpgraded() {
+        val file = File(dir, "older.db")
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { c ->
+            c.createStatement().use {
+                it.execute("CREATE TABLE profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL, created_at INTEGER NOT NULL)")
+                it.execute("INSERT INTO profiles VALUES ('a', 'Alex', 5, 7)")
+            }
+        }
+        Store(file).use { assertNull(it.profiles().single().avatar); it.updateProfile("a", null, null, "cat") }
+        Store(file).use { assertEquals(Profile("a", "Alex", 5, 7, avatar = "cat"), it.profiles().single()) }
     }
 
     @Test fun largeSyncsComeBackInPages() {

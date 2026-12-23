@@ -3,6 +3,15 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.24.0: little characters for profiles, and history on Windows
+
+- **Profile pictures:** choose from 14 characters, drawn in the profile's own colour: animals, a ghost, a robot, an
+  alien, a monster and a ninja. They show on every device; the first letter is still there if you prefer it.
+- **Where to choose:** Settings → Accounts on the phone, Settings on Windows, or the web page. You can rename and
+  recolour profiles there too. Needs the sync server's update (1.12.0, `server/update.sh`).
+- **Windows, Library → History:** everything you've watched, by day, as on the phone. Remove one entry or clear the list.
+- **Windows, switching profiles:** click your picture in the side bar. Locked profiles no longer need a restart.
+
 ## 1.23.1: bug fixes, mostly in sync
 
 - **Switching profiles offline:** what you watched but hadn't synced is kept, and each profile comes back as you left it

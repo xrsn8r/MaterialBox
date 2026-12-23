@@ -327,6 +327,7 @@ fun LibraryScreen(nav: Nav) {
         Box(Modifier.weight(1f)) {
             when (nav.libraryTab) {
                 LibraryTab.TITLES -> LibraryTitles(nav)
+                LibraryTab.HISTORY -> HistoryTab(nav)
                 LibraryTab.CALENDAR -> CalendarTab(nav)
                 LibraryTab.DOWNLOADS -> DownloadsTab(nav)
             }

@@ -1,5 +1,7 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
 import app.materialbox.data.attempt
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -147,7 +149,8 @@ private fun Root() {
     when {
         addons == null -> Unit
         !account.signedIn && addons!!.isEmpty() && !skippedWelcome -> DragStrip { Welcome(onSkip = { skippedWelcome = true }) }
-        account.signedIn && !pickedProfile && ask && (profiles.size > 1 || profiles.any { it.id == account.profileId && it.locked }) -> DragStrip { ProfilePicker(profiles, current = account.profileId) { pickedProfile = true } }
+        account.signedIn && profiles.isNotEmpty() && (ProfileSwitcher.open || !pickedProfile && ask && (profiles.size > 1 || profiles.any { it.id == account.profileId && it.locked })) ->
+            DragStrip { ProfilePicker(profiles, current = account.profileId) { pickedProfile = true; ProfileSwitcher.open = false } }
         else -> Main()
     }
 }
@@ -257,11 +260,10 @@ private fun SideRail(nav: Nav) {
                 Icon(Icons.Rounded.Refresh, "Sync now")
             }
         }
-        account.profileName?.let { name ->
-            Box(Modifier.size(36.dp).clip(PersonShape).background(MaterialTheme.colorScheme.secondaryContainer), Alignment.Center) {
-                Text(name.take(1).uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-            Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp).widthIn(max = 72.dp))
+        val profiles by c.sync.cachedProfiles.collectAsState(emptyList())
+        profiles.firstOrNull { it.id == account.profileId }?.let { p ->
+            Box(Modifier.clip(PersonShape).clickable(onClickLabel = "Switch profile", role = Role.Button) { ProfileSwitcher.open = true }) { Avatar(p, 40.dp) }
+            Text(p.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp).widthIn(max = 72.dp))
         }
         Spacer(Modifier.height(20.dp))
     }
