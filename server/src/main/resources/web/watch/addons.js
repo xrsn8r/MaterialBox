@@ -107,6 +107,20 @@ export async function homeRows() {
     .sort((a, b) => place(a.key) - place(b.key));
 }
 
+/** Titles that share a genre with this one, from the addons' own catalogs. The same rule as the apps. */
+export async function suggestions(d, limit = 12) {
+  const types = new Set([d.item.type, d.streamType]), genres = d.genres?.length ? d.genres : d.item.genres;
+  if (!genres?.length) return [];
+  const asks = (await installed()).flatMap((a) => (resource(a, 'catalog') ? (a.m.catalogs || []).filter((c) => types.has(c.type) && takes(c, 'genre') && [...required(c)].every((r) => r === 'genre')).map((c) => {
+    const options = (c.extra || []).find((e) => e.name === 'genre')?.options?.map(String) || [];
+    const genre = options.length ? genres.map((g) => options.find((o) => o.toLowerCase() === g.toLowerCase())).find(Boolean) : genres[0];
+    return genre && [a, c, genre];
+  }) : [])).filter(Boolean).slice(0, 4);
+  const rows = await Promise.all(asks.map(([a, c, genre]) => row(a, c, 1, { genre })));
+  const seen = new Set([d.item.id]);
+  return rows.flatMap((r) => r?.items || []).filter((x) => !seen.has(x.id) && seen.add(x.id)).slice(0, limit);
+}
+
 export async function search(query) {
   const all = await installed();
   const rows = await Promise.all(all.flatMap((a) => (resource(a, 'catalog') ? (a.m.catalogs || []).filter(searchable).map((c) => row(a, c, all.length, { search: query })) : [])));

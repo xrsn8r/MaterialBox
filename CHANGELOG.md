@@ -3,6 +3,17 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.21.0: a watch page for the web
+
+- Web: videos open on their own page, with the video's colours glowing around it, and Watchlist, Mark watched and
+  Streams buttons, the episodes, the details and Watch next below or beside it.
+- Web: go back and the video keeps playing in a small player while you look around. On a phone, swipe down for the small
+  player and up for full screen.
+- Web: Ambient mode can be switched under your profile picture, Playback. It's the same setting as on your phone.
+- Web: fixed "The stream stopped working" that could appear when jumping ahead, and the player now reopens a video by
+  itself when the browser drops it.
+- Sync server 1.10.0 (update it with `server/update.sh`).
+
 ## 1.20.0: a more colourful watch page
 
 - Phone: with Ambient mode on, the video's colours now glow into the status bar and over the page under the player.

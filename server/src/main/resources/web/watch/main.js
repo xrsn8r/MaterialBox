@@ -2,7 +2,7 @@ import { api, accept, library, lastProfile, local, signOut, signedIn, SignedOut 
 import * as addons from './addons.js';
 import * as filters from './filters.js';
 import { argb, choices, clock, dialog, el, icon, iconButton, img, pill, toast } from './ui.js';
-import { play, playing } from './player.js';
+import { close, expand, hooks, minimise, play, watching } from './player.js';
 
 const page = document.getElementById('page'), nav = document.getElementById('nav');
 let profiles = [], profile = null, visit = 0;
@@ -15,7 +15,17 @@ const link = (item) => { known.set(item.id, item); return `#title/${encodeURICom
 const scrolls = new Map();
 let shown = null;
 
+let onWatch = false; // the player's page is open, with the page it was opened from still underneath
 async function route() {
+  const [to, ...at] = location.hash.slice(1).split('/').map(decodeURIComponent);
+  if (to === 'watch') {
+    if (expand(at[1])) { onWatch = true; return; }
+    history.replaceState(null, '', `#title/${at.map(encodeURIComponent).join('/')}`); // no longer playing
+  }
+  const same = onWatch && location.hash.slice(1) === shown;
+  onWatch = false;
+  minimise();
+  if (same) { again(); return; }
   const now = ++visit, live = () => now === visit;
   if (shown != null) scrolls.set(shown, scrollY);
   const hash = location.hash.slice(1), [name, ...rest] = hash.split('/').map(decodeURIComponent);
@@ -33,7 +43,7 @@ async function route() {
 }
 
 function failed(e) {
-  if (e instanceof SignedOut) { profile = null; library.clear(); signIn(e.message); return; }
+  if (e instanceof SignedOut) { close(); profile = null; library.clear(); signIn(e.message); return; }
   page.replaceChildren(message('Something went wrong', e.name === 'TypeError' ? "Couldn't connect. Check your connection." : e.message, pill('Try again', route, { cls: 'filled' })));
 }
 const message = (title, text, ...more) => el('section', { class: 'message' }, el('h2', { text: title }), el('p', { text }), more);
@@ -49,23 +59,25 @@ async function account() {
   const pick = await dialog(profile.name, (close) => choices([
     ['Switch profile', 'switch'], ['Playback', 'playback'], ['Refresh catalogs', 'refresh', null, 'They refresh by themselves every hour'], ['Manage profiles, addons and devices', 'manage'], ['Sign out', 'out'],
   ], close));
-  if (pick === 'switch') { profile = null; library.clear(); location.hash = ''; route(); }
+  if (pick === 'switch') { close(); profile = null; library.clear(); location.hash = ''; route(); }
   if (pick === 'manage') location.href = '../';
-  if (pick === 'out') { await signOut(); profile = null; location.hash = ''; route(); }
+  if (pick === 'out') { close(); await signOut(); profile = null; location.hash = ''; route(); }
   if (pick === 'playback') playbackSettings();
   if (pick === 'refresh') { await addons.forget(); route(); }
 }
 
 const SKIP_MODES = { BUTTON: 'Button', AUTO: 'Automatic', OFF: 'Off' };
 async function playbackSettings() {
-  const relay = local.get('relay') === '1', auto = library.setting('autoplay_next', true);
+  const relay = local.get('relay') === '1', auto = library.setting('autoplay_next', true), glow = library.setting('ambient_mode', true) !== false;
   const pick = await dialog('Playback', (close) => choices([
     ['Play the next episode by itself', 'auto', auto, 'Also applies to your other devices'],
     ['Skip openings and endings', 'skip', null, `Anime only · ${SKIP_MODES[library.setting('skip_mode', 'BUTTON')] || 'Button'}`],
+    ['Ambient mode', 'glow', glow, "The video's colours glow around it. Also applies to your other devices"],
     ['Stream filters', 'filters', null, 'File size, resolution and order'],
     ['Play blocked files through your server', 'relay', relay, "For sites that don't let browsers read their files. Uses your server's data, in this browser only."],
   ], close));
   if (pick === 'auto') library.write([['setting', 'autoplay_next', !auto]]);
+  if (pick === 'glow') library.write([['setting', 'ambient_mode', !glow]]);
   if (pick === 'filters') await dialog('Stream filters', filters.editor);
   if (pick === 'skip') {
     const mode = await dialog('Skip openings and endings', (close) => choices([['Show a button', 'BUTTON'], ['Skip automatically', 'AUTO'], ['Off', 'OFF']].map(([t, m]) => [t, m, library.setting('skip_mode', 'BUTTON') === m]), close));
@@ -217,7 +229,7 @@ function hero(into, items) {
     box.append(slide, el('div', { class: 'dots' }, items.map((y, k) => el('button', { 'aria-label': y.title, 'aria-current': k === i ? 'true' : null, onclick: () => show(k) }))));
     if (old) setTimeout(() => old.remove(), 500);
     clearTimeout(timer);
-    const later = () => { timer = setTimeout(() => { if (!box.isConnected) return; if (document.hidden || playing() || box.matches(':hover, :focus-within') || matchMedia('(prefers-reduced-motion: reduce)').matches) later(); else show(i + 1); }, 7000); };
+    const later = () => { timer = setTimeout(() => { if (!box.isConnected) return; if (document.hidden || watching() || box.matches(':hover, :focus-within') || matchMedia('(prefers-reduced-motion: reduce)').matches) later(); else show(i + 1); }, 7000); };
     later();
   };
   into.replaceChildren(box);
@@ -376,8 +388,10 @@ async function start(d, ep, option) {
 // ---------- staying up to date ----------
 
 let redraw = null;
-library.addEventListener('change', () => { theme(); if (!playing()) { const y = scrollY; redraw?.(); scrollTo(0, y); } });
-document.addEventListener('playerclosed', () => redraw?.());
+const again = () => { const y = scrollY; redraw?.(); scrollTo(0, y); };
+Object.assign(hooks, { playNow, link });
+library.addEventListener('change', () => { theme(); if (!watching()) again(); });
+document.addEventListener('playerclosed', again);
 const refresh = () => { if (profile && !document.hidden) library.sync().catch((e) => { if (e instanceof SignedOut) failed(e); }); };
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 60_000);

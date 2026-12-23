@@ -83,6 +83,9 @@ and streams come straight from your addons to the browser, not through this serv
   choose it, per browser (your profile picture → **Playback**). It uses about twice the file's size in server traffic,
   and your debrid service sees the server's address as well as yours, which some don't allow. Only signed-in devices
   can use it, and it never reaches addresses on the server's own network.
+- **The watch page:** the video's colours glow around it (Ambient mode, in your profile picture → **Playback**), with
+  the title's buttons, episodes and what to watch next below or beside it. Go back, or swipe down on a phone, and the
+  video keeps playing small while you look around.
 - **Skipping, languages and filters:** skip buttons for anime, Up next, the audio and subtitles picked for each show,
   and your stream filters are the same as in the apps, and sync with them.
 - **Not there yet:** downloads, the calendar and AI search.

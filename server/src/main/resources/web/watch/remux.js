@@ -33,7 +33,10 @@ export class RemuxPlayer {
       }),
     });
     this.run = 0; // raised by every seek or track change, so older loops stop
+    this.place = 0; this.rescues = []; // the last good position, and when it last had to be reopened
+    this.onTime = () => { if (!video.error && video.readyState) this.place = video.currentTime; };
     this.onSeeking = () => {
+      this.onTime();
       const t = video.currentTime;
       if (Math.abs(t - this.feedingFrom) > 0.05 && !this.isBuffered(t)) this.restart();
     };
@@ -54,6 +57,8 @@ export class RemuxPlayer {
     this.videoConfig = config;
 
     this.video.addEventListener('seeking', this.onSeeking);
+    this.video.addEventListener('timeupdate', this.onTime);
+    this.place = start;
     await this.openMedia(start);
     this.restart(start);
   }
@@ -87,16 +92,33 @@ export class RemuxPlayer {
     this.feedingFrom = at;
     const live = () => run === this.run && !this.closed;
     try {
-      await this.stopped;
+      await this.stopped?.catch(() => {}); // what went wrong before this doesn't matter any more
       if (!live()) return;
       this.stopped = this.feed(at, live);
       await this.stopped;
     } catch (e) {
-      if (live()) this.onError(e);
+      if (!live()) return;
+      if (this.media.readyState === 'closed' && this.mayRescue()) {
+        // The browser gave up on the video, not the site: open it again where it was.
+        const at = this.place, playing = !this.video.paused;
+        this.stopped = this.openMedia(at);
+        await this.stopped;
+        if (playing) this.video.play().catch(() => {});
+        if (live()) return this.restart(at);
+        return;
+      }
+      this.onError(e);
     }
   }
+  /** Up to three times a minute; more often than that, it really doesn't work. */
+  mayRescue() {
+    this.rescues = this.rescues.filter((t) => t > Date.now() - 60_000);
+    return this.rescues.push(Date.now()) <= 3;
+  }
 
-  async feed(at, live) {
+  async feed(at, current) {
+    let failed = false; // when one side fails, the other stops too
+    const live = () => current() && !failed;
     const videoSink = new mb.EncodedPacketSink(this.videoTrack);
     const first = (await videoSink.getKeyPacket(at)) ?? (await videoSink.getFirstKeyPacket());
     if (!first || !live()) return;
@@ -154,7 +176,10 @@ export class RemuxPlayer {
       done = true;
       wake?.();
     };
-    await Promise.all([produce(), deliver()]);
+    const guarded = (side) => side.catch((e) => { failed = true; wake?.(); throw e; });
+    const ended = await Promise.allSettled([guarded(produce()), guarded(deliver())]);
+    const bad = ended.find((x) => x.status === 'rejected');
+    if (bad) throw bad.reason;
     if (live() && this.media.readyState === 'open') this.media.endOfStream();
   }
 
@@ -246,7 +271,7 @@ export class RemuxPlayer {
       this.buffer = this.media.addSourceBuffer(type);
       this.type = type;
     } else {
-      if (this.media.readyState === 'open') this.buffer.abort();
+      await this.alone(() => { if (this.media.readyState === 'open') this.buffer.abort(); });
       await this.remove(0, this.media.duration || 1e9);
     }
     this.buffer.timestampOffset = base;
@@ -260,11 +285,20 @@ export class RemuxPlayer {
     return t;
   }
 
+  /** The buffer takes one change at a time; adding the next piece and dropping old ones would collide. */
+  alone(change) {
+    const turn = (this.changes ?? Promise.resolve()).then(change);
+    this.changes = turn.catch(() => {});
+    return turn;
+  }
+
   async append(chunk) {
     for (let i = 0; ; i++) {
       try {
-        this.buffer.appendBuffer(chunk);
-        await once(this.buffer, 'updateend');
+        await this.alone(async () => {
+          this.buffer.appendBuffer(chunk);
+          await once(this.buffer, 'updateend');
+        });
         return;
       } catch (e) {
         // Full: make room behind the playhead, or wait for it to move on.
@@ -276,15 +310,18 @@ export class RemuxPlayer {
   }
 
   async remove(from, to) {
-    if (to <= from || !this.buffer.buffered.length) return;
-    this.buffer.remove(from, to);
-    await once(this.buffer, 'updateend');
+    await this.alone(async () => {
+      if (to <= from || !this.buffer.buffered.length) return;
+      this.buffer.remove(from, to);
+      await once(this.buffer, 'updateend');
+    });
   }
 
   close() {
     this.closed = true;
     this.run++;
     this.video.removeEventListener('seeking', this.onSeeking);
+    this.video.removeEventListener('timeupdate', this.onTime);
     this.input.dispose?.();
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
   }

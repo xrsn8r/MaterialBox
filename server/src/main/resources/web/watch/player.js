@@ -1,4 +1,4 @@
-// The full-window player. A file is repackaged in the browser when it can be read (sound and
+// The player: a page with the video on top, full screen, or small in a corner. A file is repackaged in the browser when it can be read (sound and
 // subtitles then always work), and handed to the browser as it is when it can't.
 import { library, local } from './store.js';
 import { Link, Refused, Unreadable } from './link.js';
@@ -11,6 +11,7 @@ import * as filters from './filters.js';
 import * as skips from './skips.js';
 import { RemuxPlayer, Unplayable, canRemux } from './remux.js';
 import { MkvSubtitles, parseFile } from './mkvsubs.js';
+import { glow, watchPage } from './watch.js';
 import { choices, clock, dialog, el, icon, iconButton, img, pill, toast } from './ui.js';
 
 /** Seconds before the next episode plays by itself, as on the phone. */
@@ -41,12 +42,55 @@ function pickTrack(tracks, want) {
   return mine.find(named) ?? mine.find((t) => !partial(t)) ?? mine[0] ?? (want.language ? null : tracks.find(named)) ?? null;
 }
 
-export async function play(request) {
-  close();
+export async function play(request, { keep = false } = {}) {
+  const small = keep && body.contains('mini');
+  session?.end();
   const s = (session = new Session(request));
-  await s.start();
+  show(small ? 'mini' : 'watching');
+  if (!small && location.hash !== addressOf(s)) location.hash = addressOf(s);
+  s.start();
 }
-export function close() { const s = session; session = null; s?.end(); }
+/** Stops the video. From its page, that goes back to where it was opened. */
+export function close() {
+  const s = session, back = watching() && location.hash === addressOf(s);
+  session = null; s?.end();
+  if (back) history.back();
+}
+
+// ---------- the page, full screen and the small player ----------
+// The video stays where it is in the page; only classes change, so it never stops or loads again.
+
+const body = document.body.classList, page = document.getElementById('page');
+const sideways = matchMedia('(orientation: landscape) and (max-height: 500px)');
+const addressOf = (s) => `#watch/${encodeURIComponent(s.details.item.type)}/${encodeURIComponent(s.details.item.id)}`;
+/** What main.js provides: playNow, link. */
+export const hooks = {};
+export const watching = () => !!session && body.contains('watching');
+function show(mode) {
+  for (const m of ['watching', 'mini']) body.toggle(m, m === mode);
+  page.inert = mode === 'watching';
+  if (mode !== 'watching') setFull(false); else if (sideways.matches) body.add('full');
+}
+/** Opens the page of the title that's playing; false when it's another title or nothing is. */
+export function expand(id) {
+  if (!session || session.details.item.id !== id) return false;
+  if (!watching()) { show('watching'); session.wake(); session.around.reveal(); }
+  return true;
+}
+/** Keeps playing in the corner while other pages are open. */
+export function minimise() { if (watching()) { show('mini'); session.sleep(); } }
+
+const inFullscreen = () => document.fullscreenElement || document.webkitFullscreenElement;
+function setFull(on) {
+  const e = document.documentElement;
+  body.toggle('full', on);
+  if (!on) { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  // Not on iPhone: there the video just fills the page.
+  const asked = (e.requestFullscreen || e.webkitRequestFullscreen)?.call(e);
+  asked?.then?.(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+}
+for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { if (!inFullscreen() && !sideways.matches) body.remove('full'); });
+sideways.addEventListener('change', () => { if (watching() && !inFullscreen()) body.toggle('full', sideways.matches); });
 
 class Session {
   constructor({ details, episode, option, start }) {
@@ -70,26 +114,31 @@ class Session {
     this.next = addons.neighbour(this.details, this.episode, 1);
     this.offer = el('div', { class: 'offer', hidden: true });
     this.volume = iconButton('volume', 'Mute', () => { v.muted = !v.muted; });
-    const full = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
-    root.replaceChildren(v, this.cues, this.busy,
+    const stage = (this.stage = el('div', { class: 'stage' }, v, this.cues, this.busy,
       el('div', { class: 'controls' },
-        el('header', {}, iconButton('back', 'Close player', () => close()), el('div', {}, el('b', { text: this.details.item.title }), label && el('small', { text: label }))),
+        el('header', {}, iconButton('down', 'Make small', () => this.leave()), el('div', {}, el('b', { text: this.details.item.title }), label && el('small', { text: label }))),
         el('div', { class: 'middle' }, iconButton('back10', 'Back 10 seconds', () => this.skip(-10)), this.playButton, iconButton('fwd10', 'Forward 10 seconds', () => this.skip(10))),
         el('footer', {}, el('div', { class: 'seek' }, this.time, this.bar, this.left),
-          el('div', { class: 'tools' }, this.volume, el('span', { class: 'space' }), this.next && iconButton('next', 'Next episode', () => this.playNext()), iconButton('tune', 'Audio, subtitles and speed', () => this.tracks()), full && iconButton('full', 'Full screen', () => this.fullscreen())))),
-      this.offer, this.notice);
-    root.hidden = false; document.body.classList.add('playing');
+          el('div', { class: 'tools' }, this.volume, el('span', { class: 'space' }), this.next && iconButton('next', 'Next episode', () => this.playNext()), iconButton('tune', 'Audio, subtitles and speed', () => this.tracks()), iconButton('full', 'Full screen', () => this.fullscreen())))),
+      this.offer, this.notice));
+    this.abort = new AbortController();
+    const { signal } = this.abort, p = (this.around = watchPage(this, { ...hooks, streams: () => this.another() }, signal));
+    this.miniPlay = iconButton('pause', 'Pause', () => this.toggle()); this.line = el('small', { text: label || 'Movie' });
+    const bar = el('div', { class: 'mini-bar' }, el('button', { class: 'open', 'aria-label': 'Open the player', onclick: () => { location.hash = addressOf(this); } }, el('b', { text: this.details.item.title }), this.line), this.miniPlay, iconButton('close', 'Close player', () => close()));
+    root.replaceChildren(glow(v, () => watching() && !body.contains('full'), signal),
+      el('div', { class: 'left' }, stage, p.head, p.about), el('div', { class: 'right' }, p.box, p.more), bar);
+    root.hidden = false; root.scrollTop = 0; body.add('playing');
+    p.reveal();
     this.bar.addEventListener('input', () => { this.dragging = true; this.time.textContent = clock((this.bar.value / 1000) * this.duration); this.wake(); });
     this.bar.addEventListener('change', () => { this.dragging = false; this.seek((this.bar.value / 1000) * this.duration); });
-    this.abort = new AbortController();
     const on = (target, name, fn) => target.addEventListener(name, fn, { signal: this.abort.signal });
     on(v, 'timeupdate', () => this.tick());
     // A slow start that got going after all.
     on(v, 'timeupdate', () => { if (this.stuck && v.currentTime > this.from + 1) { this.stuck = false; this.notice.hidden = true; } });
-    on(v, 'playing', () => { this.started = true; this.busy.hidden = true; });
+    on(v, 'playing', () => { this.started = true; this.busy.hidden = true; p.loadMore(); });
     for (const e of ['waiting', 'seeking', 'loadstart']) on(v, e, () => { this.busy.hidden = false; });
     for (const e of ['seeked', 'canplay']) on(v, e, () => { this.busy.hidden = true; this.tick(); });
-    for (const e of ['play', 'pause']) on(v, e, () => { this.playButton.replaceChildren(icon(v.paused ? 'play' : 'pause')); this.playButton.setAttribute('aria-label', v.paused ? 'Play' : 'Pause'); if (v.paused) this.save(); this.wake(); });
+    for (const e of ['play', 'pause']) on(v, e, () => { for (const b of [this.playButton, this.miniPlay]) { b.replaceChildren(icon(v.paused ? 'play' : 'pause')); b.setAttribute('aria-label', v.paused ? 'Play' : 'Pause'); b.title = v.paused ? 'Play' : 'Pause'; } if (v.paused) this.save(); this.wake(); });
     on(v, 'volumechange', () => this.volume.replaceChildren(icon(v.muted ? 'muted' : 'volume')));
     on(v, 'ended', () => { this.save(); this.tick(); this.wake(true); });
     const beat = setInterval(() => this.countDown(), 1000);
@@ -100,13 +149,15 @@ class Session {
       else this.failed(new Unplayable("This browser can't play this file."));
     });
     on(document, 'keydown', (e) => this.key(e));
-    on(root, 'pointermove', (e) => { if (e.pointerType === 'mouse') this.wake(); });
-    on(root, 'click', (e) => {
-      if (e.target.closest('button, input, .notice, .offer')) return;
+    on(stage, 'pointermove', (e) => { if (e.pointerType === 'mouse') this.wake(); });
+    this.swipes(on, stage);
+    on(stage, 'click', (e) => {
+      if (this.swiped || e.target.closest('button, input, .notice, .offer')) return;
+      if (body.contains('mini')) { location.hash = addressOf(this); return; }
       if (e.pointerType === 'mouse' || matchMedia('(hover: hover)').matches) this.toggle();
       else root.classList.contains('idle') ? this.wake() : this.sleep();
     });
-    on(root, 'dblclick', (e) => { if (!e.target.closest('button, input') && matchMedia('(hover: hover)').matches) this.fullscreen(); });
+    on(stage, 'dblclick', (e) => { if (watching() && !e.target.closest('button, input') && matchMedia('(hover: hover)').matches) this.fullscreen(); });
     on(window, 'pagehide', () => this.save(true));
     on(document, 'visibilitychange', () => { if (document.hidden) this.save(true); });
     this.wake();
@@ -196,7 +247,7 @@ class Session {
       pill('Use my server', () => { local.set('relay', '1'); this.again(); }, { cls: 'filled' }),
       stuck ? pill('Pick another stream', () => this.another()) : pill('Not now', () => { this.notice.hidden = true; }));
   }
-  tell(text, ...buttons) { this.busy.hidden = true; this.notice.replaceChildren(el('p', { text }), el('div', { class: 'buttons' }, buttons.filter(Boolean)), el('button', { class: 'details', text: 'Copy details', onclick: () => this.copyDetails() })); this.notice.hidden = false; this.wake(true); }
+  tell(text, ...buttons) { this.busy.hidden = true; this.notice.replaceChildren(el('p', { text }), el('div', { class: 'buttons' }, buttons.filter(Boolean)), el('button', { class: 'details', text: 'Copy details', onclick: () => this.copyDetails() })); this.notice.hidden = false; this.say(); this.wake(true); }
   /** For reporting a problem: what happened, without the link itself (it can hold keys). */
   copyDetails() {
     const host = hostOf, { option: o, video: v, link } = this;
@@ -204,11 +255,15 @@ class Session {
       way: this.native ? 'browser' : 'repackaged', relayed: !!this.relayed, requests: link?.requests, lookups: link?.lookups, error: this.lastError || v.error?.message, ready: v.readyState, at: v.currentTime, browser: navigator.userAgent }, null, 1);
     navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => toast("Couldn't copy"));
   }
-  again() { play({ ...this, start: this.video.currentTime || this.from }); }
+  again() { play({ details: this.details, episode: this.episode, option: this.option, start: this.video.currentTime || this.from }); }
   async another() {
-    const options = filters.allowed((await addons.streams(this.details, this.episode)).options);
+    const one = (done) => (o) => el('button', { class: 'stream', onclick: () => done(o) }, el('b', { text: o.label }), o.detail && el('small', { text: o.detail }), addons.warning(o) && el('small', { class: 'warn', text: addons.warning(o) }));
+    const pick = await dialog('Streams', (done) => {
+      const box = el('div', {}, el('div', { class: 'spinner' }));
+      addons.streams(this.details, this.episode).then(({ options }) => { const list = filters.allowed(options); box.replaceChildren(...(list.length ? list.map(one(done)) : [el('p', { text: 'No streams found.' })])); }, (e) => box.replaceChildren(el('p', { text: e.message })));
+      return box;
+    });
     if (!this.live) return;
-    const pick = await dialog('Pick another stream', (done) => options.map((o) => el('button', { class: 'stream', onclick: () => done(o) }, el('b', { text: o.label }), o.detail && el('small', { text: o.detail }), addons.warning(o) && el('small', { class: 'warn', text: addons.warning(o) }))));
     if (pick) play({ details: this.details, episode: this.episode, option: pick, start: this.video.currentTime || this.from });
   }
 
@@ -274,14 +329,34 @@ class Session {
   toggle() { const v = this.video; v.paused ? v.play().catch(() => {}) : v.pause(); }
   skip(by) { this.seek(this.video.currentTime + by); }
   seek(to) { this.video.currentTime = Math.min(Math.max(0, to), Math.max(0, this.duration - 0.5)); this.tick(); this.wake(); }
-  fullscreen() {
-    const e = document.documentElement;
-    if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    else (e.requestFullscreen || e.webkitRequestFullscreen)?.call(e);
+  fullscreen() { if (watching()) setFull(!body.contains('full')); }
+  /** Out of full screen first, then to the small player. */
+  leave() { if (body.contains('full') && !sideways.matches) setFull(false); else if (location.hash === addressOf(this)) history.back(); else minimise(); }
+  /** Touch: down makes it smaller, up fills the screen. The page follows the finger. */
+  swipes(on, stage) {
+    let from = null, by = 0;
+    const settle = () => { from = null; by = 0; root.style.transition = 'translate .2s'; root.style.translate = ''; };
+    on(stage, 'pointerdown', (e) => { this.swiped = false; if (e.pointerType === 'touch' && e.isPrimary && watching() && !e.target.closest('input, .notice, .offer')) { from = e; root.style.transition = ''; } });
+    on(stage, 'pointermove', (e) => {
+      if (!from || e.pointerId !== from.pointerId) return;
+      by = e.clientY - from.clientY;
+      if (!this.swiped && (Math.abs(by) < 12 || Math.abs(by) < Math.abs(e.clientX - from.clientX))) return;
+      this.swiped = true;
+      root.style.translate = `0 ${by > 0 ? by * 0.6 : by * 0.1}px`;
+    });
+    on(stage, 'pointerup', (e) => {
+      if (!from) return;
+      const fast = Math.abs(by) / Math.max(1, e.timeStamp - from.timeStamp) > 0.5, far = this.swiped && (Math.abs(by) > 80 || (fast && Math.abs(by) > 24)), down = by > 0;
+      settle();
+      if (far && down) this.leave(); else if (far && !body.contains('full')) setFull(true);
+    });
+    on(stage, 'pointercancel', settle);
   }
   key(e) {
     if (document.getElementById('dialog').open || e.ctrlKey || e.metaKey || e.altKey) return;
-    const act = { ' ': () => this.toggle(), k: () => this.toggle(), ArrowLeft: () => this.skip(-10), ArrowRight: () => this.skip(10), f: () => this.fullscreen(), m: () => { this.video.muted = !this.video.muted; }, n: () => this.playNext(), s: () => this.skipping && this.pass(this.skipping), Escape: () => close() }[e.key];
+    // Elsewhere the keys belong to the page that's open.
+    if (!watching() || e.target.closest?.('input:not([type=range]), textarea')) return;
+    const act = { ' ': () => this.toggle(), k: () => this.toggle(), ArrowLeft: () => this.skip(-10), ArrowRight: () => this.skip(10), f: () => this.fullscreen(), m: () => { this.video.muted = !this.video.muted; }, n: () => this.playNext(), s: () => this.skipping && this.pass(this.skipping), Escape: () => (body.contains('full') && !sideways.matches ? setFull(false) : close()) }[e.key];
     if (!act || (e.key === ' ' && e.target.closest('button'))) { this.wake(); return; }
     e.preventDefault(); act(); this.wake();
   }
@@ -294,7 +369,7 @@ class Session {
 
   tick() {
     const t = this.video.currentTime, d = this.duration;
-    if (!this.dragging && d) { this.bar.value = (t / d) * 1000; this.bar.style.setProperty('--share', (t / d) * 100 + '%'); this.time.textContent = clock(t); this.left.textContent = '-' + clock(d - t); }
+    if (!this.dragging && d) { this.bar.value = (t / d) * 1000; this.bar.style.setProperty('--share', (t / d) * 100 + '%'); root.style.setProperty('--share', (t / d) * 100 + '%'); this.time.textContent = clock(t); this.left.textContent = '-' + clock(d - t); }
     this.drawCues();
     this.offers(t, d);
     if (this.started && Date.now() - this.saved > 30_000) this.save();
@@ -323,7 +398,7 @@ class Session {
     const what = nextDue ? 'next' : s || null;
     if (what === this.offering) return;
     this.offering = what;
-    this.offer.hidden = !what;
+    this.offer.hidden = !what; this.offer.classList.toggle('next', nextDue); this.say();
     if (nextDue) this.drawNext();
     else if (s) this.offer.replaceChildren(iconButton('close', "Don't skip", () => { this.passed.add(s); this.tick(); }), pill(skips.LABELS[s.kind], () => this.pass(s), { cls: 'filled', ic: 'next' }));
   }
@@ -348,8 +423,11 @@ class Session {
     if (!this.live || this.offering !== 'next' || !this.nextText || !this.notice.hidden || document.getElementById('dialog').open) return;
     if (this.video.paused && !this.video.ended) return;
     if (--this.count <= 0) this.playNext();
-    else this.nextText.textContent = `Play in ${this.count}`;
+    else { this.nextText.textContent = `Play in ${this.count}`; this.say(); }
   }
+
+  /** The small player's second line. */
+  say() { this.line.textContent = !this.notice.hidden ? 'Needs your attention' : this.offering === 'next' && this.nextText ? `Next episode in ${this.count}` : this.details.movie ? 'Movie' : `${addons.episodeLabel(this.details, this.episode)} · ${this.episode.title}`; }
 
   async playNext() {
     if (!this.next || this.leaving) return;
@@ -357,7 +435,7 @@ class Session {
     this.save(); this.video.pause(); this.busy.hidden = false;
     const option = await (this.upcoming ||= this.findNext());
     if (!this.live) return;
-    if (option) play({ details: this.details, episode: this.next, option, start: 0 });
+    if (option) play({ details: this.details, episode: this.next, option, start: 0 }, { keep: true });
     else { this.leaving = false; this.upcoming = null; this.nextDismissed = true; this.tick(); this.tell('No streams for the next episode yet.'); }
   }
 
@@ -366,10 +444,10 @@ class Session {
     this.abort.abort(); clearTimeout(this.idle);
     this.link?.drop(); this.remux?.close();
     this.video.pause(); this.video.removeAttribute('src'); this.video.load();
-    root.replaceChildren(); root.hidden = true; root.classList.remove('idle');
-    document.body.classList.remove('playing');
+    root.replaceChildren(); root.hidden = true; root.classList.remove('idle'); root.style.translate = '';
+    body.remove('playing');
     if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
-    setTimeout(() => { if (!session) { if (document.fullscreenElement) document.exitFullscreen(); document.dispatchEvent(new Event('playerclosed')); } });
+    setTimeout(() => { if (!session) { show(null); document.dispatchEvent(new Event('playerclosed')); } });
   }
   saveLast() { this.save(true); }
 }
