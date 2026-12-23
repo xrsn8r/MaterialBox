@@ -3,6 +3,10 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.22.1: a tidier PIN page
+
+- The PIN keys sit closer to the dots, without the empty space in between.
+
 ## 1.22.0: a new PIN page and app icon
 
 - The PIN page and "Who's watching?" are rebuilt: near-black, with artwork from your Home screen blurred into a haze, a

@@ -195,10 +195,12 @@ internal fun PinEntry(
             Column(horizontalAlignment = Alignment.CenterHorizontally) { header(); Spacer(Modifier.height(12.dp)); other() }
             keys()
         } else Column(Modifier.safeDrawingPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // The keys sit low, within reach of a thumb.
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { header() }
-            keys()
-            Spacer(Modifier.height(16.dp))
+            // One group in the middle, so tall screens don't open a gap between the dots and the keys.
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                header()
+                Spacer(Modifier.height(24.dp))
+                keys()
+            }
             other()
             Spacer(Modifier.height(8.dp))
         }
