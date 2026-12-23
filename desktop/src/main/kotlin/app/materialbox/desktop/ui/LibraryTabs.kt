@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.attempt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +66,7 @@ enum class LibraryTab(val label: String) { TITLES("My titles"), CALENDAR("Calend
 @Composable
 internal fun CalendarTab(nav: Nav) {
     val c = LocalContainer.current
-    val entries by produceState<List<CalendarEntry>?>(null) { value = runCatching { c.calendar.upcoming() }.getOrDefault(emptyList()) }
+    val entries by produceState<List<CalendarEntry>?>(null) { value = attempt { c.calendar.upcoming() }.getOrDefault(emptyList()) }
     val list = entries
     when {
         list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }

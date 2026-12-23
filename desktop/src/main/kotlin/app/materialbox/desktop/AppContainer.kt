@@ -1,5 +1,7 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.attempt
+import kotlinx.coroutines.flow.takeWhile
 import app.materialbox.data.CalendarRepository
 import app.materialbox.data.ai.SuggestionsRepository
 import app.materialbox.data.ai.OpenRouterClient
@@ -93,7 +95,7 @@ class AppContainer(dir: File = dataDir()) {
 
     /** A title's details from its addon, or (offline) as they were when an episode was downloaded. */
     suspend fun details(item: MediaItem): Result<Details> =
-        runCatching { content.details(item) }.recoverCatching { downloads.details(item.id) ?: throw it }
+        attempt { content.details(item) }.recoverCatching { downloads.details(item.id) ?: throw it }
 
     private fun deviceName(): String {
         val host = runCatching { InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() && it != "localhost" }
@@ -206,25 +208,33 @@ class PlaybackController(private val c: AppContainer) {
             _showPlayer.value = true
             val wid = withTimeoutOrNull(5_000) { VideoSurface.awaitHandle() }
             if (wid == null) _showPlayer.value = false
-            s.start(
-                url = url, title = title, startMs = start,
-                subtitles = option.subtitles.map { it.url to it.language },
-                tracks = tracks, extraConfig = config, fullscreen = true, info = info, wid = wid,
-            ) { end ->
-                c.scope.launch {
-                    if (session === s) {
-                        _showPlayer.value = false
-                        setFullscreen(false)
+            attempt {
+                s.start(
+                    url = url, title = title, startMs = start,
+                    subtitles = option.subtitles.map { it.url to it.language },
+                    tracks = tracks, extraConfig = config, fullscreen = true, info = info, wid = wid,
+                ) { end ->
+                    c.scope.launch {
+                        val played = current ?: return@launch
+                        if (session === s) {
+                            _showPlayer.value = false
+                            setFullscreen(false)
+                            // Before the next episode starts, which sets these again.
+                            session = null; current = null; currentInfo = null
+                        }
+                        finish(played.first, played.second, played.third, end)
                     }
-                    val (d, e, _) = current ?: return@launch
-                    finish(d, e, end)
-                    if (session === s) { session = null; current = null; currentInfo = null }
                 }
+            }.onFailure {
+                session = null; current = null; currentInfo = null
+                _showPlayer.value = false
+                _now.value = null
+                _error.value = "mpv couldn't start. Check the mpv.exe chosen in Settings → Playback."
+                return@launch
             }
             loadSkips(s, details, episode)
             // Save progress every 15 seconds while it plays.
-            s.state.collect { st ->
-                if (!st.running) return@collect
+            s.state.takeWhile { it.running }.collect { st ->
                 val (d, e, _) = current ?: return@collect
                 _now.value = _now.value?.copy(positionMs = st.positionMs, durationMs = st.durationMs)
                 if (st.durationMs > 0 && System.currentTimeMillis() - lastSaved > 15_000) {
@@ -248,7 +258,7 @@ class PlaybackController(private val c: AppContainer) {
     private suspend fun playLike(details: Details, target: EpisodeItem, like: StreamOption): String? {
         // A downloaded copy plays from this computer.
         c.downloads.offline(details.item.id, target.videoId)?.let { play(details, target, it, startMs = 0); return null }
-        val options = runCatching { c.streams.streams(c.addons.addons.first(), details, target).options }.getOrNull()
+        val options = attempt { c.streams.streams(c.addons.addons.first(), details, target).options }.getOrNull()
             ?: return "Couldn't find streams for that episode"
         val pick = StreamMatcher.forEpisode(like, options, c.settings.streamPrefs.first())
             ?: return "No playable stream for that episode"
@@ -266,7 +276,7 @@ class PlaybackController(private val c: AppContainer) {
         c.downloads.offline(item.id, episode.videoId)?.let { play(details, episode, it, startMs = positionMs.coerceAtLeast(0)); return null }
         val addons = c.addons.addons.first()
         if (addons.isEmpty()) return "Add an addon on this computer first"
-        val options = runCatching { c.streams.streams(addons, details, episode).options }.getOrNull() ?: return "Couldn't find streams for ${item.title}"
+        val options = attempt { c.streams.streams(addons, details, episode).options }.getOrNull() ?: return "Couldn't find streams for ${item.title}"
         val pick = StreamRanking.pick(options, c.settings.streamPrefs.first(), hint) ?: return "No playable stream for ${item.title}"
         play(details, episode, pick, startMs = positionMs.coerceAtLeast(0))
         return null
@@ -287,8 +297,7 @@ class PlaybackController(private val c: AppContainer) {
             if (segs.isEmpty() || session !== s) return@launch
             if (mode == SkipMode.AUTO) {
                 val done = mutableSetOf<SkipSegment>()
-                s.state.collect { st ->
-                    if (!st.running) return@collect
+                s.state.takeWhile { it.running }.collect { st ->
                     val seg = SkipRules.active(segs, st.positionMs, ignored = done) ?: return@collect
                     done += seg
                     s.seekTo(seg.endMs)
@@ -301,14 +310,13 @@ class PlaybackController(private val c: AppContainer) {
         }
     }
 
-    private suspend fun finish(details: Details, episode: EpisodeItem, end: MpvState) {
+    private suspend fun finish(details: Details, episode: EpisodeItem, like: StreamOption, end: MpvState) {
         save(details, episode, end.positionMs, end.durationMs, end.ended)
         val done = end.ended || (end.durationMs > 0 && end.positionMs.toFloat() / end.durationMs >= LibraryRepository.WATCHED_AT)
         val next = if (done) Episodes.next(details, episode) else null
         _now.value = _now.value?.copy(finished = true, next = next)
         // Settings → Playback → Autoplay next episode: when an episode plays to the end, the next one starts.
-        val like = current?.third
-        if (end.ended && UpNextRules.longEnough(end.durationMs) && next != null && like != null && c.settings.autoplayNext.first()) {
+        if (end.ended && UpNextRules.longEnough(end.durationMs) && next != null && c.settings.autoplayNext.first()) {
             c.scope.launch { playLike(details, next, like)?.let { _error.value = it } }
         }
         c.sync.requestSync(0)

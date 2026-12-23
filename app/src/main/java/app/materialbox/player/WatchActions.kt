@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import app.materialbox.data.attempt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -98,7 +99,7 @@ internal fun rememberWatchActions(request: PlaybackRequest, info: WatchInfo, ui:
             source != null && source.addonName != Downloads.SOURCE && Downloads.canDownload(source) -> add(WatchAction(Icons.Rounded.Download, "Download") {
                 container.appScope.launch {
                     val title = if (details?.movie == null) episode?.title else null
-                    ui.toast = runCatching { container.downloads.enqueue(item, request.videoId, request.episodeLabel, title, source) }
+                    ui.toast = attempt { container.downloads.enqueue(item, request.videoId, request.episodeLabel, title, source) }
                         .fold({ "Downloading. It'll be in Library, under Downloads" }, { it.message ?: "Couldn't start the download" })
                 }
             })

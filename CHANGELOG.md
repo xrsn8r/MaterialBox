@@ -3,6 +3,22 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.23.1: bug fixes, mostly in sync
+
+- **Switching profiles offline:** what you watched but hadn't synced is kept, and each profile comes back as you left it
+  on that device, even without a connection. Before, unsent changes were lost.
+- **Signing in again:** choosing another profile no longer copies the previous person's library into it, and a new or
+  reset server gets your keys and settings again.
+- **Sync now** no longer gets stuck on "Syncing…" after you leave the page or when Wi-Fi shows a sign-in page.
+- A change you make in the middle of a sync is no longer undone by it.
+- **Web:** changes made while the connection was down are sent once it's back, and switching profiles during a sync no
+  longer mixes them. Needs the sync server's update (1.11.1, `server/update.sh`).
+- **Skip opening:** one failed lookup no longer hides it for that show until the app restarts.
+- **mpv:** closing a video before it starts no longer forgets where you were, and going back from the end works properly.
+- **Windows:** a clear message when mpv can't start, instead of an empty player.
+- **Remote:** the next and previous buttons follow the episode straight away.
+- Behind the scenes: sync is split into smaller parts with its own tests, and the apps share more code.
+
 ## 1.23.0: the new PIN page everywhere, and a better TV player
 
 - **Windows and web:** "Who's watching?" and the PIN page now match the phone. Use the keys on screen or your keyboard;

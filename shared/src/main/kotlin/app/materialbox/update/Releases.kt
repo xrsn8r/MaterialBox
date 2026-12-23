@@ -1,5 +1,6 @@
 package app.materialbox.update
 
+import app.materialbox.data.attempt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -40,7 +41,7 @@ class Releases(private val http: OkHttpClient) {
 
     /** The release notes published with [version], or null if there are none or GitHub can't be reached. */
     suspend fun notesFor(version: String): String? = withContext(Dispatchers.IO) {
-        runCatching { json.decodeFromString(Release.serializer(), get("releases/tags/v$version")).body }
+        attempt { json.decodeFromString(Release.serializer(), get("releases/tags/v$version")).body }
             .getOrNull()?.let(::cleanNotes)?.takeIf { it.isNotBlank() }
     }
 

@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.data.attempt
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.height
@@ -159,7 +160,7 @@ private fun TvTabs(
             if (!refreshing) refreshScope.launch {
                 refreshing = true
                 // Pull progress from other devices first (an episode started on the phone), then reload Home.
-                runCatching { container.sync.syncNow() }
+                attempt { container.sync.syncNow() }
                 homeVm.load(pullToRefresh = true)
                 delay(800)
                 refreshing = false

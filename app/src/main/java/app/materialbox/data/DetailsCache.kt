@@ -34,9 +34,7 @@ class DetailsCache(context: Context, private val json: Json) {
         runCatching {
             dir.mkdirs()
             val f = fileFor(details.item.id)
-            val tmp = File(dir, f.name + ".tmp")
-            tmp.writeText(json.encodeToString(Details.serializer(), details))
-            tmp.renameTo(f)
+            f.writeAtomically(json.encodeToString(Details.serializer(), details))
             val all = dir.listFiles { x -> x.name.endsWith(".json") }.orEmpty()
             if (all.size > MAX) all.sortedBy { it.lastModified() }.take(all.size - MAX).forEach { it.delete() }
         }

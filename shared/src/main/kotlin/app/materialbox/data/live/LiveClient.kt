@@ -197,7 +197,7 @@ class LiveClient(
                 lastNow?.let { sendNow(webSocket, it) }
                 roomCode?.let { webSocket.send(buildJsonObject { put("t", "room.join"); put("code", it) }.toString()) }
             }
-            override fun onMessage(webSocket: WebSocket, text: String) = handle(text)
+            override fun onMessage(webSocket: WebSocket, text: String) { runCatching { handle(text) } }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = finish(webSocket)
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -271,8 +271,9 @@ class LiveClient(
         val ws = socket ?: return
         val prev = lastSentNow
         val t = System.currentTimeMillis()
-        val changed = (prev == null) != (now == null) || prev == null || now == null ||
+        val changed = if (prev == null || now == null) prev !== now else
             prev.videoId != now.videoId || prev.playing != now.playing || prev.loading != now.loading || prev.skipLabel != now.skipLabel ||
+            prev.hasNext != now.hasNext || prev.hasPrevious != now.hasPrevious ||
             prev.durationMs != now.durationMs || abs(prev.positionAt(t) - now.positionMs) > 3_000 ||
             t - lastSentAt > 30_000
         if (changed) sendNow(ws, now)

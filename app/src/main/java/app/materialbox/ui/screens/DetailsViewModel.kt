@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.attempt
 import app.materialbox.player.Episodes
 import androidx.compose.material.icons.automirrored.rounded.List
 import app.materialbox.data.StreamRanking
@@ -128,7 +129,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
     fun load() {
         viewModelScope.launch {
             if (_details.value !is UiState.Ready) _details.value = UiState.Loading
-            runCatching { container.content.details(initial) }
+            attempt { container.content.details(initial) }
                 .onSuccess {
                     _details.value = UiState.Ready(it)
                     savedCopy.value = false
@@ -155,7 +156,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         viewModelScope.launch {
             val label = Episodes.label(details, episode)
             val title = if (details.movie == null) episode.title else null
-            runCatching { container.downloads.enqueue(details.item, episode.videoId, label, title, option) }
+            attempt { container.downloads.enqueue(details.item, episode.videoId, label, title, option) }
                 .onSuccess { onResult("Downloading ${if (details.movie == null) label else details.item.title}") }
                 .onFailure { onResult(it.message ?: "Couldn't start the download") }
         }
@@ -178,7 +179,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
             if (offline != null) {
                 // Offer the download straight away; online streams follow if the addons answer.
                 streams.value = StreamSheet(episode, UiState.Ready(StreamRepository.Result(listOf(offline), emptyList())))
-                val online = runCatching { container.streams.streams(addons, details, episode) }.getOrNull()
+                val online = attempt { container.streams.streams(addons, details, episode) }.getOrNull()
                 if (streams.value?.episode == episode && online != null) {
                     streams.value = StreamSheet(episode, UiState.Ready(online.copy(options = listOf(offline) + online.options)), best = offline)
                 }
@@ -189,7 +190,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
                 return@launch
             }
             streams.value = StreamSheet(episode, UiState.Loading, auto = auto)
-            val result = runCatching { container.streams.streams(addons, details, episode) }
+            val result = attempt { container.streams.streams(addons, details, episode) }
             // Ignore the result if the user closed or switched the sheet meanwhile.
             if (streams.value?.episode != episode) return@launch
             val found = result.getOrElse {

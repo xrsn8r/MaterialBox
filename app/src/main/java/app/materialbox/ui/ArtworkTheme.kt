@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.data.attempt
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -130,7 +131,7 @@ object ArtworkColors {
 fun rememberArtworkSeed(url: String?): Int? {
     val context = LocalContext.current
     val seed by produceState<Int?>(null, url) {
-        value = url?.let { runCatching { ArtworkColors.seed(context, it) }.getOrNull() }
+        value = url?.let { attempt { ArtworkColors.seed(context, it) }.getOrNull() }
     }
     return seed
 }

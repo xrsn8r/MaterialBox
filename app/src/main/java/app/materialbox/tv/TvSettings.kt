@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.data.attempt
 import androidx.compose.material.icons.rounded.AutoAwesome
 import app.materialbox.ui.screens.SuggestionSettings
 import androidx.compose.foundation.background
@@ -305,7 +306,7 @@ private fun AddonsPage() {
                 if (busy || input.isBlank()) return@TvButton
                 busy = true
                 scope.launch {
-                    message = runCatching { container.addons.add(input) }.fold({ input = ""; "Added $it" }, { "Couldn't add: ${it.message}" })
+                    message = attempt { container.addons.add(input) }.fold({ input = ""; "Added $it" }, { "Couldn't add: ${it.message}" })
                     busy = false
                 }
             }

@@ -71,7 +71,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         for (name in listOfNotNull(pick.title, pick.originalTitle).filter { it.isNotBlank() }.distinctBy(TitleMatch::normalize)) {
             val found = coroutineScope {
                 catalogs.map { (addon, cat) ->
-                    async { runCatching { client.catalog(addon.baseUrl, cat.type, cat.id, mapOf("search" to name)) }.getOrDefault(emptyList()) }
+                    async { attempt { client.catalog(addon.baseUrl, cat.type, cat.id, mapOf("search" to name)) }.getOrDefault(emptyList()) }
                 }.awaitAll()
             }.flatten().map(ContentMapping::toMediaItem)
             TitleMatch.best(pick, found)?.let { return it }
@@ -81,7 +81,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
 
     private suspend fun row(
         addon: InstalledAddon, cat: StremioCatalogDef, title: String, extra: Map<String, String>,
-    ): HomeRow? = runCatching { client.catalog(addon.baseUrl, cat.type, cat.id, extra) }.getOrNull()
+    ): HomeRow? = attempt { client.catalog(addon.baseUrl, cat.type, cat.id, extra) }.getOrNull()
         ?.takeIf { it.isNotEmpty() }
         ?.let { HomeRow(title, it.map(ContentMapping::toMediaItem), catalogKey(addon, cat)) }
 
@@ -112,7 +112,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
      * section hidden) when no catalog supports that.
      */
     suspend fun suggestions(details: Details, limit: Int = 20): List<MediaItem> = coroutineScope {
-        val all = runCatching { installed() }.getOrElse { return@coroutineScope emptyList() }
+        val all = attempt { installed() }.getOrElse { return@coroutineScope emptyList() }
         val types = setOf(details.item.type, details.streamType)
         val genres = (details.genres.ifEmpty { details.item.genres })
         if (genres.isEmpty()) return@coroutineScope emptyList()
@@ -128,7 +128,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
             }
         }.take(4)
         queries.map { (addon, q) ->
-            async { runCatching { client.catalog(addon.baseUrl, q.first.type, q.first.id, mapOf("genre" to q.second)) }.getOrDefault(emptyList()) }
+            async { attempt { client.catalog(addon.baseUrl, q.first.type, q.first.id, mapOf("genre" to q.second)) }.getOrDefault(emptyList()) }
         }.awaitAll()
             .flatten()
             .map(ContentMapping::toMediaItem)
@@ -167,7 +167,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         for (addon in installed()) {
             val res = addon.manifest.metaResource ?: continue
             if (!res.supportsType(item.type) || !res.supportsPrefix(item.id)) continue
-            val meta = runCatching { client.meta(addon.baseUrl, item.type, item.id) }.getOrNull() ?: continue
+            val meta = attempt { client.meta(addon.baseUrl, item.type, item.id) }.getOrNull() ?: continue
             return ContentMapping.toDetails(item, meta)
         }
         if (item.kind == MediaKind.MOVIE) return ContentMapping.movieFromItem(item)
@@ -191,7 +191,7 @@ class StreamRepository(private val client: StremioClient) {
                 val type = ContentMapping.resolveStreamType(resource, details.streamType)
                 var failed = false
                 for (id in ContentMapping.streamIdCandidates(resource, episode)) {
-                    val streams = runCatching { client.streams(addon.baseUrl, type, id) }
+                    val streams = attempt { client.streams(addon.baseUrl, type, id) }
                         .onFailure { failed = true }
                         .getOrNull().orEmpty()
                     // No torrent engine by design: only direct links are offered.

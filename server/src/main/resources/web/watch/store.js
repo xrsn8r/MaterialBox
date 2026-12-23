@@ -36,6 +36,9 @@ class Library extends EventTarget {
   clear() { this.records.clear(); this.account.clear(); this.since = this.sinceAccount = 0; this.profile = null; this.unsent = []; }
 
   async open(profile) {
+    // Whatever is still going belongs to the profile being left: let it finish, and send what it still had.
+    await this.syncing?.catch(() => {});
+    if (this.unsent.length) await this.sync().catch(() => {});
     this.clear();
     this.profile = profile;
     await this.sync();
@@ -47,7 +50,7 @@ class Library extends EventTarget {
     const profile = this.profile;
     if (!profile || this.syncing) return this.syncing;
     this.syncing = (async () => {
-      const sending = this.unsent.splice(0);
+      const sending = this.unsent.splice(0); // pull() takes away what got through
       try {
         const mine = await this.pull(profile, this.records, this.since, sending);
         if (this.profile !== profile) return;
@@ -63,7 +66,9 @@ class Library extends EventTarget {
   async pull(scope, into, since, changes) {
     let changed = false;
     for (;;) {
-      const r = await api('POST', '/sync', { profile: scope, since, changes: changes.splice(0, 500) });
+      const batch = changes.slice(0, 500);
+      const r = await api('POST', '/sync', { profile: scope, since, changes: batch });
+      changes.splice(0, batch.length);
       for (const c of r.changes) {
         const k = id(c.kind, c.key), have = into.get(k);
         if (have && have.updatedAt >= c.updatedAt) continue;

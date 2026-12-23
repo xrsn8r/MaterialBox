@@ -131,20 +131,13 @@ fun PlayerScreen(
     val ui = remember { PlayerUi() }
     // Bumped by "Try again" to rebuild the player on the same stream.
     var attempt by remember { mutableIntStateOf(0) }
-    val controller: VideoController = remember(request, attempt) {
-        when (request.engine) {
-            PlayerEngine.EXOPLAYER -> ExoController(context, container.http, request)
-            // If libmpv can't initialise on this device, fall back instead of crashing.
-            PlayerEngine.MPV -> runCatching { MpvController(context, request, container.playerPrefs.value) }.getOrElse {
-                ui.toast = "mpv unavailable, using ExoPlayer"
-                ExoController(context, container.http, request)
-            }
-        }
+    val controller = remember(request, attempt) {
+        startEngine(context, container, request) { ui.toast = "mpv unavailable, using ExoPlayer" }
     }
     val state = controller.currentState()
 
     // The engine actually running (mpv may have fallen back to ExoPlayer).
-    val activeEngine = if (controller is MpvController) PlayerEngine.MPV else PlayerEngine.EXOPLAYER
+    val activeEngine = controller.engine
 
     val motion = rememberPlayerMotion(startMode, ui, inPip = activity.isInPictureInPictureMode)
 

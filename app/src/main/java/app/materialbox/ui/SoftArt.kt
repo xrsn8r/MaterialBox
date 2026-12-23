@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.data.attempt
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
@@ -77,7 +78,7 @@ object SoftArt {
 fun rememberSoftArt(url: String?): ImageBitmap? {
     val context = LocalContext.current
     val art by produceState(SoftArt.cached(url), url) {
-        if (url != null) runCatching { SoftArt.load(context, url) }.getOrNull()?.let { value = it }
+        if (url != null) attempt { SoftArt.load(context, url) }.getOrNull()?.let { value = it }
     }
     return art
 }

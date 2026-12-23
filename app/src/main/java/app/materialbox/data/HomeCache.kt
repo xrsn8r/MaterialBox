@@ -32,9 +32,7 @@ class HomeCache(context: Context, private val json: Json) {
 
     suspend fun write(addons: List<String>, rows: List<HomeRow>) = withContext(Dispatchers.IO) {
         runCatching {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(json.encodeToString(Snapshot.serializer(), Snapshot(addons, rows.map { Row(it.title, it.key, it.items) })))
-            tmp.renameTo(file)
+            file.writeAtomically(json.encodeToString(Snapshot.serializer(), Snapshot(addons, rows.map { Row(it.title, it.key, it.items) })))
         }
         Unit
     }

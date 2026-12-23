@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.attempt
 import kotlinx.coroutines.delay
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -117,7 +118,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             }
             val showing = _rows.value is UiState.Ready
             if (pullToRefresh) refreshing.value = true else if (!showing) _rows.value = UiState.Loading
-            val result = runCatching { container.content.home() }
+            val result = attempt { container.content.home() }
             needsAddon.value = result.exceptionOrNull() is NoAddonsException
             result.onSuccess { rows ->
                 _rows.value = UiState.Ready(rows)

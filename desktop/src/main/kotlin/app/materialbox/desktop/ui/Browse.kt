@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import app.materialbox.desktop.AppContainer
@@ -102,7 +103,7 @@ fun HomeScreen(nav: Nav) {
         if (HomeState.loading) return
         HomeState.loading = true
         scope.launch {
-            runCatching { c.content.home() }
+            attempt { c.content.home() }
                 .onSuccess { HomeState.rows = it; HomeState.error = null }
                 .onFailure { HomeState.error = if (it is NoAddonsException) "NO_ADDONS" else it.message ?: "Couldn't load your catalogs" }
             HomeState.loading = false
@@ -236,7 +237,7 @@ fun SearchScreen(nav: Nav) {
         query = text; SearchState.query = text; SearchState.loading = true
         scope.launch {
             c.settings.addRecentSearch(text)
-            runCatching { c.content.search(text) }
+            attempt { c.content.search(text) }
                 .onSuccess { SearchState.results = it.flatMap { r -> r.items }.distinctBy { i -> i.id }; SearchState.error = null }
                 .onFailure { SearchState.error = it.message }
             SearchState.loading = false
@@ -400,7 +401,7 @@ internal fun rememberHeroLogo(item: MediaItem): String? {
     return androidx.compose.runtime.key(item.id) {
         val logo by produceState(item.logo ?: heroLogos[item.id], item.id) {
             if (value == null) {
-                (runCatching { c.content.details(item).logo }.getOrNull() ?: c.tmdb.art(item)?.logo)
+                (attempt { c.content.details(item).logo }.getOrNull() ?: c.tmdb.art(item)?.logo)
                     ?.let { heroLogos[item.id] = it; value = it }
             }
         }

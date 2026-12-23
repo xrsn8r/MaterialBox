@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import app.materialbox.data.attempt
 import app.materialbox.data.Downloads
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -61,7 +62,7 @@ object LiveOpener {
         fromRoom: Boolean,
     ): String? {
         val launch = PlaybackLauncher.launch ?: return "MaterialBox isn't open"
-        val details = runCatching { container.content.details(item) }.getOrNull() ?: return "Couldn't load ${item.title}"
+        val details = attempt { container.content.details(item) }.getOrNull() ?: return "Couldn't load ${item.title}"
         val episode = details.movie?.takeIf { it.videoId == videoId }
             ?: details.seasons.flatMap { it.episodes }.firstOrNull { it.videoId == videoId }
             ?: details.movie
@@ -73,7 +74,7 @@ object LiveOpener {
             Downloads.asStream(record, Uri.fromFile(file).toString())
         } else {
             if (addons.isEmpty()) return "Add an addon on this device first"
-            val options = runCatching { container.streams.streams(addons, details, episode).options }.getOrNull()
+            val options = attempt { container.streams.streams(addons, details, episode).options }.getOrNull()
                 ?: return "Couldn't find streams for ${item.title}"
             StreamRanking.pick(options, container.settings.streamPrefs.first(), hint ?: container.settings.streamHabit.first())
                 ?: return "No playable stream for ${item.title}"

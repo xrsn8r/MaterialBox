@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.data.attempt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Spacer
@@ -131,7 +132,7 @@ fun ProfilePickerAtLaunch() {
     val scope = rememberCoroutineScope()
 
     // Refresh the list in the background (profiles may have been added on the web page).
-    LaunchedEffect(state.signedIn) { if (state.signedIn) runCatching { sync.profiles() } }
+    LaunchedEffect(state.signedIn) { if (state.signedIn) attempt { sync.profiles() } }
 
     // Asked for from Settings (TV's "Switch profile"): show it again, even with the launch prompt off.
     var forced by rememberSaveable { mutableStateOf(false) }
@@ -148,7 +149,7 @@ fun ProfilePickerAtLaunch() {
         if (switching != null) return
         switching = p.id
         scope.launch {
-            if (p.id != state.profileId) runCatching { sync.switchTo(p) }
+            if (p.id != state.profileId) attempt { sync.switchTo(p) }
             done = true
             switching = null
         }

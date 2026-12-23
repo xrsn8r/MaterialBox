@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -185,7 +186,7 @@ class MpvSession(
         this.tracks = tracks
         this.info = info
         this.pendingSubs = subtitles
-        _state.value = _state.value.copy(positionMs = startMs, durationMs = 0, ended = false)
+        _state.update { it.copy(positionMs = startMs, durationMs = 0, ended = false) }
         scope.launch(Dispatchers.IO) {
             setProperty("force-media-title", title)
             setProperty("start", if (startMs > 5_000) "${startMs / 1000}" else "none")
@@ -291,7 +292,7 @@ class MpvSession(
                         applyTracks(tracks)
                         sendInfo()
                     }
-                    "end-file" -> if (msg["reason"]?.jsonPrimitive?.contentOrNull == "eof") _state.value = _state.value.copy(ended = true)
+                    "end-file" -> if (msg["reason"]?.jsonPrimitive?.contentOrNull == "eof") _state.update { it.copy(ended = true) }
                     "client-message" -> {
                         val args = (msg["args"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
                         when (args.firstOrNull()) {
@@ -306,8 +307,7 @@ class MpvSession(
     }
 
     private fun onProperty(name: String?, data: JsonElement?) {
-        val s = _state.value
-        _state.value = when (name) {
+        _state.update { s -> when (name) {
             "time-pos" -> data?.jsonPrimitive?.doubleOrNull?.let { s.copy(positionMs = (it * 1000).toLong()) } ?: s
             "duration" -> data?.jsonPrimitive?.doubleOrNull?.let { s.copy(durationMs = (it * 1000).toLong()) } ?: s
             "pause" -> s.copy(paused = data?.jsonPrimitive?.booleanOrNull == true)
@@ -315,7 +315,7 @@ class MpvSession(
             "current-tracks/audio" -> s.copy(audio = (data as? JsonObject)?.let(::trackInfo))
             "current-tracks/sub" -> (data as? JsonObject)?.let { s.copy(subtitle = trackInfo(it), subtitlesOff = false) } ?: s.copy(subtitle = null, subtitlesOff = true)
             else -> s
-        }
+        } }
     }
 
     /** Applies the remembered or default audio/subtitle picks with the same matching as the phone. */

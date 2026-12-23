@@ -42,11 +42,11 @@ class AnimeMapping(private val http: OkHttpClient) {
     data class TvdbEntry(val malId: Int, val season: Int, val media: String?)
 
     /** MAL entry and episode for [episode] of [season] of the anime [itemId], or null if unknown. */
-    suspend fun malEpisode(itemId: String, season: Int, episode: Int): MalEpisode? = runCatching {
+    suspend fun malEpisode(itemId: String, season: Int, episode: Int): MalEpisode? = attempt {
         withContext(Dispatchers.IO) {
             val (source, id) = sourceOf(itemId) ?: return@withContext null
             if (source == "thetvdb") {
-                val entries = tvdbEntries.getOrPut(id.toInt()) { fetchTvdbEntries(id.toInt()) }
+                val entries = tvdbEntries.getOrPut(id.toInt()) { fetchTvdbEntries(id.toInt()) ?: return@withContext null }
                 val inSeason = entriesForSeason(entries, season)
                 if (inSeason.isEmpty()) return@withContext null
                 val counts = episodeCountsFor(inSeason.dropLast(1))
@@ -75,8 +75,8 @@ class AnimeMapping(private val http: OkHttpClient) {
         (json.parseToJsonElement(body) as? JsonObject) ?: return null
     }
 
-    private fun fetchTvdbEntries(tvdbId: Int): List<TvdbEntry> {
-        val body = get("$ARM/thetvdb?id=$tvdbId") ?: return emptyList()
+    private fun fetchTvdbEntries(tvdbId: Int): List<TvdbEntry>? {
+        val body = get("$ARM/thetvdb?id=$tvdbId") ?: return null // not remembered, so the next episode tries again
         return parseTvdbEntries(json.parseToJsonElement(body))
     }
 

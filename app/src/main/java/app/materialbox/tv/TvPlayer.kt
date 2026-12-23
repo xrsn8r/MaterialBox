@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import app.materialbox.player.engine
+import app.materialbox.player.startEngine
 import app.materialbox.player.rememberUpNext
 import app.materialbox.player.rememberSkipState
 import app.materialbox.player.currentState
@@ -112,17 +114,11 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
     var request by remember { mutableStateOf(initial) }
     var toast by remember { mutableStateOf<String?>(null) }
 
-    val controller: VideoController = remember(request) {
-        when (request.engine) {
-            PlayerEngine.EXOPLAYER -> ExoController(context, container.http, request)
-            PlayerEngine.MPV -> runCatching { MpvController(context, request, container.playerPrefs.value, lowPower = true) }.getOrElse {
-                toast = "mpv unavailable, using ExoPlayer"
-                ExoController(context, container.http, request)
-            }
-        }
+    val controller = remember(request) {
+        startEngine(context, container, request, lowPower = true) { toast = "mpv unavailable, using ExoPlayer" }
     }
     val state = controller.currentState()
-    val activeEngine = if (controller is MpvController) PlayerEngine.MPV else PlayerEngine.EXOPLAYER
+    val activeEngine = controller.engine
 
     // mpv sometimes can't play a file on the TV's hardware (it sits on the first frame at 0:00, often
     // with 4K HDR or Dolby Vision files). If nothing moves for 20 seconds, play it in ExoPlayer instead.

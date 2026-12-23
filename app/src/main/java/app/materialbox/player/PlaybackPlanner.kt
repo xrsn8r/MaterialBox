@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import app.materialbox.data.attempt
 import app.materialbox.data.Downloads
 import app.materialbox.AppContainer
 import app.materialbox.data.model.Details
@@ -56,7 +57,7 @@ object PlaybackPlanner {
         }
         val addons = container.addons.addons.first()
         if (addons.isEmpty()) return null
-        val options = runCatching { container.streams.streams(addons, details, episode).options }.getOrNull() ?: return null
+        val options = attempt { container.streams.streams(addons, details, episode).options }.getOrNull() ?: return null
         val pick = StreamMatcher.forEpisode(current.source, options, container.settings.streamPrefs.first()) ?: return null
         return request(container, details, episode, pick).copy(engine = current.engine)
     }

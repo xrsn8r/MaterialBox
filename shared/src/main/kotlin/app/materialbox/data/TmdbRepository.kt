@@ -69,7 +69,7 @@ class TmdbRepository(
         val s = settings.first()
         if (!s.active) return null
         val art = cache[item.id]
-            ?: runCatching { withContext(Dispatchers.IO) { fetchArt(s.key, item) } }.getOrNull()?.also { cache[item.id] = it }
+            ?: attempt { withContext(Dispatchers.IO) { fetchArt(s.key, item) } }.getOrNull()?.also { cache[item.id] = it }
         return art?.takeUnless { it.isEmpty }
     }
 
@@ -84,7 +84,7 @@ class TmdbRepository(
         val s = settings.first()
         if (!s.active) return null
         infoCache[item.id]?.let { return it }
-        return runCatching {
+        return attempt {
             withContext(Dispatchers.IO) {
                 val target = resolve(s.key, item) ?: return@withContext null
                 val lang = Locale.getDefault().language
@@ -121,7 +121,7 @@ class TmdbRepository(
     suspend fun externalIds(title: RelatedTitle): ExternalIds? {
         val s = settings.first()
         if (s.key.isBlank()) return null
-        return runCatching {
+        return attempt {
             withContext(Dispatchers.IO) {
                 json.decodeFromString(
                     ExternalIds.serializer(),

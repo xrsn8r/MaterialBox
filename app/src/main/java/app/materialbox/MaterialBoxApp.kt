@@ -1,5 +1,6 @@
 package app.materialbox
 
+import app.materialbox.data.attempt
 import app.materialbox.player.ProgressRecorder
 import app.materialbox.data.PhoneSettings
 import kotlinx.coroutines.flow.first
@@ -65,7 +66,7 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         container = AppContainer(this)
         // Pick up addon config changes (e.g. a re-configured debrid URL) without blocking startup.
-        container.appScope.launch { runCatching { container.addons.refresh() }.onFailure { it.printStackTrace() } }
+        container.appScope.launch { attempt { container.addons.refresh() }.onFailure { it.printStackTrace() } }
         container.updates.checkOnLaunch()
     }
 

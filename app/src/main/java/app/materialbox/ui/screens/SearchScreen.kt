@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.attempt
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.foundation.layout.size
@@ -146,7 +147,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                 _browse.value = null
                 if (g == null) return@collectLatest
                 _browse.value = UiState.Loading
-                _browse.value = runCatching { container.content.browse(g) }.fold(
+                _browse.value = attempt { container.content.browse(g) }.fold(
                     { UiState.Ready(it) },
                     { explain(it, container.network.online.value, "$g titles").toUi() },
                 )
@@ -163,7 +164,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                 kindFilter.value = null
                 genreFilter.value = null
                 _results.value = UiState.Loading
-                _results.value = runCatching { container.content.search(text) }.fold(
+                _results.value = attempt { container.content.search(text) }.fold(
                     { UiState.Ready(it) },
                     { explain(it, container.network.online.value, "search results").toUi() },
                 )

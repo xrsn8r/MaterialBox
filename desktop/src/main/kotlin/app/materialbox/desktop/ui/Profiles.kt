@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.attempt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -94,7 +95,7 @@ fun ProfilePicker(profiles: List<SyncProfile>, current: String?, onDone: () -> U
     val scope = rememberCoroutineScope()
     var locked by remember { mutableStateOf<SyncProfile?>(null) }
     // The profile already in use only needs opening, which also works without a connection.
-    fun choose(p: SyncProfile) = scope.launch { if (p.id != current) runCatching { sync.switchTo(p) }; onDone() }
+    fun choose(p: SyncProfile) = scope.launch { if (p.id != current) attempt { sync.switchTo(p) }; onDone() }
     MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {

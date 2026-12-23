@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.attempt
 import app.materialbox.update.Releases
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +36,7 @@ class DesktopUpdater(private val http: OkHttpClient, private val scope: Coroutin
         if (_state.value is State.Checking || _state.value is State.Downloading) return
         _state.value = State.Checking
         scope.launch {
-            _state.value = runCatching { latest() }.fold(
+            _state.value = attempt { latest() }.fold(
                 onSuccess = { it ?: State.UpToDate },
                 onFailure = { if (quiet) State.Idle else State.Failed(it.message ?: "Couldn't check for updates") },
             )

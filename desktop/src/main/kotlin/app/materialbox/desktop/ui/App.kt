@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.attempt
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.foundation.Image
@@ -140,7 +141,7 @@ private fun Root() {
 
     LaunchedEffect(Unit) {
         c.updates.check(quiet = true)
-        if (c.sync.state.value.signedIn) runCatching { c.sync.syncNow() }
+        if (c.sync.state.value.signedIn) attempt { c.sync.syncNow() }
     }
 
     when {
@@ -252,7 +253,7 @@ private fun SideRail(nav: Nav) {
         }
         Spacer(Modifier.weight(1f))
         if (account.signedIn) {
-            IconButton(onClick = { scope.launch { runCatching { c.sync.syncNow() } } }, enabled = !account.syncing) {
+            IconButton(onClick = { scope.launch { attempt { c.sync.syncNow() } } }, enabled = !account.syncing) {
                 Icon(Icons.Rounded.Refresh, "Sync now")
             }
         }

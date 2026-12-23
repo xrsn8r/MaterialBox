@@ -1,5 +1,6 @@
 package app.materialbox.data.ai
 
+import app.materialbox.data.attempt
 import app.materialbox.data.ContentRepository
 import app.materialbox.data.LibraryRepository
 import app.materialbox.data.PrefStore
@@ -199,7 +200,7 @@ class SuggestionsRepository(
     /** A model chosen in an older version lacks facts needed to ask it properly; looks them up once. */
     private suspend fun upToDate(model: AiModel): AiModel {
         if (model.maxAnswer != null) return model
-        val found = runCatching { client.models() }.getOrNull()?.firstOrNull { it.id == model.id } ?: return model
+        val found = attempt { client.models() }.getOrNull()?.firstOrNull { it.id == model.id } ?: return model
         store.edit { it[modelPref] = json.encodeToString(AiModel.serializer(), found) }
         return found
     }

@@ -48,19 +48,19 @@ class SkipTimesRepository(
     }
 
     private suspend fun animeSkip(title: String, season: Int, episode: Int): List<SkipSegment> = withContext(Dispatchers.IO) {
-        runCatching {
+        attempt {
             val clientId = clientId().ifBlank { ANIME_SKIP_SHARED_CLIENT_ID }
             val showId = animeSkipShows[title] ?: run {
                 val data = graphql(clientId, "query(\$q:String!){searchShows(search:\$q,limit:5){id name}}", "q", title)
                 pickShow((data?.get("searchShows") as? JsonArray).orEmpty(), title)?.also { animeSkipShows[title] = it }
-            } ?: return@runCatching emptyList()
+            } ?: return@attempt emptyList()
             val episodes = animeSkipEpisodes[showId] ?: run {
                 val data = graphql(
                     clientId,
                     "query(\$id:ID!){findEpisodesByShowId(showId:\$id){number season baseDuration timestamps{at type{name}}}}",
                     "id", showId,
                 )
-                parseAnimeSkipEpisodes(data?.get("findEpisodesByShowId")).also { animeSkipEpisodes[showId] = it }
+                parseAnimeSkipEpisodes((data ?: return@attempt emptyList())["findEpisodesByShowId"]).also { animeSkipEpisodes[showId] = it }
             }
             pickEpisode(episodes, season, episode)?.let(::animeSkipSegments).orEmpty()
         }.getOrDefault(emptyList())
@@ -84,7 +84,7 @@ class SkipTimesRepository(
     private suspend fun aniSkip(itemId: String, season: Int, episode: Int): List<SkipSegment> {
         val mal = anime.malEpisode(itemId, season, episode) ?: return emptyList()
         val result = withContext(Dispatchers.IO) {
-            runCatching {
+            attempt {
                 val url = "https://api.aniskip.com/v2/skip-times/${mal.malId}/${mal.episode}?types[]=op&types[]=ed&episodeLength=0"
                 http.newCall(Request.Builder().url(url).build()).execute().use { r ->
                     // AniSkip answers 404 when nobody has submitted times for the episode.

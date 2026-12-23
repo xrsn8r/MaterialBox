@@ -72,7 +72,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class PairInfo(val deviceName: String)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.11.0"
+const val SERVER_VERSION = "1.11.1"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {

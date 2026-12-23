@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.attempt
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -85,7 +86,7 @@ fun SimklSettings() {
                         starting = true
                         error = null
                         scope.launch {
-                            runCatching { simkl.startPin() }
+                            attempt { simkl.startPin() }
                                 .onSuccess { pin = it }
                                 .onFailure { error = it.message ?: "Couldn't reach Simkl" }
                             starting = false
@@ -117,7 +118,7 @@ private fun PinDialog(pin: SimklRepository.Pin, onDone: () -> Unit) {
         var interval = pin.intervalSec * 1000L
         while (System.currentTimeMillis() < deadline) {
             delay(interval)
-            when (val r = runCatching { container.simkl.pollPin(pin) }.getOrDefault(SimklBodies.Poll.Pending)) {
+            when (val r = attempt { container.simkl.pollPin(pin) }.getOrDefault(SimklBodies.Poll.Pending)) {
                 is SimklBodies.Poll.Approved -> { onDone(); return@LaunchedEffect }
                 SimklBodies.Poll.SlowDown -> interval += 5_000
                 is SimklBodies.Poll.Failed -> { failure = r.message; return@LaunchedEffect }

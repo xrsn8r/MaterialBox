@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.attempt
 import androidx.compose.material.icons.rounded.AutoAwesome
 import app.materialbox.ui.components.ScreenTitle
 import app.materialbox.ui.BatterySettings
@@ -328,7 +329,7 @@ fun SettingsScreen(
                         onClick = {
                             adding = true
                             scope.launch {
-                                message = runCatching { container.addons.add(input) }
+                                message = attempt { container.addons.add(input) }
                                     .fold({ input = ""; "Added $it" }, { "Couldn't add: ${it.message}" })
                                 adding = false
                             }

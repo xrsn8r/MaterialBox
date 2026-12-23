@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.writeAtomically
 import okhttp3.Call
 import app.materialbox.data.DownloadRecord
 import app.materialbox.data.DownloadStatus
@@ -37,9 +38,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.FileSystemException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
@@ -116,7 +115,7 @@ class DesktopDownloads(
         return withContext(Dispatchers.IO) {
             if (!target.isDirectory && !target.mkdirs()) error("Can't save to $target. Choose another folder in Settings → Playback.")
             detailsDir.mkdirs()
-            detailsFile(details.item.id).writeText(json.encodeToString(Details.serializer(), details))
+            detailsFile(details.item.id).writeAtomically(json.encodeToString(Details.serializer(), details))
             lock.withLock {
                 val id = maxOf(System.currentTimeMillis(), (entries.value.maxOfOrNull { it.record.id } ?: 0) + 1)
                 val file = free(File(target, Downloads.fileName(details.item.title, label, url)))
@@ -266,15 +265,4 @@ class DesktopDownloads(
         index.absoluteFile.parentFile.mkdirs()
         index.writeAtomically(json.encodeToString(serializer, list))
     }
-}
-
-/** Replaces the file in one step, so a crash halfway never leaves a broken one. */
-internal fun File.writeAtomically(text: String) {
-    val tmp = File(absoluteFile.parentFile, "$name.tmp")
-    tmp.writeText(text)
-    // On Windows this is refused while something else, such as an antivirus, has the file open.
-    repeat(5) {
-        try { Files.move(tmp.toPath(), toPath(), StandardCopyOption.REPLACE_EXISTING); return } catch (_: FileSystemException) { Thread.sleep(50) }
-    }
-    Files.move(tmp.toPath(), toPath(), StandardCopyOption.REPLACE_EXISTING)
 }

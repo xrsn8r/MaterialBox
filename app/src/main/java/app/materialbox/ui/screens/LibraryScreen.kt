@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.attempt
 import app.materialbox.ui.components.selectedColors
 import androidx.compose.foundation.shape.CircleShape
 import app.materialbox.ui.components.ScreenTitle
@@ -290,7 +291,7 @@ private fun Header(text: String, count: Int? = null) {
 private fun CalendarTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val container = LocalAppContainer.current
     val entries by produceState<List<CalendarEntry>?>(null) {
-        value = runCatching { container.calendar.upcoming() }.getOrDefault(emptyList())
+        value = attempt { container.calendar.upcoming() }.getOrDefault(emptyList())
     }
     val list = entries
     when {

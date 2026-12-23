@@ -101,7 +101,7 @@ class SimklRepository(
     /** Swaps the refresh token for a new access token; false if there is none or Simkl refuses. */
     private suspend fun refresh(acc: Account): Account? = withContext(Dispatchers.IO) {
         val refresh = store.data.first()[refreshKey] ?: return@withContext null
-        val o = runCatching {
+        val o = attempt {
             postForm("$API/oauth2/token", buildJsonObject {
                 put("grant_type", "refresh_token")
                 put("refresh_token", refresh)
@@ -124,7 +124,7 @@ class SimklRepository(
     /** Marks a movie or episode watched on Simkl. Silently does nothing when signed out or on failure. */
     suspend fun markWatched(item: MediaItem, season: Int, episode: Int, isMovie: Boolean) {
         val acc = account.first().takeIf { it.signedIn } ?: return
-        runCatching {
+        attempt {
             val body = SimklBodies.history(item, season, episode, isMovie, malFor(item, season, episode)) ?: return
             authed(acc) { post("$API/sync/history", body, it) }
         }
@@ -137,7 +137,7 @@ class SimklRepository(
     suspend fun setEpisodesWatched(item: MediaItem, episodes: List<Pair<Int, Int>>, watched: Boolean) {
         if (episodes.isEmpty()) return
         val acc = account.first().takeIf { it.signedIn } ?: return
-        runCatching {
+        attempt {
             val entries = episodes.mapNotNull { (season, episode) ->
                 val mal = malFor(item, season, episode)
                 val ids = SimklBodies.ids(item, mal) ?: return@mapNotNull null
@@ -153,7 +153,7 @@ class SimklRepository(
     /** Adds to Simkl's Plan to Watch. Returns false when signed out, unsupported or failed. */
     suspend fun addToPlanToWatch(item: MediaItem): Boolean {
         val acc = account.first().takeIf { it.signedIn } ?: return false
-        return runCatching {
+        return attempt {
             val body = SimklBodies.planToWatch(item, malFor(item, 1, 1)) ?: return false
             authed(acc) { post("$API/sync/add-to-list", body, it) }
         }.isSuccess

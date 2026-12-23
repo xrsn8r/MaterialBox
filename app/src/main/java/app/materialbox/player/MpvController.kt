@@ -30,7 +30,7 @@ class MpvController(
 ) : VideoController {
 
     override val engineName = "mpv"
-    private val _state = MutableStateFlow(PlaybackState())
+    private val _state = MutableStateFlow(PlaybackState(positionMs = request.startPositionMs))
     override val state: StateFlow<PlaybackState> = _state
 
     // libmpv only copes with one player at a time. When a new player replaces an old one (next episode,
@@ -63,7 +63,8 @@ class MpvController(
             when (property) {
                 "pause" -> _state.update { it.copy(isPlaying = !value) }
                 "paused-for-cache" -> _state.update { it.copy(isBuffering = value) }
-                "eof-reached" -> if (value) _state.update { it.copy(ended = true, isPlaying = false) }
+                // Goes back to false when the end is rewound from.
+                "eof-reached" -> _state.update { if (value) it.copy(ended = true, isPlaying = false) else it.copy(ended = false) }
             }
         }
 
@@ -218,6 +219,7 @@ class MpvController(
     }
 
     override fun togglePlay() {
+        if (released) return
         val paused = mpv.getPropertyBoolean("pause") ?: false
         mpv.setPropertyBoolean("pause", !paused)
     }
@@ -245,6 +247,7 @@ class MpvController(
     }
 
     override fun seekTo(positionMs: Long) {
+        if (released) return
         mpv.command(arrayOf("seek", "${positionMs / 1000.0}", "absolute"))
     }
 

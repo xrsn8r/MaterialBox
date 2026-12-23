@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.attempt
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.rounded.Lock
 import app.materialbox.data.sync.SyncManager
@@ -93,7 +94,7 @@ fun AccountSettings() {
                 onClick = {
                     busy = true
                     scope.launch {
-                        runCatching { sync.signIn(server, password) }
+                        attempt { sync.signIn(server, password) }
                             .onSuccess { profiles -> password = ""; if (profiles.size > 1) choosing = profiles }
                             .onFailure { error = it.message ?: "Couldn't sign in" }
                         busy = false
@@ -107,8 +108,8 @@ fun AccountSettings() {
         var adding by remember { mutableStateOf(false) }
         var switching by remember { mutableStateOf<SyncProfile?>(null) }
         suspend fun reload() {
-            runCatching { sync.profiles() }.onSuccess { profiles = it }
-            runCatching { sync.devices() }.onSuccess { devices = it }
+            attempt { sync.profiles() }.onSuccess { profiles = it }
+            attempt { sync.devices() }.onSuccess { devices = it }
         }
         LaunchedEffect(state.profileId) { reload() }
 
@@ -125,7 +126,7 @@ fun AccountSettings() {
                 color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { scope.launch { runCatching { sync.syncNow() }; reload() } }, enabled = !state.syncing) { Text("Sync now") }
+                FilledTonalButton(onClick = { scope.launch { attempt { sync.syncNow() }; reload() } }, enabled = !state.syncing) { Text("Sync now") }
                 OutlinedButton(onClick = { scope.launch { sync.signOut() } }) { Text("Sign out") }
             }
             var pairing by remember { mutableStateOf(false) }
@@ -173,7 +174,7 @@ fun AccountSettings() {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (!d.current) IconButton(onClick = { scope.launch { runCatching { sync.removeDevice(d.id) }; reload() } }) {
+                        if (!d.current) IconButton(onClick = { scope.launch { attempt { sync.removeDevice(d.id) }; reload() } }) {
                             Icon(Icons.Rounded.Delete, "Sign out ${d.name}")
                         }
                     }
@@ -190,7 +191,7 @@ fun AccountSettings() {
                 confirmButton = {
                     TextButton(enabled = name.isNotBlank(), onClick = {
                         adding = false
-                        scope.launch { runCatching { sync.createProfile(name.trim(), PROFILE_COLORS[profiles.size % PROFILE_COLORS.size]) }; reload() }
+                        scope.launch { attempt { sync.createProfile(name.trim(), PROFILE_COLORS[profiles.size % PROFILE_COLORS.size]) }; reload() }
                     }) { Text("Add") }
                 },
                 dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
@@ -308,11 +309,11 @@ private fun ApproveDeviceDialog(onDismiss: () -> Unit, onApproved: () -> Unit) {
                     busy = true
                     scope.launch {
                         if (deviceName == null) {
-                            runCatching { sync.lookupDeviceCode(code) }
+                            attempt { sync.lookupDeviceCode(code) }
                                 .onSuccess { deviceName = it }
                                 .onFailure { error = it.message ?: "Couldn't find that device" }
                         } else {
-                            runCatching { sync.approveDeviceCode(code) }
+                            attempt { sync.approveDeviceCode(code) }
                                 .onSuccess { onApproved(); onDismiss() }
                                 .onFailure { error = it.message ?: "Couldn't sign it in"; deviceName = null }
                         }

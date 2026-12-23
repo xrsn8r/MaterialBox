@@ -34,7 +34,7 @@ class CalendarRepository(
         val shows = followedShows()
         val gate = Semaphore(4)
         val details = coroutineScope {
-            shows.map { item -> async { gate.withPermit { runCatching { content.details(item) }.getOrNull() } } }.awaitAll()
+            shows.map { item -> async { gate.withPermit { attempt { content.details(item) }.getOrNull() } } }.awaitAll()
         }.filterNotNull()
         val result = select(details, LocalDate.now(), ZoneId.systemDefault())
         cache = System.currentTimeMillis() to result

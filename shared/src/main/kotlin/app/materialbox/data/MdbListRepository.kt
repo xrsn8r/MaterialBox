@@ -42,7 +42,7 @@ class MdbListRepository(private val store: PrefStore, private val http: OkHttpCl
         cache[item.id]?.let { return it }
         val (provider, id) = MdbListParser.lookup(item.id) ?: return emptyList()
         val type = if (item.kind == MediaKind.MOVIE) "movie" else "show"
-        val result = runCatching {
+        val result = attempt {
             withContext(Dispatchers.IO) {
                 val url = "https://api.mdblist.com/$provider/$type/$id".toHttpUrl().newBuilder()
                     .addQueryParameter("apikey", apiKey).build()

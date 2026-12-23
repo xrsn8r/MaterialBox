@@ -1,5 +1,6 @@
 package app.materialbox.update
 
+import app.materialbox.data.attempt
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -83,7 +84,7 @@ class UpdateController(
         if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading) return
         scope.launch {
             _state.value = UpdateState.Checking
-            val result = runCatching { updater.check() }
+            val result = attempt { updater.check() }
             context.dataStore.edit { it[lastCheckKey] = System.currentTimeMillis() }
             _state.value = result.fold(
                 { info -> if (info != null) UpdateState.Available(info) else UpdateState.UpToDate },
@@ -109,7 +110,7 @@ class UpdateController(
         }
         scope.launch {
             _state.value = UpdateState.Downloading(info, 0f)
-            runCatching {
+            attempt {
                 updater.downloadAndInstall(info) { p ->
                     _state.value = if (p >= 1f) UpdateState.Installing(info) else UpdateState.Downloading(info, p)
                 }

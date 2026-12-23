@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.attempt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,8 +30,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.materialbox.data.sync.SignInCode
-import app.materialbox.data.sync.SyncManager
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** First launch: sign in to the server (with a code, or the password), or skip and add addons by hand. */
@@ -64,12 +63,8 @@ fun SignInForm() {
 
     LaunchedEffect(code) {
         val c = code ?: return@LaunchedEffect
-        while (true) {
-            delay(c.intervalMs)
-            val r = runCatching { sync.pollCodeSignIn(c) }
-            r.onFailure { if (it.message == SyncManager.CODE_EXPIRED) { error = it.message; code = null; return@LaunchedEffect } }
-            if (r.getOrNull() != null) { code = null; return@LaunchedEffect }
-        }
+        attempt { sync.awaitCodeSignIn(c) }.onFailure { error = it.message }
+        code = null
     }
 
     code?.let { c ->
@@ -85,7 +80,7 @@ fun SignInForm() {
     fun run(block: suspend () -> Unit) {
         if (busy) return
         busy = true; error = null
-        scope.launch { runCatching { block() }.onFailure { error = it.message ?: "Couldn't sign in" }; busy = false }
+        scope.launch { attempt { block() }.onFailure { error = it.message ?: "Couldn't sign in" }; busy = false }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(server, { server = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Server") }, placeholder = { Text("sync.example.com") }, singleLine = true)

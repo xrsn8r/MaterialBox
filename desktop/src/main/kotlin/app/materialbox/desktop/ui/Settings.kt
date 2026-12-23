@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.attempt
 import app.materialbox.desktop.defaultDownloadDir
 import javax.swing.JFileChooser
 import app.materialbox.data.TmdbRepository
@@ -323,7 +324,7 @@ private fun SimklSection() {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { scope.launch {
             error = null
-            runCatching { c.simkl.startPin() }.onSuccess { pin = it }.onFailure { error = it.message ?: "Couldn't reach Simkl" }
+            attempt { c.simkl.startPin() }.onSuccess { pin = it }.onFailure { error = it.message ?: "Couldn't reach Simkl" }
         } }) { Text("Sign in to Simkl") }
         if (!c.simkl.builtInClientId) TextButton(onClick = { scope.launch { c.simkl.setClientId("") } }) { Text("Change client ID") }
     }
@@ -340,7 +341,7 @@ private fun SimklPinDialog(pin: SimklRepository.Pin, onDone: () -> Unit) {
         var interval = pin.intervalSec * 1000L
         while (System.currentTimeMillis() < deadline) {
             delay(interval)
-            when (val r = runCatching { c.simkl.pollPin(pin) }.getOrDefault(SimklBodies.Poll.Pending)) {
+            when (val r = attempt { c.simkl.pollPin(pin) }.getOrDefault(SimklBodies.Poll.Pending)) {
                 is SimklBodies.Poll.Approved -> { onDone(); return@LaunchedEffect }
                 SimklBodies.Poll.SlowDown -> interval += 5_000
                 is SimklBodies.Poll.Failed -> { failure = r.message; return@LaunchedEffect }
@@ -424,8 +425,8 @@ private fun AccountSection() {
     var profiles by remember { mutableStateOf<List<SyncProfile>>(emptyList()) }
     var devices by remember { mutableStateOf<List<SyncDevice>>(emptyList()) }
     suspend fun reload() {
-        runCatching { c.sync.profiles() }.onSuccess { profiles = it }
-        runCatching { c.sync.devices() }.onSuccess { devices = it }
+        attempt { c.sync.profiles() }.onSuccess { profiles = it }
+        attempt { c.sync.devices() }.onSuccess { devices = it }
     }
     LaunchedEffect(state.profileId) { reload() }
     Text(state.server?.removePrefix("https://").orEmpty(), fontWeight = FontWeight.SemiBold)
@@ -439,7 +440,7 @@ private fun AccountSection() {
         color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FilledTonalButton(onClick = { scope.launch { runCatching { c.sync.syncNow() }; reload() } }, enabled = !state.syncing) { Text("Sync now") }
+        FilledTonalButton(onClick = { scope.launch { attempt { c.sync.syncNow() }; reload() } }, enabled = !state.syncing) { Text("Sync now") }
         OutlinedButton(onClick = { scope.launch { c.sync.signOut() } }) { Text("Sign out") }
     }
     if (profiles.size > 1) {
@@ -465,7 +466,7 @@ private fun AccountSection() {
         devices.forEach { d ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(d.name + if (d.current) " (this computer)" else "", Modifier.weight(1f))
-                if (!d.current) TextButton(onClick = { scope.launch { runCatching { c.sync.removeDevice(d.id) }; reload() } }) { Text("Sign out") }
+                if (!d.current) TextButton(onClick = { scope.launch { attempt { c.sync.removeDevice(d.id) }; reload() } }) { Text("Sign out") }
             }
         }
     }
@@ -493,7 +494,7 @@ private fun AddonsSection() {
     fun add() {
         if (busy || url.isBlank()) return
         busy = true; error = null
-        scope.launch { runCatching { c.addons.add(url) }.onSuccess { url = "" }.onFailure { error = it.message }; busy = false }
+        scope.launch { attempt { c.addons.add(url) }.onSuccess { url = "" }.onFailure { error = it.message }; busy = false }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(url, { url = it; error = null }, Modifier.weight(1f).onEnter(::add), placeholder = { Text("Manifest URL") }, singleLine = true)

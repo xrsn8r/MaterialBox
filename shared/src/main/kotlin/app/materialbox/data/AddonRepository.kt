@@ -18,7 +18,7 @@ class AddonRepository(private val store: PrefStore, private val client: StremioC
         .distinctUntilChanged()
         .map { list ->
             list.mapNotNull { (url, raw) ->
-                raw?.let { runCatching { client.json.decodeFromString(StremioManifest.serializer(), it) }.getOrNull() }
+                raw?.let { attempt { client.json.decodeFromString(StremioManifest.serializer(), it) }.getOrNull() }
                     ?.let { InstalledAddon(url, it) }
             }
         }
@@ -52,7 +52,7 @@ class AddonRepository(private val store: PrefStore, private val client: StremioC
         val urls = prefs[urlsKey].orEmpty()
         val stale = prefs.keys.filter { it.startsWith(MANIFEST) && it.removePrefix(MANIFEST) !in urls }
         val fetched = urls.filter { prefs[manifestKey(it)] == null }
-            .mapNotNull { url -> runCatching { url to client.manifest(url).second }.getOrNull() }
+            .mapNotNull { url -> attempt { url to client.manifest(url).second }.getOrNull() }
         if (stale.isEmpty() && fetched.isEmpty()) return
         store.edit { p ->
             stale.forEach { p.remove(it) }
@@ -63,7 +63,7 @@ class AddonRepository(private val store: PrefStore, private val client: StremioC
     /** Re-downloads manifests so configuration changes on the addon's site are picked up. */
     suspend fun refresh() {
         for (url in store.data.first()[urlsKey].orEmpty()) {
-            val raw = runCatching { client.manifest(url).second }.getOrNull() ?: continue
+            val raw = attempt { client.manifest(url).second }.getOrNull() ?: continue
             store.edit { it[manifestKey(url)] = raw }
         }
     }

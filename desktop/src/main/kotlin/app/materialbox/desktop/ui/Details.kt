@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.attempt
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.PointerMatcher
@@ -106,7 +107,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     val watchlist by c.library.watchlist.collectAsState(emptyList())
     // Rotten Tomatoes, Metacritic, Letterboxd… from MDBList, when a key is set.
     val ratings by produceState(emptyList<ScoreRating>(), item.id) {
-        value = runCatching { c.mdblist.ratings(item) }.getOrDefault(emptyList())
+        value = attempt { c.mdblist.ratings(item) }.getOrDefault(emptyList())
     }
 
     LaunchedEffect(item.id) {
@@ -157,7 +158,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                             val saved = watchlist.any { it.id == item.id }
                             FilledTonalButton(onClick = { scope.launch {
                                 val it = d?.item ?: item
-                                if (c.library.toggleWatchlist(it)) runCatching { c.simkl.addToPlanToWatch(it) }
+                                if (c.library.toggleWatchlist(it)) attempt { c.simkl.addToPlanToWatch(it) }
                             } }) {
                                 Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null); Spacer(Modifier.width(6.dp))
                                 Text(if (saved) "On watchlist" else "Watchlist")
@@ -359,7 +360,7 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
                                 }
                                 if (Downloads.canDownload(o)) IconButton(onClick = {
                                     c.scope.launch {
-                                        note = runCatching { c.downloads.enqueue(d, ep, o) }.fold({ "Downloading. Follow it in Library → Downloads." }, { it.message ?: "Couldn't start the download" })
+                                        note = attempt { c.downloads.enqueue(d, ep, o) }.fold({ "Downloading. Follow it in Library → Downloads." }, { it.message ?: "Couldn't start the download" })
                                     }
                                 }) { Icon(Icons.Rounded.Download, "Download") }
                             }

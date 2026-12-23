@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.data.attempt
 import androidx.compose.foundation.layout.only
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -25,10 +26,10 @@ internal fun rememberWatchInfo(request: PlaybackRequest): WatchInfo {
     val container = LocalAppContainer.current
     val itemId = request.item.id
     val details by produceState(request.details, itemId) {
-        value = runCatching { container.content.details(request.item) }.getOrNull() ?: request.details
+        value = attempt { container.content.details(request.item) }.getOrNull() ?: request.details
     }
     val suggestions by produceState(emptyList<MediaItem>(), details?.item?.id) {
-        value = details?.let { d -> runCatching { container.content.suggestions(d) }.getOrDefault(emptyList()) }.orEmpty()
+        value = details?.let { d -> attempt { container.content.suggestions(d) }.getOrDefault(emptyList()) }.orEmpty()
     }
     val watched by container.library.watched.collectAsStateWithLifecycle(initialValue = emptySet())
     val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())

@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.data.attempt
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.key.KeyEventType
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.Icons
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.sp
-import app.materialbox.data.sync.SyncManager
 import app.materialbox.data.sync.SignInCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -102,7 +102,7 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
         if (query.isBlank()) { results = null; return@LaunchedEffect }
         delay(700)
         error = null
-        runCatching { container.content.search(query.trim()) }
+        attempt { container.content.search(query.trim()) }
             .onSuccess { results = it; container.settings.addRecentSearch(query.trim()) }
             .onFailure { error = it.message ?: "Search failed" }
     }
@@ -210,19 +210,16 @@ fun SignInForm(onDone: () -> Unit = {}) {
     var code by remember { mutableStateOf<SignInCode?>(null) }
     LaunchedEffect(code) {
         val c = code ?: return@LaunchedEffect
-        while (true) {
-            delay(c.intervalMs)
-            val result = runCatching { sync.pollCodeSignIn(c) }
-            result.onFailure { if (it.message == SyncManager.CODE_EXPIRED) { error = it.message; code = null; return@LaunchedEffect } }
-            if (result.getOrNull() != null) { code = null; onDone(); return@LaunchedEffect }
-        }
+        val result = attempt { sync.awaitCodeSignIn(c) }
+        code = null
+        result.fold({ onDone() }, { error = it.message })
     }
     fun getCode() {
         if (busy || server.isBlank()) return
         busy = true
         error = null
         scope.launch {
-            runCatching { sync.startCodeSignIn(server) }
+            attempt { sync.startCodeSignIn(server) }
                 .onSuccess { code = it }
                 .onFailure { error = it.message ?: "Couldn't reach the server" }
             busy = false
@@ -248,7 +245,7 @@ fun SignInForm(onDone: () -> Unit = {}) {
         busy = true
         error = null
         scope.launch {
-            runCatching { sync.signIn(server, password) }
+            attempt { sync.signIn(server, password) }
                 .onSuccess { password = ""; onDone() }
                 .onFailure { error = it.message ?: "Couldn't sign in" }
             busy = false
