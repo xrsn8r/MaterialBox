@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.19.1: Dolby sound in older Safari
+
+- Web: files with Dolby Digital sound didn't play in Safari before version 26. They do now.
+- Sync server 1.8.1.
+
 ## 1.19.0: skip intro, Up next and stream filters in the browser
 
 - Web: anime episodes get Skip opening, ending, recap and preview buttons, with an X to keep watching. Playback settings

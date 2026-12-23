@@ -6,6 +6,8 @@ import * as mb from './lib/1.66.5/mediabunny.js';
 const AHEAD = 40;   // seconds kept ready in front of the playhead
 const BEHIND = 30;  // and behind it
 const AUDIO_COPY = { aac: 'mp4a.40.2', opus: 'opus', flac: 'flac', mp3: 'mp3' };
+// Safari before 26 can't make AAC, but plays Dolby sound as it is.
+if (!('AudioEncoder' in self)) Object.assign(AUDIO_COPY, { ac3: 'ac-3', eac3: 'ec-3' });
 
 export class Unplayable extends Error {}
 
