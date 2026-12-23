@@ -83,7 +83,9 @@ and streams come straight from your addons to the browser, not through this serv
   choose it, per browser (your profile picture → **Playback**). It uses about twice the file's size in server traffic,
   and your debrid service sees the server's address as well as yours, which some don't allow. Only signed-in devices
   can use it, and it never reaches addresses on the server's own network.
-- **Not there yet:** downloads, skip intro and AI search.
+- **Skipping, languages and filters:** skip buttons for anime, Up next, the audio and subtitles picked for each show,
+  and your stream filters are the same as in the apps, and sync with them.
+- **Not there yet:** downloads, the calendar and AI search.
 
 The player uses [Mediabunny](https://mediabunny.dev) and its AC-3 extension, under the Mozilla Public License 2.0; the
 licence is next to the files in `src/main/resources/web/watch/lib`. The only change is the import path in `ac3.js`.

@@ -2,6 +2,7 @@
 // The rules match shared/…/ContentMapping.kt, so a title has the same ID and labels on every device.
 import { library } from './store.js';
 import { Refused, waitOf } from './link.js';
+import { facts } from './filters.js';
 
 const manifests = new Map();
 const memory = new Map();
@@ -191,7 +192,7 @@ async function findStreams(d, ep) {
     if (broke) failed.push(a.m.name);
     return [];
   }));
-  return { options: lists.flat().map((o, i) => [o, i]).sort(([a, i], [b, j]) => (b.quality || 0) - (a.quality || 0) || i - j).map(([o]) => o), failed, limited };
+  return { options: lists.flat(), failed, limited };
 }
 
 /** What this browser may struggle with, from the stream's own description. */
@@ -208,6 +209,6 @@ const words = (o) => new Set(`${o.label} ${o.detail}`.toLowerCase().split(/[^a-z
 /** The stream most like the one just watched: same addon, quality and release. */
 export function similar(previous, options) {
   const a = words(previous);
-  const score = (o) => (o.addon === previous.addon ? 100 : 0) + (o.quality && o.quality === previous.quality ? 50 : 0) + (a.size ? (40 * [...words(o)].filter((w) => a.has(w)).length) / a.size : 0) - (warning(o) ? 200 : 0);
+  const score = (o) => (o.addon === previous.addon ? 100 : 0) + (o.quality && o.quality === previous.quality ? 50 : 0) + (a.size ? (40 * [...words(o)].filter((w) => a.has(w)).length) / a.size : 0) - (warning(o) ? 200 : 0) - (facts(o).cached === false ? 150 : 0);
   return options.map((o, i) => [score(o), -i, o]).sort((x, y) => y[0] - x[0] || y[1] - x[1])[0]?.[2];
 }

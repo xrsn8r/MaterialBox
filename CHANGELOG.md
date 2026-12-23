@@ -3,6 +3,17 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.19.0: skip intro, Up next and stream filters in the browser
+
+- Web: anime episodes get Skip opening, ending, recap and preview buttons, with an X to keep watching. Playback settings
+  can make it automatic or turn it off.
+- Web: an Up next card appears at the credits and counts down to the next episode, with Cancel to stay.
+- Web: the audio and subtitles you pick for a show are remembered, and shared with your phone, TV and PC.
+- Web: your stream filters from the apps apply here too, and can be changed from the stream list. Streams are now in the
+  order you chose there.
+- Web: in Safari, the next episode starts by itself.
+- Sync server 1.8.0 (update it with `server/update.sh`).
+
 ## 1.18.2: quicker starts through your server
 
 - Web: when streams are allowed to go through your server, sites the browser can't read are no longer tried directly

@@ -1,5 +1,6 @@
 import { api, accept, library, lastProfile, local, signOut, signedIn, SignedOut } from './store.js';
 import * as addons from './addons.js';
+import * as filters from './filters.js';
 import { argb, choices, clock, dialog, el, icon, iconButton, img, pill, toast } from './ui.js';
 import { play, playing } from './player.js';
 
@@ -55,13 +56,21 @@ async function account() {
   if (pick === 'refresh') { await addons.forget(); route(); }
 }
 
+const SKIP_MODES = { BUTTON: 'Button', AUTO: 'Automatic', OFF: 'Off' };
 async function playbackSettings() {
   const relay = local.get('relay') === '1', auto = library.setting('autoplay_next', true);
   const pick = await dialog('Playback', (close) => choices([
     ['Play the next episode by itself', 'auto', auto, 'Also applies to your other devices'],
+    ['Skip openings and endings', 'skip', null, `Anime only · ${SKIP_MODES[library.setting('skip_mode', 'BUTTON')] || 'Button'}`],
+    ['Stream filters', 'filters', null, 'File size, resolution and order'],
     ['Play blocked files through your server', 'relay', relay, "For sites that don't let browsers read their files. Uses your server's data, in this browser only."],
   ], close));
   if (pick === 'auto') library.write([['setting', 'autoplay_next', !auto]]);
+  if (pick === 'filters') await dialog('Stream filters', filters.editor);
+  if (pick === 'skip') {
+    const mode = await dialog('Skip openings and endings', (close) => choices([['Show a button', 'BUTTON'], ['Skip automatically', 'AUTO'], ['Off', 'OFF']].map(([t, m]) => [t, m, library.setting('skip_mode', 'BUTTON') === m]), close));
+    if (mode) library.write([['setting', 'skip_mode', mode]]);
+  }
   if (pick === 'relay') local.set('relay', relay ? null : '1');
   if (pick) playbackSettings();
 }
@@ -316,20 +325,24 @@ function episodes(d, number, pick) {
 async function pickStream(d, ep) {
   const heading = d.movie ? d.item.title : `${addons.episodeLabel(d, ep)} · ${ep.title}`;
   const at = library.resumeAt(d.item.id, ep.videoId);
+  let all = false;
   const choice = await dialog(heading, (close) => {
     const box = el('div', {}, el('div', { class: 'spinner' }), el('p', { class: 'center', text: 'Asking your addons…' }));
     const ask = (again) => addons.streams(d, ep, again).then(({ options, failed, limited }) => {
-      const good = options.filter((o) => !addons.warning(o)), hard = options.filter((o) => addons.warning(o));
+      const kept = all ? filters.sorted(options) : filters.apply(options), hidden = options.length - kept.length;
+      const good = kept.filter((o) => !addons.warning(o)), hard = kept.filter((o) => addons.warning(o));
       const one = (o) => el('button', { class: 'stream', onclick: () => close({ option: o, options }) }, el('b', { text: o.label }), o.detail && el('small', { text: o.detail }), addons.warning(o) && el('small', { class: 'warn', text: addons.warning(o) }));
       box.replaceChildren(...[
         failed.length && el('p', { class: 'warn', text: limited ? limited.message : `No answer from ${failed.join(', ')}.` }),
         !options.length && message('No streams', 'None of your addons have a direct link for this.'),
+        hidden > 0 && el('div', { class: 'hid' }, el('span', { text: `${hidden} hidden by your filters` }), pill('Show all', () => { all = true; ask(false); })),
         ...good.map(one), hard.length && el('h3', { text: 'May not play in this browser' }), ...hard.map(one),
-        options.length && el('div', { class: 'buttons' }, pill('Search again', () => { box.replaceChildren(el('div', { class: 'spinner' })); ask(true); }))].filter(Boolean));
+        options.length && el('div', { class: 'buttons' }, pill('Filters', () => close('filters'), { ic: 'tune' }), pill('Search again', () => { box.replaceChildren(el('div', { class: 'spinner' })); ask(true); }))].filter(Boolean));
     }, (e) => box.replaceChildren(message("Couldn't get streams", e.message)));
     ask(false);
     return box;
   });
+  if (choice === 'filters') { await dialog('Stream filters', filters.editor); return pickStream(d, ep); }
   if (!choice) return;
   let start = 0;
   if (at > 30) {
