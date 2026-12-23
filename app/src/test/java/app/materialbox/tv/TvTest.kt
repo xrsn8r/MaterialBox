@@ -186,7 +186,7 @@ class TvTest {
     @Test fun pinPadFitsOnATvScreenAndTakesRemoteDigits() {
         val tried = mutableListOf<String>()
         tv {
-            app.materialbox.ui.MaterialBoxTheme(app.materialbox.data.ThemeMode.DARK, pureBlack = true) { Box(Modifier.fillMaxSize()) {
+            app.materialbox.ui.MaterialBoxTheme(app.materialbox.data.ThemeMode.DARK, pureBlack = true) { androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                 app.materialbox.ui.ProfileBackground(androidx.compose.ui.graphics.Color(0xFF3B82F6))
                 app.materialbox.ui.PinEntry(
                     app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFF3B82F6, locked = true), isCurrent = false,
