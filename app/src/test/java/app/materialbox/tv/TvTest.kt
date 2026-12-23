@@ -186,13 +186,14 @@ class TvTest {
     @Test fun pinPadFitsOnATvScreenAndTakesRemoteDigits() {
         val tried = mutableListOf<String>()
         tv {
-            Box(Modifier.fillMaxSize()) {
+            app.materialbox.ui.MaterialBoxTheme(app.materialbox.data.ThemeMode.DARK, pureBlack = true) { Box(Modifier.fillMaxSize()) {
+                app.materialbox.ui.ProfileBackground(androidx.compose.ui.graphics.Color(0xFF3B82F6))
                 app.materialbox.ui.PinEntry(
                     app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFF3B82F6, locked = true), isCurrent = false,
                     check = { pin -> tried += pin; app.materialbox.data.sync.SyncManager.PinResult.WRONG },
                     onUnlocked = {}, onCancel = {},
                 )
-            }
+            } }
         }
         // Every key, including the bottom row, is on screen.
         for (k in listOf("1", "5", "9", "0")) compose.onNodeWithText(k).assertIsDisplayed()

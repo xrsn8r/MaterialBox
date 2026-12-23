@@ -1,11 +1,7 @@
 package app.materialbox.ui
 
 import androidx.compose.foundation.shape.CircleShape
-import android.os.Build
-import dev.chrisbanes.haze.rememberHazeState
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.animation.animateColorAsState
-import java.time.LocalTime
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -13,7 +9,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.EaseOutBack
-import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.toShape
@@ -77,7 +72,6 @@ import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -88,6 +82,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.data.sync.SyncProfile
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import app.materialbox.data.ThemeMode
+import app.materialbox.data.featuredItems
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 import androidx.compose.runtime.mutableIntStateOf
@@ -121,29 +133,28 @@ fun ProfilePickerAtLaunch() {
     // Refresh the list in the background (profiles may have been added on the web page).
     LaunchedEffect(state.signedIn) { if (state.signedIn) runCatching { sync.profiles() } }
 
-    val burst = remember { Animatable(0f) }
     // Asked for from Settings (TV's "Switch profile"): show it again, even with the launch prompt off.
     var forced by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ProfilePickerTrigger.requests) {
-        if (ProfilePickerTrigger.requests > 0) { forced = true; done = false; pinFor = null; burst.snapTo(0f) }
+        if (ProfilePickerTrigger.requests > 0) { forced = true; done = false; pinFor = null }
     }
     val current = profiles.firstOrNull { it.id == state.profileId }
     // A locked current profile can't be skipped with back.
     val show = !done && state.signedIn && profiles.isNotEmpty() &&
         (forced || (ask && (profiles.size > 1 || current?.locked == true)))
 
-    // The PIN page (if there was one) stays up while the other profile loads, then its colour washes over.
+    // The PIN page (if there was one) stays up while the other profile loads, then the haze lifts.
     fun open(p: SyncProfile) {
         if (switching != null) return
         switching = p.id
         scope.launch {
             if (p.id != state.profileId) runCatching { sync.switchTo(p) }
-            burst.animateTo(1f, tween(280))
             done = true
             switching = null
         }
     }
 
+    if (show) DarkSystemBars()
     AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut(tween(350)) + scaleOut(tween(350), targetScale = 1.06f)) {
         BackHandler {
             when {
@@ -154,15 +165,14 @@ fun ProfilePickerAtLaunch() {
         }
         // Keeps remote (D-pad) focus inside the picker on TVs, so it can't wander to the page behind.
         Box(Modifier.fillMaxSize().clickable(enabled = false) {}.focusProperties { onExit = { cancelFocusChange() } }.focusGroup()) {
-          CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+          // Always dark, whatever the app's theme.
+          MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             val pinProfile = profiles.firstOrNull { it.id == pinFor }
             // On a TV the page follows the profile the remote is on.
             var highlighted by remember { mutableStateOf<String?>(null) }
             val shown = pinProfile ?: profiles.firstOrNull { it.id == (switching ?: highlighted ?: state.profileId) } ?: profiles.firstOrNull()
             val tone = shown?.let { Color(it.color) } ?: MaterialTheme.colorScheme.primary
-            val haze = rememberHazeState()
-            val frosted = Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current && !LocalAppContainer.current.isTv
-            ProfileBackground(tone, if (frosted) Modifier.hazeSource(haze) else Modifier)
+            ProfileBackground(tone, rememberHomeArtwork())
             val biometricOn by LocalAppContainer.current.settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
             AnimatedContent(
                 pinProfile,
@@ -182,12 +192,10 @@ fun ProfilePickerAtLaunch() {
                         onUnlocked = { open(target) },
                         onCancel = { pinFor = null },
                         biometric = biometricOn,
-                        haze = haze.takeIf { frosted },
                     )
                 }
             }
-            ColorBurst({ burst.value }, tone)
-          }
+          } }
         }
     }
 }
@@ -212,8 +220,7 @@ internal fun ProfileGrid(
             Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(vertical = 24.dp, horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(greeting(LocalTime.now().hour), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Who's watching?", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text("Who's watching?", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(32.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -303,25 +310,65 @@ internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy
     }
 }
 
-/** Soft light in the profile's colour from the top. It eases over when another profile is picked. */
+/**
+ * Near-black with something from Home blurred into a haze behind it. Without artwork (first launch, or a TV,
+ * where blur costs too much) the haze has the profile's colour. Never what a locked profile has been watching.
+ */
 @Composable
-internal fun ProfileBackground(color: Color, modifier: Modifier = Modifier) {
-    val bg = MaterialTheme.colorScheme.background
-    val dark = bg.luminance() < 0.5f
+internal fun ProfileBackground(color: Color, artwork: Painter? = null) {
     val now by animateColorAsState(color, tween(500), label = "tone")
+    val art by animateFloatAsState(if (artwork != null) 1f else 0f, tween(900), label = "artwork")
     val grain = remember { grainBrush() }
-    Canvas(modifier.fillMaxSize()) {
-        drawRect(bg)
-        val r = maxOf(size.width, size.height) * 0.62f
-        val glow = if (dark) 0.22f else 0.16f
-        drawRect(
-            Brush.radialGradient(
-                0f to now.copy(alpha = glow), 0.5f to now.copy(alpha = glow * 0.35f), 1f to now.copy(alpha = 0f),
-                center = Offset(size.width / 2, 0f), radius = r,
-            ),
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Canvas(Modifier.fillMaxSize()) {
+            fun haze(at: Offset, strength: Float) = drawRect(
+                Brush.radialGradient(
+                    0f to now.copy(alpha = strength), 0.5f to now.copy(alpha = strength * 0.4f), 1f to now.copy(alpha = 0f),
+                    center = at, radius = size.maxDimension * 0.6f,
+                ),
+                alpha = 1f - art,
+            )
+            haze(Offset(size.width * 0.15f, size.height * 0.05f), 0.3f)
+            haze(Offset(size.width, size.height * 0.75f), 0.16f)
+        }
+        if (artwork != null) Image(
+            artwork, null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = art * 0.62f; scaleX = 1.2f; scaleY = 1.2f }.blur(56.dp, BlurredEdgeTreatment.Rectangle),
         )
-        // Just enough grain to stop the glow from showing bands.
-        drawRect(grain, alpha = 0.05f, blendMode = BlendMode.Overlay)
+        Canvas(Modifier.fillMaxSize()) {
+            // Darker towards the keys, and enough grain to stop the haze from showing bands.
+            drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.45f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.85f)))
+            drawRect(grain, alpha = 0.06f, blendMode = BlendMode.Overlay)
+        }
+    }
+}
+
+/** A backdrop from the Home rows saved on this device, small since it's only ever seen blurred. Null until it's loaded. */
+@Composable
+private fun rememberHomeArtwork(): Painter? {
+    val container = LocalAppContainer.current
+    if (container.isTv) return null
+    val context = LocalContext.current
+    val url by produceState<String?>(null) {
+        val addons = container.addons.addons.first().map { it.manifestUrl }
+        value = container.homeCache.read(addons)?.let(::featuredItems)?.firstNotNullOfOrNull { it.background }
+    }
+    val painter = rememberAsyncImagePainter(remember(url) { ImageRequest.Builder(context).data(url).size(320).build() })
+    val state by painter.state.collectAsState()
+    return painter.takeIf { state is AsyncImagePainter.State.Success }
+}
+
+/** Light clock and icons while the page is up, also when the app is in light mode. */
+@Composable
+private fun DarkSystemBars() {
+    if (LocalDarkTheme.current) return
+    val view = LocalView.current
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        val before = bars.isAppearanceLightStatusBars to bars.isAppearanceLightNavigationBars
+        bars.isAppearanceLightStatusBars = false; bars.isAppearanceLightNavigationBars = false
+        onDispose { bars.isAppearanceLightStatusBars = before.first; bars.isAppearanceLightNavigationBars = before.second }
     }
 }
 

@@ -1,12 +1,12 @@
 package app.materialbox.ui
 
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.test.assertIsDisplayed
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,6 +37,16 @@ class ProfilePickerTest {
         SyncProfile("b", "Kids", 0xFFC2410C, locked = true),
     )
 
+    /** Stands in for a backdrop from Home. */
+    private val artwork = androidx.compose.ui.graphics.painter.BitmapPainter(Bitmap.createBitmap(48, 27, Bitmap.Config.ARGB_8888).also { b ->
+        for (y in 0 until 27) for (x in 0 until 48) b.setPixel(x, y, when {
+            x < 21 && y < 12 -> 0xFFE0A070.toInt()
+            x > 25 && y in 8..17 -> 0xFFC04A90.toInt()
+            y > 19 -> 0xFF3E6E8E.toInt()
+            else -> 0xFF26305A.toInt()
+        })
+    }.asImageBitmap())
+
     /** Saves a screenshot when MB_SHOTS names a folder (for checking the design by eye). */
     private fun shot(name: String) {
         val dir = System.getenv("MB_SHOTS") ?: return
@@ -49,7 +59,7 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    ProfileBackground(Color(profiles[0].color))
+                    ProfileBackground(Color(profiles[0].color), artwork)
                     ProfileGrid(profiles, currentId = "a", switching = null) { picked = it }
                 }
             }
@@ -63,11 +73,10 @@ class ProfilePickerTest {
         val tried = mutableListOf<String>()
         var unlocked = false
         compose.setContent {
-            MaterialBoxTheme(ThemeMode.LIGHT) {
+            MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    val haze = dev.chrisbanes.haze.rememberHazeState()
-                    ProfileBackground(Color(profiles[1].color), Modifier.hazeSource(haze))
-                    PinEntry(haze = haze, profile = profiles[1], isCurrent = false, check = { pin ->
+                    ProfileBackground(Color(profiles[1].color), artwork)
+                    PinEntry(profile = profiles[1], isCurrent = false, check = { pin ->
                         tried += pin
                         if (pin == "1234") PinResult.OK else PinResult.WRONG
                     }, onUnlocked = { unlocked = true }, onCancel = {})
@@ -78,7 +87,7 @@ class ProfilePickerTest {
         compose.waitForIdle()
         compose.onNodeWithText("Wrong PIN").assertExists()
         compose.onNodeWithText("Kids").assertExists()
-        shot("pin-light")
+        shot("pin-wrong")
         for (d in "12") compose.onNodeWithText(d.toString()).performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("2 of 4 digits entered").assertExists()
@@ -93,9 +102,8 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    val haze = dev.chrisbanes.haze.rememberHazeState()
-                    ProfileBackground(Color(profiles[0].color), Modifier.hazeSource(haze))
-                    PinEntry(haze = haze, profile = profiles[0], isCurrent = true, check = { PinResult.WRONG }, onUnlocked = {}, onCancel = {})
+                    ProfileBackground(Color(profiles[0].color), artwork)
+                    PinEntry(profile = profiles[0], isCurrent = true, check = { PinResult.WRONG }, onUnlocked = {}, onCancel = {})
                 }
             }
         }
@@ -105,16 +113,12 @@ class ProfilePickerTest {
         shot("pin-dark")
     }
 
-    @Test fun greetingFollowsTheClock() {
-        assertEquals(listOf("Good evening", "Good morning", "Good afternoon", "Good evening"), listOf(2, 8, 13, 21).map(::greeting))
-    }
-
     @Test fun eightProfilesAllFitAndCanBePicked() {
         val many = listOf("Alex", "Kids", "Sam", "Robin", "Charlie", "Guest", "Grandma", "Living room")
             .mapIndexed { i, n -> SyncProfile("$i", n, listOf(0xFF3B82F6, 0xFF0E9F6E, 0xFFC2410C, 0xFFA855F7)[i % 4], locked = i % 3 == 1) }
         var picked: String? = null
         compose.setContent {
-            MaterialBoxTheme(ThemeMode.LIGHT) {
+            MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                     ProfileBackground(Color(many[0].color))
                     ProfileGrid(many, currentId = "0", switching = null) { picked = it.name }

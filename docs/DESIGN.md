@@ -4,7 +4,8 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
 
 ## Colour
 - **Canvas:** the plain theme background. No decorative gradients, glows or patterns. A fade is only for keeping
-  text readable over artwork. (The profile and PIN pages have one soft light from the top, in that person's colour. The
+  text readable over artwork. ("Who's watching?" and the PIN page are always near-black, with artwork from Home blurred into a
+  haze: `ProfileBackground`. The app icon is the same idea: near-black, one haze, a white play mark. The
   watch page has the video's own glow around the player, with see-through surfaces on it: `watchSurface()`.)
 - **Accent:** `primary` is for the main action, switches, links and progress. Anything selected uses
   `secondaryContainer` (chips, tabs, navigation; `selectedColors()` for button groups).
@@ -22,8 +23,8 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
 | People: profiles and cast | `PersonShape`, and nothing else uses it |
 
 ## Glass
-Only for things that float over content: navigation, sheets, headers, the mini-player, player controls and the PIN
-keys. Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a solid colour in Battery Saver.
+Only for things that float over content: navigation, sheets, headers, the mini-player and player controls.
+Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a solid colour in Battery Saver.
 
 ## Layout and type
 - 16dp page margins (the navigation bar too), 12dp between cards, 20dp between rows.

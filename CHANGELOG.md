@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.22.0: a new PIN page and app icon
+
+- The PIN page and "Who's watching?" are rebuilt: near-black, with artwork from your Home screen blurred into a haze, a
+  small picture, four dots and quiet keys. They're always dark, also when the app is in light mode.
+- TVs get the same page with a soft haze in the profile's colour, without blur.
+- A new app icon in the same style, on every device.
+
 ## 1.21.0: a watch page for the web
 
 - Web: videos open on their own page, with the video's colours glowing around it, and Watchlist, Mark watched and
