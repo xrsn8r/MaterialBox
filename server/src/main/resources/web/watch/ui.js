@@ -62,11 +62,12 @@ export function dialog(title, build) {
   const d = document.getElementById('dialog');
   if (d.open) d.close();
   return new Promise((resolve) => {
-    let result;
-    const close = (v) => { result = v; d.close(); };
+    let result, done = false;
+    // An answer that comes after it was closed mustn't close whatever is open by then.
+    const close = (v) => { if (done) return; result = v; d.close(); };
     d.replaceChildren(el('header', {}, el('h2', { text: title }), iconButton('close', 'Close', () => close())), el('div', { class: 'content' }, build(close)));
     d.onclick = (e) => { if (e.target === d) close(); };
-    d.onclose = () => { d.replaceChildren(); resolve(result); };
+    d.onclose = () => { done = true; d.replaceChildren(); resolve(result); };
     d.showModal();
   });
 }

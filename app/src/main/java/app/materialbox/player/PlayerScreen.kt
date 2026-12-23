@@ -179,8 +179,8 @@ fun PlayerScreen(
     var videoAspect by remember(controller) { mutableStateOf<Float?>(null) }
     val lifecycleState by activity.lifecycle.currentStateFlow.collectAsState()
     val onScreen = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-    // The glow only shows in fullscreen, so it's only sampled there, while the app is on screen.
-    val glow = rememberAmbientGlow(controller, textureView, active = ambient && !powerSave && motion.mode == PlayerMode.FULL && !motion.inPip && onScreen)
+    // Only sampled where the glow shows (not in the mini-player), while the app is on screen.
+    val glow = rememberAmbientGlow(controller, textureView, active = ambient && !powerSave && !motion.isMini && !motion.inPip && onScreen)
     MatchFrameRate(controller, textureView)
 
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
@@ -350,6 +350,7 @@ fun PlayerScreen(
         Box(Modifier.fillMaxSize()) {
             // Black strip behind the status bar in the watch view (gone in fullscreen and mini).
             Box(Modifier.fillMaxWidth().height(if (motion.full) 0.dp else statusTop * (1f - m)).background(Color.Black))
+            if (ambient && !powerSave && !motion.full) WatchGlow(glow, statusTop + basePlayerH, visible = (1f - m) * (1f - motion.expand.value))
             Box(
                 Modifier
                     .offset(boxX, boxY)
@@ -392,7 +393,7 @@ fun PlayerScreen(
                     Modifier.width(videoW).fillMaxHeight().background(Color.Black).hazeSource(haze)
                         .pictureInPictureSource(activity, settled = m == 0f || m == 1f)
                 ) {
-                    if (ambient && !powerSave && motion.full) AmbientGlow(glow)
+                    if (ambient && !powerSave && m < 1f) AmbientGlow(glow, visible = 1f - m)
                     // While the player is moving between the watch view and the mini-player (or growing),
                     // the video keeps the watch view's size and is scaled to fit instead of resized: a
                     // resize every frame makes mpv rebuild its output each time, which stutters badly
@@ -505,6 +506,7 @@ fun PlayerScreen(
                 WatchContent(
                     item = info.details?.item ?: request.item,
                     data = WatchData(info.details, info.suggestions),
+                    actions = rememberWatchActions(request, info, ui),
                     upNext = if (upNextVisible) WatchUpNext(
                         episode = upNext.episode,
                         label = upNext.label,

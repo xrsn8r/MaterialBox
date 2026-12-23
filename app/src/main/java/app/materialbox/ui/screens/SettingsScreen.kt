@@ -292,7 +292,7 @@ fun SettingsScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Ambient mode", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Softly glows the picture's colours into the black bars around it.",
+                            "Softly glows the picture's colours into the black bars, and over the page under the player.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

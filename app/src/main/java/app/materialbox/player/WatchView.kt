@@ -1,7 +1,5 @@
 package app.materialbox.player
 
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -101,13 +99,15 @@ internal fun Details.orderedSeasons(): List<Season> =
     seasons.filter { it.episodes.isNotEmpty() }.sortedWith(compareBy({ it.number == 0 }, { it.number }))
 
 /**
- * The portrait "watch" view under the pinned player: an Episodes folder (shows only), the show's
- * details, then suggestions (hidden when the addons have none).
+ * The portrait "watch" view under the player. The title, [actions] and Episodes folder (shows only) stay
+ * put; the show's details and suggestions (hidden when the addons have none) scroll under them. It has no
+ * background of its own, so [WatchGlow] can show through.
  */
 @Composable
 fun WatchContent(
     item: MediaItem,
     data: WatchData,
+    actions: List<WatchAction> = emptyList(),
     upNext: WatchUpNext? = null,
     currentVideoId: String,
     loadingVideoId: String?,
@@ -119,32 +119,9 @@ fun WatchContent(
 ) {
     val details = data.details
     val episode = details?.seasons?.asSequence()?.flatMap { it.episodes.asSequence() }?.firstOrNull { it.videoId == currentVideoId }
-    var headerPx by remember { mutableIntStateOf(0) }
-    val headerDp = with(LocalDensity.current) { headerPx.toDp() }
-    val surface = MaterialTheme.colorScheme.surface
-    Box(modifier.fillMaxSize()) {
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = headerDp + 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (upNext != null) {
-            item(key = "upnext") { UpNextRow(upNext, Modifier.padding(horizontal = 8.dp)) }
-        }
-        if (details != null && details.movie == null && details.orderedSeasons().isNotEmpty()) {
-            item(key = "episodes") {
-                EpisodesFolder(details, currentVideoId, loadingVideoId, progress, onPlayEpisode, onEpisodeActions, Modifier.padding(horizontal = 8.dp))
-            }
-        }
-        item(key = "details") { ShowDetails(item, details, Modifier.padding(horizontal = 12.dp)) }
-        if (data.suggestions.isNotEmpty()) {
-            item(key = "suggestions") { Suggestions(data.suggestions, onOpen) }
-        }
-        item(key = "nav") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
-    }
-    // What's playing, pinned under the player; the list scrolls under it and fades out softly.
-    Column(Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }) {
-        Column(Modifier.fillMaxWidth().background(surface).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+    Column(modifier.fillMaxSize()) {
+        // Pinned under the player: what's playing, what can be done with it, and its episodes.
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
             Text(
                 episode?.title?.takeIf { it.isNotBlank() } ?: item.title,
                 style = MaterialTheme.typography.titleLarge,
@@ -160,10 +137,29 @@ fun WatchContent(
                 Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Box(Modifier.fillMaxWidth().height(20.dp).background(Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0f)))))
-    }
+        if (actions.isNotEmpty()) WatchActionRow(actions, Modifier.padding(bottom = 12.dp))
+        if (upNext != null) UpNextRow(upNext, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+        if (details != null && details.movie == null && details.orderedSeasons().isNotEmpty()) {
+            EpisodesFolder(details, currentVideoId, loadingVideoId, progress, onPlayEpisode, onEpisodeActions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+        }
+        // The rest scrolls in what's left.
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            item(key = "details") { ShowDetails(item, details, Modifier.padding(horizontal = 16.dp)) }
+            if (data.suggestions.isNotEmpty()) {
+                item(key = "suggestions") { Suggestions(data.suggestions, onOpen) }
+            }
+            item(key = "nav") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
+        }
     }
 }
+
+/** See-through, so the ambient glow behind the page shows in it. */
+@Composable
+internal fun watchSurface(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
 
 @Composable
 private fun EpisodesFolder(
@@ -177,13 +173,13 @@ private fun EpisodesFolder(
 ) {
     val seasons = details.orderedSeasons()
     val playingSeason = seasons.firstOrNull { s -> s.episodes.any { it.videoId == currentVideoId } }?.number
-    var open by rememberSaveable { mutableStateOf(true) }
+    var open by rememberSaveable { mutableStateOf(false) }
     var seasonNumber by remember(playingSeason) { mutableIntStateOf(playingSeason ?: seasons.first().number) }
     val season = seasons.firstOrNull { it.number == seasonNumber } ?: seasons.first()
     val episodes = remember(season) { season.episodes.sortedBy { it.number } }
     val chevron by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
 
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = watchSurface()) {
         Column {
             Row(
                 Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
@@ -383,9 +379,9 @@ private fun Suggestions(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
             "Watch next",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
-        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { s -> SuggestionCard(s, { onOpen(s) }) }
         }
     }

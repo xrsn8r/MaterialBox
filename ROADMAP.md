@@ -5,7 +5,7 @@ self-hosted sync server. Ideas for later:
 
 ## Web version
 
-- Search with AI, the calendar and one-tap play, as on the other apps.
+- Search with AI and the calendar, as on the other apps.
 - Styled subtitles (ASS colours and positions); for now they show as plain text.
 - A check on a real iPhone and Mac. WebKit has only been tried in a test browser.
 - Downloads, possibly.

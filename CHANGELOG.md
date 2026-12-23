@@ -3,6 +3,16 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.20.0: a more colourful watch page
+
+- Phone: with Ambient mode on, the video's colours now glow into the status bar and over the page under the player.
+- Phone: the title and the Episodes box stay in place under the player while the rest scrolls, without the fade. The
+  box starts closed; tap it to pick an episode.
+- Phone: new buttons under the title: Watchlist, Download, Mark watched and Play on (when another device is available).
+- Web: Play and episodes start the top stream by themselves, within your filters. **Streams**, or an episode's menu,
+  shows the full list.
+- Sync server 1.9.0 (update it with `server/update.sh`).
+
 ## 1.19.1: Dolby sound in older Safari
 
 - Web: files with Dolby Digital sound didn't play in Safari before version 26. They do now.

@@ -162,7 +162,7 @@ function continueCard(e) {
 async function resume(e) {
   const d = await addons.details(e.item).catch((x) => { toast(x.message); });
   const ep = d && (d.movie || d.seasons.flatMap((s) => s.episodes).find((x) => x.videoId === e.videoId));
-  if (ep) pickStream(d, ep); else if (d) location.hash = link(e.item);
+  if (ep) playNow(d, ep); else if (d) location.hash = link(e.item);
 }
 
 // ---------- pages ----------
@@ -273,7 +273,8 @@ async function titlePage(type, id, live) {
       el('p', { class: 'facts', text: [d?.year || x.year, d?.runtime, ...(d?.genres || x.genres || []).slice(0, 3), (d?.rating || x.rating) && `★ ${d?.rating || x.rating}`].filter(Boolean).join(' · ') }),
       (d?.description || x.description) && el('p', { class: 'about', text: d?.description || x.description, onclick: (e) => e.currentTarget.classList.toggle('open') }),
       el('div', { class: 'buttons' },
-        target ? pill(playLabel(d, target), () => pickStream(d, target), { cls: 'filled', ic: 'play' }) : !d && el('div', { class: 'spinner small' }),
+        target ? pill(playLabel(d, target), () => playNow(d, target), { cls: 'filled', ic: 'play' }) : !d && el('div', { class: 'spinner small' }),
+        target && pill('Streams', () => pickStream(d, target), { ic: 'tune' }),
         d && pill(saved ? 'In watchlist' : 'Watchlist', () => toast(library.toggleWatchlist(d.item) ? 'Added to your watchlist' : 'Removed from your watchlist'), { ic: saved ? 'check' : 'add' })),
       d?.cast?.length ? el('p', { class: 'cast', text: 'With ' + d.cast.slice(0, 6).join(', ') }) : null));
   };
@@ -305,9 +306,9 @@ function episodes(d, number, pick) {
   const mark = async (ep) => {
     const seen = library.isWatched(d.item.id, ep.videoId), upTo = season.episodes.slice(0, season.episodes.indexOf(ep) + 1);
     const list = await dialog(addons.episodeLabel(d, ep), (close) => choices([
-      [seen ? 'Mark as not watched' : 'Mark as watched', [[ep], !seen]], ['Mark watched up to here', [upTo, true]],
+      ['Choose a stream', 'streams'], [seen ? 'Mark as not watched' : 'Mark as watched', [[ep], !seen]], ['Mark watched up to here', [upTo, true]],
       ['Mark the season as watched', [season.episodes, true]], ['Mark the season as not watched', [season.episodes, false]]], close));
-    if (list) library.setWatched(d.item.id, list[0].map((e) => e.videoId), list[1]);
+    if (list === 'streams') pickStream(d, ep); else if (list) library.setWatched(d.item.id, list[0].map((e) => e.videoId), list[1]);
   };
   const today = Date.now();
   return el('section', { class: 'episodes' }, el('h2', { text: 'Episodes' }),
@@ -315,16 +316,28 @@ function episodes(d, number, pick) {
     el('div', { class: 'list' }, season.episodes.map((ep) => {
       const seen = library.isWatched(d.item.id, ep.videoId), e = library.entry(d.item.id, ep.videoId), later = ep.released && Date.parse(ep.released) > today;
       return el('div', { class: 'episode' + (later ? ' later' : '') },
-        el('button', { class: 'main', onclick: () => pickStream(d, ep) },
+        el('button', { class: 'main', onclick: () => playNow(d, ep) },
           el('span', { class: 'art' }, img(ep.thumbnail || d.item.background, ''), seen && el('span', { class: 'badge seen', title: 'Watched' }, icon('check')), !seen && e && el('i', { class: 'bar', '--share': Math.min(100, (100 * e.positionMs) / e.durationMs) + '%' })),
           el('span', { class: 'text' }, el('b', { text: `${ep.number}. ${ep.title}` }), ep.released && el('small', { text: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(ep.released)) }), ep.overview && el('span', { class: 'plot', text: ep.overview }))),
         iconButton('more', `More for episode ${ep.number}`, () => mark(ep)));
     })));
 }
 
+/** Play: starts the top stream this browser can play, or shows the list when none looks right. */
+async function playNow(d, ep) {
+  const best = await dialog(d.movie ? d.item.title : `${addons.episodeLabel(d, ep)} · ${ep.title}`, (close) => {
+    addons.streams(d, ep).then(({ options }) => {
+      const good = filters.apply(options).filter((o) => !addons.warning(o));
+      // One the debrid service still has to fetch only when there's nothing else.
+      close(good.find((o) => filters.facts(o).cached !== false) || 'list');
+    }, () => close('list'));
+    return el('div', {}, el('div', { class: 'spinner' }), el('p', { class: 'center', text: 'Finding a stream…' }));
+  });
+  if (best === 'list') pickStream(d, ep); else if (best) start(d, ep, best);
+}
+
 async function pickStream(d, ep) {
   const heading = d.movie ? d.item.title : `${addons.episodeLabel(d, ep)} · ${ep.title}`;
-  const at = library.resumeAt(d.item.id, ep.videoId);
   let all = false;
   const choice = await dialog(heading, (close) => {
     const box = el('div', {}, el('div', { class: 'spinner' }), el('p', { class: 'center', text: 'Asking your addons…' }));
@@ -343,17 +356,21 @@ async function pickStream(d, ep) {
     return box;
   });
   if (choice === 'filters') { await dialog('Stream filters', filters.editor); return pickStream(d, ep); }
-  if (!choice) return;
-  let start = 0;
+  if (choice) start(d, ep, choice.option);
+}
+
+async function start(d, ep, option) {
+  const at = library.resumeAt(d.item.id, ep.videoId);
+  let from = 0;
   if (at > 30) {
-    if (library.setting('ask_resume', true) === false) start = at;
+    if (library.setting('ask_resume', true) === false) from = at;
     else {
       const pick = await dialog('Carry on?', (close) => choices([[`Resume from ${clock(at)}`, 'resume'], ['Start over', 'over']], close));
       if (!pick) return;
-      start = pick === 'resume' ? at : 0;
+      from = pick === 'resume' ? at : 0;
     }
   }
-  play({ details: d, episode: ep, option: choice.option, start });
+  play({ details: d, episode: ep, option, start: from });
 }
 
 // ---------- staying up to date ----------
