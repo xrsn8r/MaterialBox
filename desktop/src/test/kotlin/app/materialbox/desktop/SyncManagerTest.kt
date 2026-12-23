@@ -164,9 +164,10 @@ class SyncManagerTest {
     @Test fun aProfileCanGetAnotherNameAndCharacter() = test {
         val s = server(anna, ben); val d = Device()
         d.sync.signIn(s.url, "pw"); d.sync.useProfile(anna, keepLocal = true)
+        s.settle() // so no sync refreshes the name by chance
         d.sync.updateProfile("anna", "Ann", 9, "fox")
         assertEquals(listOf("Ben" to null, "Ann" to "fox"), d.sync.cachedProfiles.first().map { it.name to it.avatar })
-        assertEquals("Ann", d.sync.state.first { it.profileName != "Anna" }.profileName)
+        assertEquals("Ann", d.sync.state.value.profileName)
         assertNull(d.sync.updateProfile("anna", "Ann", 9, null).avatar) // back to the letter
         assertEquals("owl", d.sync.createProfile("Kid", 3, "owl").avatar)
         s.older = true

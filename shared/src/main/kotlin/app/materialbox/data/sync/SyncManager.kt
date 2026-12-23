@@ -261,6 +261,7 @@ class SyncManager(
     suspend fun updateProfile(id: String, name: String, color: Long, avatar: String?): SyncProfile {
         val saved = saveProfile("PATCH", "/api/profiles/$id", ProfileBody(name, color, avatar.orEmpty()))
         store.edit { if (it[profileKey] == id) it[profileNameKey] = saved.name }
+        publish(store.data.first())
         return saved
     }
 
