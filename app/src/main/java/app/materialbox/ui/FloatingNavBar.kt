@@ -87,6 +87,8 @@ fun FloatingNavBar(
     /** Scrolled down: the tabs shrink to one button for the current tab, leaving room in the middle. */
     compact: Boolean = false,
     onExpand: () -> Unit = {},
+    /** The tab open before Search. The compact button leads back to it, as Search has its own button. */
+    lastIndex: Int = 0,
 ) {
     val p by animateFloatAsState(if (compact) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "compact")
     BoxWithConstraints(modifier.navigationBarsPadding().padding(horizontal = NavBarSideMargin, vertical = 12.dp)) {
@@ -96,7 +98,8 @@ fun FloatingNavBar(
         Box(Modifier.width(pillW)) {
             if (p < 1f) SwipeablePill(items, selectedIndex, onSelect, hazeState, Modifier.fillMaxWidth().graphicsLayer { alpha = (1f - p * 2f).coerceIn(0f, 1f) })
             if (p > 0f) {
-                val item = items.getOrNull(selectedIndex)
+                val current = items.getOrNull(selectedIndex)
+                val last = items[lastIndex]
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -105,13 +108,13 @@ fun FloatingNavBar(
                         .frosted(hazeState)
                         .padding(6.dp)
                         .clip(CircleShape)
-                        .background(if (item != null) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .clickable(role = Role.Button, onClick = onExpand)
-                        .semantics { contentDescription = "Show tabs" },
+                        .background(if (current != null) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .clickable(role = Role.Button) { if (current != null) onExpand() else onSelect(lastIndex) }
+                        .semantics { contentDescription = if (current != null) "Show tabs" else last.label },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (item != null) Icon(item.selectedIcon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    else Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (current != null) Icon(current.selectedIcon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    else Icon(last.icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

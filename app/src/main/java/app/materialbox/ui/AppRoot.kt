@@ -47,6 +47,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
@@ -135,7 +137,11 @@ fun AppRoot(
     // Apple Music style: scrolling down shrinks the tabs to one button, and a mini-player moves
     // into the same row; scrolling up (or tapping that button) brings the tabs back.
     var navCompact by remember { mutableStateOf(false) }
-    LaunchedEffect(tabIndex, onSearch) { navCompact = false }
+    var lastTab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(tabIndex, onSearch) {
+        navCompact = false
+        if (tabIndex >= 0) lastTab = tabIndex
+    }
     val compactScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -226,6 +232,7 @@ fun AppRoot(
             hazeState = hazeState,
             compact = compactNow,
             onExpand = { navCompact = false },
+            lastIndex = lastTab,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .graphicsLayer { translationY = (1f - slides.navBarFraction(showBar)) * size.height },

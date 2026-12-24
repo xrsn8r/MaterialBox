@@ -9,6 +9,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -21,7 +24,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h914dp-night-xxhdpi")
 class FloatingNavBarTest {
     @get:Rule val compose = createComposeRule()
 
@@ -40,11 +44,12 @@ class FloatingNavBarTest {
                     items = items,
                     selectedIndex = selected,
                     onSelect = { selected = it },
-                    searchSelected = false,
+                    searchSelected = selected < 0,
                     onSearch = {},
                     hazeState = rememberHazeState(),
                     compact = compact,
                     onExpand = { compact = false },
+                    lastIndex = 1,
                 )
             }
         }
@@ -84,6 +89,25 @@ class FloatingNavBarTest {
     @Test
     fun tapsStillWork() {
         setUp()
+        compose.onNodeWithContentDescription("Library").performClick()
+        compose.waitForIdle()
+        assertEquals(1, selected)
+    }
+
+    /** It showed a second search button there. */
+    @Test fun compactBarOnSearchLeadsBackToTheLastTab() {
+        setUp()
+        selected = -1
+        compact = true
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Search").assertExists() // fails if there are two
+        compose.onNodeWithContentDescription("Show tabs").assertDoesNotExist()
+        System.getenv("MB_SHOTS")?.let { dir ->
+            java.io.File(dir, "nav-search.png").outputStream().use {
+                compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
         compose.onNodeWithContentDescription("Library").performClick()
         compose.waitForIdle()
         assertEquals(1, selected)

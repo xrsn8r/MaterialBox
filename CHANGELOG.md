@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.25.1: one search button
+
+- **Phone:** with the bottom bar collapsed, Search no longer shows two search buttons. The left one now shows the tab you
+  came from and takes you back to it.
+
 ## 1.25.0: passkeys
 
 - **Passkeys:** sign in to your account with your fingerprint, face or device PIN, in the phone app and on the web.
