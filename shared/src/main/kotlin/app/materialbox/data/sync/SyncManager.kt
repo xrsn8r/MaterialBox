@@ -130,7 +130,10 @@ class SyncManager(
     /** Asked after a sync until there is a passkey; a server too old to know about them says nothing. */
     private suspend fun checkPasskey(server: String) {
         if (_hasPasskey.value == true) return
-        attempt { ways(server) }.onSuccess { _hasPasskey.value = it.passkeys }
+        attempt { ways(server) }.onSuccess { ways ->
+            // One may have been added, or the account signed out, while the question was on its way.
+            _hasPasskey.update { known -> if (known == true || !_state.value.signedIn || _state.value.server != server) known else ways.passkeys }
+        }
     }
 
     private suspend fun ways(server: String): SignInWays = api.read(SignInWays.serializer(), api.call("GET", "$server/api/auth"))

@@ -11,6 +11,7 @@ import app.materialbox.data.sync.SyncException
 import app.materialbox.data.sync.SyncProfile
 import app.materialbox.data.writeAtomically
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,6 +77,8 @@ class SyncManagerTest {
         @Volatile var delayMs = 0L
         /** Whether the account has a passkey; null for a server from before them. */
         @Volatile var passkey: Boolean? = null
+        /** Runs after the answer about passkeys is decided and before it is sent. */
+        @Volatile var beforeAuthAnswer: () -> Unit = {}
         @Volatile var onSync: (String) -> Unit = {}
         private val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -87,7 +90,8 @@ class SyncManagerTest {
                     portal -> "<html>Welcome to our Wi-Fi</html>"
                     path == "/api/login" -> """{"token":"t","deviceId":"d","profiles":${profiles.joinToString(",", "[", "]") { json.encodeToString(SyncProfile.serializer(), it) }}}"""
                     path.startsWith("/api/profiles") -> profiles(ex.requestMethod, path.substringAfterLast('/'), body)
-                    path == "/api/auth" -> passkey?.let { """{"passkeys":$it,"password":true}""" } ?: "[]"
+                    path == "/api/auth" -> (passkey?.let { """{"passkeys":$it,"password":true}""" } ?: "[]").also { beforeAuthAnswer() }
+                    path == "/api/passkeys/add/start" -> """{"id":"x","publicKey":{}}"""
                     path == "/api/sync" -> sync(json.parseToJsonElement(body).jsonObject)
                     else -> "[]"
                 }
@@ -191,6 +195,22 @@ class SyncManagerTest {
         s.passkey = true
         d.sync.syncNow()
         d.sync.hasPasskey.first { it == true }
+    }
+
+    /** The question sent after a sync can be answered after a passkey was added meanwhile; that old "no" must not win. */
+    @Test fun aLateAnswerDoesNotForgetANewPasskey() = test {
+        val s = server(anna); val d = Device()
+        d.sync.signIn(s.url, "pw"); d.sync.syncNow(); s.settle()
+        val asked = java.util.concurrent.CountDownLatch(1); val added = java.util.concurrent.CountDownLatch(1); val sent = java.util.concurrent.CountDownLatch(1)
+        s.passkey = false
+        s.beforeAuthAnswer = { asked.countDown(); added.await(); sent.countDown() }
+        d.sync.syncNow()
+        withContext(Dispatchers.IO) { asked.await() }
+        d.sync.addPasskey { "{}" }
+        added.countDown()
+        withContext(Dispatchers.IO) { sent.await() }
+        delay(300) // time for the old answer to arrive
+        assertEquals(true, d.sync.hasPasskey.value)
     }
 
     @Test fun switchingProfilesOfflineKeepsWhatWasNotSent() = test {
