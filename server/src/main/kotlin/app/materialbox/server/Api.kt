@@ -16,7 +16,6 @@ import io.ktor.server.auth.bearer
 import io.ktor.server.auth.principal
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
@@ -46,14 +45,17 @@ import io.ktor.http.HttpHeaders
 import io.ktor.server.request.path
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondRedirect
+import io.ktor.server.response.respondText
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import io.ktor.server.application.ApplicationCall
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 
-@Serializable data class LoginRequest(val password: String, val deviceName: String = "Device")
+@Serializable data class LoginRequest(val password: String, val deviceName: String = "Device", val web: Boolean = false)
 @Serializable data class LoginResponse(val token: String, val deviceId: String, val profiles: List<Profile>)
 @Serializable data class ProfileRequest(val name: String? = null, val color: Long? = null, val avatar: String? = null)
 @Serializable data class SyncRequest(val profile: String, val since: Long = 0, val changes: List<SyncRecord> = emptyList())
@@ -62,17 +64,29 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class ApiError(val error: String)
 @Serializable data class AddonList(val urls: List<String>)
 @Serializable data class RecordItem(val key: String, val value: JsonElement?, val updatedAt: Long)
-@Serializable data class PinChange(val password: String, val pin: String? = null)
+@Serializable data class PinChange(val pin: String? = null)
 @Serializable data class PinCheck(val pin: String)
 @Serializable data class PasswordChange(val current: String, val new: String, val signOutOthers: Boolean = true)
-@Serializable data class PairStart(val deviceName: String = "Device")
+@Serializable data class PairStart(val deviceName: String = "Device", val web: Boolean = false)
 @Serializable data class PairCode(val code: String, val secret: String, val expiresInSeconds: Long, val intervalSeconds: Int)
 @Serializable data class PairPoll(val secret: String)
 @Serializable data class PairApprove(val code: String)
 @Serializable data class PairInfo(val deviceName: String)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
-const val SERVER_VERSION = "1.12.0"
+/** What the sign-in pages and apps need to know before anyone has signed in. */
+@Serializable data class SignInWays(val passkeys: Boolean, val password: Boolean)
+/** A passkey attempt: what to hand the browser, and the id to finish with. */
+@Serializable data class PasskeyStart(val id: String, val publicKey: JsonObject)
+@Serializable data class PasskeyFinish(val id: String, val credential: JsonObject, val deviceName: String = "Web browser", val name: String = "", val web: Boolean = true)
+@Serializable data class PasskeyName(val name: String)
+@Serializable data class PasskeyInfo(val id: String, val name: String, val createdAt: Long, val lastUsed: Long)
+@Serializable data class Security(val passkeys: List<PasskeyInfo>, val recoveryCodes: Int, val password: Boolean, val confirmed: Boolean)
+@Serializable data class RecoveryLogin(val code: String, val deviceName: String = "Web browser")
+@Serializable data class RecoveryCodeList(val codes: List<String>)
+@Serializable data class ConfirmPassword(val password: String)
+
+const val SERVER_VERSION = "1.13.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -83,15 +97,36 @@ object Limits {
 }
 
 /**
- * The HTTP API. Everything except /api/health and /api/login needs `Authorization: Bearer <token>`,
- * where the token comes from signing in with the account password.
+ * The HTTP API. Everything except /api/health and the ways of signing in needs
+ * `Authorization: Bearer <token>`, where the token comes from signing in with a passkey, a recovery
+ * code, a code approved on another device or (until it's turned off) the account password.
+ *
+ * What could take over the account or empty it (backups, PINs, passkeys, approving devices from a
+ * browser) also needs a fresh confirmation: signing in or answering /api/confirm within
+ * [CONFIRMED_MS], or the answer is 428.
  */
-fun Application.module(store: Store, password: String, pairing: Pairing = Pairing(), live: Live = Live(store), relay: Relay = Relay()) {
+fun Application.module(store: Store, password: String, pairing: Pairing = Pairing(), live: Live = Live(store), relay: Relay = Relay(), domain: String? = null) {
+    val passkeys = Passkeys(store, domain)
+    val confirmed = ConcurrentHashMap<String, Long>()
     // Compare hashes so the check takes the same time whatever was typed. A password changed on the
     // web page (stored hashed in the database) replaces the one in .env.
     val envHash = sha256(password)
     fun passwordOk(input: String): Boolean =
-        store.meta(PASSWORD_META)?.let { Passwords.verify(input, it) } ?: MessageDigest.isEqual(sha256(input), envHash)
+        !store.passwordOff && (store.meta(PASSWORD_META)?.let { Passwords.verify(input, it) } ?: MessageDigest.isEqual(sha256(input), envHash))
+
+    /** Signs a new device in. Whoever just proved who they are doesn't have to do it again right away. */
+    fun signIn(deviceName: String, web: Boolean, confirm: Boolean): LoginResponse {
+        val (device, token) = store.addDevice(deviceName, web)
+        if (confirm) confirmed[device.id] = System.currentTimeMillis()
+        return LoginResponse(token, device.id, store.profiles())
+    }
+    fun isConfirmed(device: String) = System.currentTimeMillis() - (confirmed[device] ?: 0) < CONFIRMED_MS
+    suspend fun ApplicationCall.needsConfirming(): Boolean {
+        confirmed.values.removeIf { System.currentTimeMillis() - it > CONFIRMED_MS }
+        if (isConfirmed(deviceId())) return false
+        respond(PRECONDITION_REQUIRED, ApiError("Confirm it's you first"))
+        return true
+    }
     val jsonFormat = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     install(ContentNegotiation) { json(jsonFormat) }
@@ -105,20 +140,20 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
         exception<IllegalArgumentException> { call, e -> call.respond(HttpStatusCode.BadRequest, ApiError(e.message ?: "Bad request")) }
     }
     install(RateLimit) {
-        // Password guesses: 5 a minute per address.
+        // Password and recovery code guesses: 5 a minute per visitor.
         register(RateLimitName("login")) {
             rateLimiter(limit = 5, refillPeriod = 1.minutes)
-            requestKey { call -> call.request.origin.remoteAddress }
+            requestKey { call -> call.visitor() }
         }
-        // Profile PIN guesses: 10 a minute per address.
-        // Asking for sign-in codes, and checking on one: generous, since a waiting TV checks every few seconds.
+        // Asking for sign-in codes, checking on one, and passkeys: generous, since a waiting TV checks every few seconds.
         register(RateLimitName("pair")) {
             rateLimiter(limit = 40, refillPeriod = 1.minutes)
-            requestKey { call -> call.request.origin.remoteAddress }
+            requestKey { call -> call.visitor() }
         }
+        // Profile PIN guesses: 10 a minute per visitor.
         register(RateLimitName("pin")) {
             rateLimiter(limit = 10, refillPeriod = 1.minutes)
-            requestKey { call -> call.request.origin.remoteAddress }
+            requestKey { call -> call.visitor() }
         }
     }
     // The web page (src/main/resources/web) only talks to this server and fetches addon manifests.
@@ -150,12 +185,14 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
         staticResources("/", "web")
         // The page's files are relative to it.
         get("/watch") { call.respondRedirect("/watch/") }
+        get("/.well-known/assetlinks.json") { call.respondText(AndroidApp.assetLinks, ContentType.Application.Json) }
         route("/api") {
             get("/health") { call.respond(Health(true, SERVER_VERSION)) }
+            get("/auth") { call.respond(SignInWays(store.passkeys().isNotEmpty(), !store.passwordOff)) }
 
             rateLimit(RateLimitName("pair")) {
                 post("/pair/start") {
-                    val p = pairing.start(call.receive<PairStart>().deviceName)
+                    val p = call.receive<PairStart>().let { pairing.start(it.deviceName, it.web) }
                     call.respond(PairCode(Pairing.display(p.code), p.secret, Pairing.TTL_MS / 1000, 3))
                 }
                 post("/pair/poll") {
@@ -163,6 +200,23 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                         Pairing.Poll.Waiting -> call.respond(HttpStatusCode.Accepted, ApiError("Waiting for approval"))
                         Pairing.Poll.Gone -> call.respond(HttpStatusCode.Gone, ApiError("This code has expired"))
                         is Pairing.Poll.Approved -> call.respond(r.login)
+                    }
+                }
+                post("/passkeys/login/start") {
+                    val (id, options) = passkeys.startSignIn()
+                    call.respond(PasskeyStart(id, options))
+                }
+                post("/passkeys/login/finish") {
+                    val req = call.receive<PasskeyFinish>()
+                    passkeys.finishSignIn(req.id, req.credential)
+                    call.respond(signIn(req.deviceName, web = req.web, confirm = true))
+                }
+                authenticate("device") {
+                    post("/confirm/passkey") {
+                        val req = call.receive<PasskeyFinish>()
+                        passkeys.finishSignIn(req.id, req.credential)
+                        confirmed[call.deviceId()] = System.currentTimeMillis()
+                        call.respond(HttpStatusCode.NoContent)
                     }
                 }
             }
@@ -175,10 +229,9 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                         else call.respond(PairInfo(p.deviceName))
                     }
                     post("/pair/approve") {
-                        val ok = pairing.approve(call.receive<PairApprove>().code) { p ->
-                            val (device, token) = store.addDevice(p.deviceName)
-                            LoginResponse(token, device.id, store.profiles())
-                        }
+                        // A browser's sign-in expires; it mustn't be able to quietly make itself one that doesn't.
+                        if (store.isWeb(call.deviceId()) && call.needsConfirming()) return@post
+                        val ok = pairing.approve(call.receive<PairApprove>().code) { p -> signIn(p.deviceName, p.web, confirm = false) }
                         if (ok) call.respond(HttpStatusCode.NoContent)
                         else call.respond(HttpStatusCode.NotFound, ApiError("No device is waiting with that code"))
                     }
@@ -188,14 +241,30 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
             rateLimit(RateLimitName("login")) {
                 post("/login") {
                     val req = call.receive<LoginRequest>()
+                    if (store.passwordOff) {
+                        call.respond(HttpStatusCode.Forbidden, ApiError(PASSWORD_OFF))
+                        return@post
+                    }
                     if (!passwordOk(req.password)) {
                         call.respond(HttpStatusCode.Unauthorized, ApiError("Wrong password"))
                         return@post
                     }
-                    val (device, token) = store.addDevice(req.deviceName.ifBlank { "Device" })
-                    call.respond(LoginResponse(token, device.id, store.profiles()))
+                    call.respond(signIn(req.deviceName, req.web, confirm = true))
+                }
+                post("/recovery") {
+                    val req = call.receive<RecoveryLogin>()
+                    if (store.useRecoveryCode(req.code)) call.respond(signIn(req.deviceName, web = true, confirm = true))
+                    else call.respond(HttpStatusCode.Forbidden, ApiError("That recovery code isn't right, or it was used before"))
                 }
                 authenticate("device") {
+                    post("/confirm") {
+                        if (!passwordOk(call.receive<ConfirmPassword>().password)) {
+                            call.respond(HttpStatusCode.Forbidden, ApiError(if (store.passwordOff) PASSWORD_OFF else "That password isn't right"))
+                            return@post
+                        }
+                        confirmed[call.deviceId()] = System.currentTimeMillis()
+                        call.respond(HttpStatusCode.NoContent)
+                    }
                     post("/password") {
                         val req = call.receive<PasswordChange>()
                         if (!passwordOk(req.current)) {
@@ -210,19 +279,6 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                             store.removeDevicesExcept(call.deviceId())
                         }
                         call.respond(HttpStatusCode.NoContent)
-                    }
-                    // Setting, changing or removing a profile's PIN needs the account password.
-                    post("/profiles/{id}/pin") {
-                        val id = call.parameters["id"]!!
-                        val req = call.receive<PinChange>()
-                        if (!passwordOk(req.password)) {
-                            call.respond(HttpStatusCode.Forbidden, ApiError("Account password is wrong"))
-                            return@post
-                        }
-                        if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@post }
-                        req.pin?.let { require(PIN.matches(it)) { "A PIN is 4 digits" } }
-                        store.setPinHash(id, req.pin?.let(Passwords::hash))
-                        call.respond(store.profile(id)!!)
                     }
                 }
             }
@@ -243,6 +299,57 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                 // Live connection for the remote, Play on TV and Watch Together (see Live).
                 webSocket("/live") {
                     live.serve(call.deviceId(), this)
+                }
+
+                // Signing in: passkeys, recovery codes and turning the password off.
+                get("/security") {
+                    val list = store.passkeys().map { PasskeyInfo(it.id, it.name, it.createdAt, it.lastUsed) }
+                    call.respond(Security(list, store.recoveryCodesLeft(), !store.passwordOff, isConfirmed(call.deviceId())))
+                }
+                post("/passkeys/add/start") {
+                    if (call.needsConfirming()) return@post
+                    val (id, options) = passkeys.startAdding(call.deviceId())
+                    call.respond(PasskeyStart(id, options))
+                }
+                post("/passkeys/add/finish") {
+                    val req = call.receive<PasskeyFinish>()
+                    passkeys.finishAdding(req.id, call.deviceId(), req.credential, req.name)
+                    call.respond(HttpStatusCode.NoContent)
+                }
+                patch("/passkeys/{id}") {
+                    if (store.renamePasskey(call.parameters["id"]!!, call.receive<PasskeyName>().name)) call.respond(HttpStatusCode.NoContent)
+                    else call.respond(HttpStatusCode.NotFound, ApiError("No such passkey"))
+                }
+                delete("/passkeys/{id}") {
+                    if (call.needsConfirming()) return@delete
+                    if (store.removePasskey(call.parameters["id"]!!)) call.respond(HttpStatusCode.NoContent)
+                    else call.respond(HttpStatusCode.Conflict, ApiError("With the password off, one passkey you've signed in with has to stay"))
+                }
+                post("/recovery-codes") {
+                    if (call.needsConfirming()) return@post
+                    call.respond(RecoveryCodeList(store.newRecoveryCodes()))
+                }
+                post("/password/off") {
+                    if (call.needsConfirming()) return@post
+                    val problem = when {
+                        store.passkeys().none { it.lastUsed > 0 } -> "Sign in with a passkey once first, to be sure it works"
+                        store.recoveryCodesLeft() == 0 -> "Save recovery codes first"
+                        else -> null
+                    }
+                    if (problem != null) { call.respond(HttpStatusCode.Conflict, ApiError(problem)); return@post }
+                    store.passwordOff = true
+                    call.respond(HttpStatusCode.NoContent)
+                }
+
+                // Null removes the PIN.
+                post("/profiles/{id}/pin") {
+                    if (call.needsConfirming()) return@post
+                    val id = call.parameters["id"]!!
+                    val req = call.receive<PinChange>()
+                    if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@post }
+                    req.pin?.let { require(PIN.matches(it)) { "A PIN is 4 digits" } }
+                    store.setPinHash(id, req.pin?.let(Passwords::hash))
+                    call.respond(store.profile(id)!!)
                 }
 
                 post("/logout") {
@@ -328,6 +435,7 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                 get("/relay") { relay.serve(call) }
 
                 get("/backup") {
+                    if (call.needsConfirming()) return@get
                     val name = "materialbox-${java.time.LocalDate.now()}.db"
                     call.response.header(HttpHeaders.ContentDisposition, ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, name).toString())
                     call.respondBytes(store.export(), ContentType.Application.OctetStream)
@@ -348,6 +456,10 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
     }
 }
 
+/** How long a sign-in or a confirmation counts for the actions that need one. */
+const val CONFIRMED_MS = 10 * 60_000L
+private val PRECONDITION_REQUIRED = HttpStatusCode(428, "Precondition Required")
+private const val PASSWORD_OFF = "The password is turned off. Use a passkey on the web page, or sign in with a code."
 private const val MAX_PROFILES = 8
 private const val MAX_ADDONS = 30
 private const val PASSWORD_META = "password_hash"
@@ -376,7 +488,7 @@ private fun addonUrls(store: Store, profile: String): List<String> =
     store.record(profile, "setting", ADDONS_KEY)?.takeUnless { it.deleted }?.value
         ?.let { runCatching { it.jsonArray.mapNotNull { e -> e.jsonPrimitive.contentOrNull } }.getOrNull() }.orEmpty()
 
-private fun io.ktor.server.application.ApplicationCall.deviceId(): String = principal<UserIdPrincipal>()!!.name
+private fun ApplicationCall.deviceId(): String = principal<UserIdPrincipal>()!!.name
 
 private fun validate(req: SyncRequest, json: Json) {
     require(req.since >= 0) { "since must be 0 or more" }

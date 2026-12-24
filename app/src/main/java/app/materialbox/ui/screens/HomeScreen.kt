@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.PasskeyTip
 import app.materialbox.data.attempt
 import kotlinx.coroutines.delay
 import androidx.lifecycle.lifecycleScope
@@ -149,6 +150,7 @@ fun HomeScreen(
     var menuFor by remember { mutableStateOf<WatchEntry?>(null) }
     val resumer = rememberResumer()
     BatteryTip()
+    PasskeyTip()
     val powerSave = LocalPowerSave.current
     val context = LocalContext.current
     val needsAddon by vm.needsAddon.collectAsStateWithLifecycle()

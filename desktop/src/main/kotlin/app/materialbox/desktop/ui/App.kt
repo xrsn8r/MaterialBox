@@ -206,6 +206,7 @@ internal fun Main() {
                 )
             }
         }
+        if (!showPlayer) PasskeyNotice()
         if (playError == null) liveNotice?.let { msg ->
             Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface) {
                 Text(msg, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))

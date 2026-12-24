@@ -138,23 +138,22 @@ class ServerTest {
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/backup").status)
     }
 
-    @Test fun profilePinNeedsThePasswordToSetAndUnlocksWithTheRightPin() = withServer { client, _ ->
+    @Test fun profilePinIsSetByTheOwnerAndUnlocksWithTheRightPin() = withServer { client, _ ->
         val t = client.login().body<LoginResponse>()
         val me = t.profiles.single().id
-        suspend fun setPin(pw: String, pin: String?) = client.post("/api/profiles/$me/pin") {
-            bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(PinChange(pw, pin))
+        suspend fun setPin(pin: String?) = client.post("/api/profiles/$me/pin") {
+            bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(PinChange(pin))
         }
         suspend fun unlock(pin: String) = client.post("/api/profiles/$me/unlock") {
             bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(PinCheck(pin))
         }.status
         assertEquals(HttpStatusCode.NoContent, unlock("0000")) // no PIN set: always opens
-        assertEquals(HttpStatusCode.Forbidden, setPin("wrong", "1234").status)
-        assertEquals(HttpStatusCode.BadRequest, setPin(password, "12a4").status)
-        assertTrue(setPin(password, "1234").body<Profile>().locked)
+        assertEquals(HttpStatusCode.BadRequest, setPin("12a4").status)
+        assertTrue(setPin("1234").body<Profile>().locked)
         assertTrue(client.get("/api/profiles") { bearerAuth(t.token) }.body<List<Profile>>().single().locked)
         assertEquals(HttpStatusCode.Forbidden, unlock("4321"))
         assertEquals(HttpStatusCode.NoContent, unlock("1234"))
-        assertTrue(!setPin(password, null).body<Profile>().locked)
+        assertTrue(!setPin(null).body<Profile>().locked)
     }
 
     @Test fun healthNeedsNoSignIn() = withServer { client, _ ->

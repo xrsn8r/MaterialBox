@@ -19,6 +19,8 @@ version = appVersion
 kotlin {
     jvmToolchain(21)
     sourceSets.main { kotlin.srcDir("../shared/src/main/kotlin") }
+    // A passkey made in software, for trying the sync code against a real server.
+    sourceSets.test { kotlin.srcDir("../server/src/testFixtures/kotlin") }
 }
 
 /** The icon library cut down to the icons named in the app's compiled code. */

@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import androidx.compose.runtime.SideEffect
 import app.materialbox.data.attempt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.animateColorAsState
@@ -112,6 +113,9 @@ import androidx.compose.ui.unit.Dp
 object ProfilePickerTrigger {
     var requests by mutableIntStateOf(0)
         private set
+    /** Whether "Who's watching?" or its PIN page is on screen. */
+    var showing by mutableStateOf(false)
+        internal set
     fun request() { requests++ }
 }
 
@@ -151,6 +155,7 @@ fun ProfilePickerAtLaunch() {
         }
     }
 
+    SideEffect { ProfilePickerTrigger.showing = show }
     if (show) DarkSystemBars()
     AnimatedVisibility(show, enter = fadeIn(), exit = fadeOut(tween(350)) + scaleOut(tween(350), targetScale = 1.06f)) {
         BackHandler {

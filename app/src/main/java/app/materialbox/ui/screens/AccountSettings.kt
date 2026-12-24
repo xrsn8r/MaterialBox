@@ -1,5 +1,20 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.PasskeySetup
+import app.materialbox.ui.PasskeySetupDialogs
+import app.materialbox.ui.rememberPasskeyDevice
+import app.materialbox.ui.rememberPasskeySetup
+import android.content.ClipData
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.sp
+import app.materialbox.data.sync.SignInCode
+import app.materialbox.data.sync.SyncException
+import app.materialbox.ui.PASSKEY_WHY
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -76,42 +91,7 @@ fun AccountSettings() {
     var choosing by remember { mutableStateOf<List<SyncProfile>?>(null) }
 
     if (!state.signedIn) {
-        var server by remember { mutableStateOf(state.server?.removePrefix("https://").orEmpty()) }
-        var password by remember { mutableStateOf("") }
-        var busy by remember { mutableStateOf(false) }
-        var error by remember { mutableStateOf(state.error) }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "Sign in to your own MaterialBox server to keep your progress, watched episodes, watchlist and settings in step across devices.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            OutlinedTextField(
-                value = server, onValueChange = { server = it; error = null },
-                label = { Text("Server address") }, placeholder = { Text("sync.yourdomain.com") },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = password, onValueChange = { password = it; error = null },
-                label = { Text("Password") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            Button(
-                enabled = !busy && server.isNotBlank() && password.isNotEmpty(),
-                onClick = {
-                    busy = true
-                    scope.launch {
-                        attempt { sync.signIn(server, password) }
-                            .onSuccess { profiles -> password = ""; if (profiles.size > 1) choosing = profiles }
-                            .onFailure { error = it.message ?: "Couldn't sign in" }
-                        busy = false
-                    }
-                },
-            ) { Text(if (busy) "Signing in…" else "Sign in") }
-        }
+        SignInForm(onProfiles = { if (it.size > 1) choosing = it })
     } else {
         var profiles by remember { mutableStateOf<List<SyncProfile>>(emptyList()) }
         var devices by remember { mutableStateOf<List<SyncDevice>>(emptyList()) }
@@ -140,8 +120,13 @@ fun AccountSettings() {
                 FilledTonalButton(onClick = { scope.launch { attempt { sync.syncNow() }; reload() } }, enabled = !state.syncing) { Text("Sync now") }
                 OutlinedButton(onClick = { scope.launch { sync.signOut() } }) { Text("Sign out") }
             }
+            val hasPasskey by sync.hasPasskey.collectAsStateWithLifecycle()
+            val passkey = rememberPasskeySetup()
+            PasskeySetupDialogs(passkey)
+            if (hasPasskey == false) PasskeyCard(passkey)
             var pairing by remember { mutableStateOf(false) }
             FilledTonalButton(onClick = { pairing = true }) { Text("Sign in a device") }
+            if (hasPasskey == true) FilledTonalButton(onClick = passkey::start, enabled = !passkey.busy) { Text("Add a passkey on this phone") }
             var together by remember { mutableStateOf(false) }
             FilledTonalButton(onClick = { together = true }) { Text("Watch Together") }
             if (together) WatchTogetherSheet { together = false }
@@ -310,6 +295,106 @@ private fun ago(at: Long): String {
     else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
 }
 
+/** Until the account has a passkey. */
+@Composable
+private fun PasskeyCard(setup: PasskeySetup) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Switch to a passkey", style = MaterialTheme.typography.titleMedium)
+            Text(PASSKEY_WHY, style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = setup::start, enabled = !setup.busy) { Text("Set it up") }
+        }
+    }
+}
+
+private val CodeSaver = listSaver<SignInCode?, Any>(
+    save = { c -> if (c == null) emptyList() else listOf(c.server, c.code, c.secret, c.expiresAt, c.intervalMs) },
+    restore = { SignInCode(it[0] as String, it[1] as String, it[2] as String, it[3] as Long, it[4] as Long) },
+)
+
+/** Signs in with a passkey, a code approved on the web page or another device, or the password while there is one. */
+@Composable
+internal fun SignInForm(onProfiles: (List<SyncProfile>) -> Unit) {
+    val sync = LocalAppContainer.current.sync
+    val state by sync.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var server by rememberSaveable { mutableStateOf(state.server?.removePrefix("https://").orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var usePassword by rememberSaveable { mutableStateOf(false) }
+    // Kept if Android closes the app while the web page is open.
+    var code by rememberSaveable(stateSaver = CodeSaver) { mutableStateOf(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(state.error) }
+    val passkeys = rememberPasskeyDevice()
+
+    LaunchedEffect(code) {
+        val c = code ?: return@LaunchedEffect
+        val result = attempt { sync.awaitCodeSignIn(c) }
+        code = null
+        result.fold(onProfiles) { error = it.message }
+    }
+    fun run(block: suspend () -> Unit) {
+        busy = true; error = null
+        scope.launch {
+            attempt { block() }.onFailure {
+                error = it.message ?: "Couldn't sign in"
+                // The password has been turned off.
+                if ((it as? SyncException)?.code == 403) usePassword = false
+            }
+            busy = false
+        }
+    }
+
+    code?.let { c ->
+        val browser = LocalUriHandler.current
+        val clipboard = LocalClipboard.current
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Enter this code on your server's web page, or on a device that's signed in under Settings → Accounts → Sign in a device.", style = MaterialTheme.typography.bodyMedium)
+            Text(c.code, style = MaterialTheme.typography.displaySmall, letterSpacing = 4.sp)
+            Text("Waiting for approval…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = {
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Sign-in code", c.code))) }
+                runCatching { browser.openUri(SyncManager.approvePage(c.server)) }
+            }) { Text("Copy code and open the page") }
+            TextButton(onClick = { code = null }) { Text("Cancel") }
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "Sign in to your own MaterialBox server to keep your progress, watched episodes, watchlist and settings in step across devices.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedTextField(
+            value = server, onValueChange = { server = it; error = null },
+            label = { Text("Server address") }, placeholder = { Text("sync.yourdomain.com") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (usePassword) OutlinedTextField(
+            value = password, onValueChange = { password = it; error = null },
+            label = { Text("Password") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (usePassword) {
+            Button(
+                enabled = !busy && server.isNotBlank() && password.isNotEmpty(),
+                onClick = { run { sync.signIn(server, password).also { password = "" }.let(onProfiles) } },
+            ) { Text(if (busy) "Signing in…" else "Sign in") }
+            TextButton(onClick = { usePassword = false; error = null }) { Text("Sign in another way") }
+        } else {
+            passkeys?.let { device ->
+                Button(enabled = !busy && server.isNotBlank(), onClick = { run { onProfiles(sync.signInWithPasskey(server, device::get)) } }) { Text("Sign in with a passkey") }
+            }
+            FilledTonalButton(enabled = !busy && server.isNotBlank(), onClick = { run { code = sync.startCodeSignIn(server) } }) { Text("Use a code") }
+            TextButton(onClick = { usePassword = true; error = null }) { Text("Use the password") }
+        }
+    }
+}
+
 /** Enter the code a TV or computer shows, check which device it is, then sign it in. */
 @Composable
 private fun ApproveDeviceDialog(onDismiss: () -> Unit, onApproved: () -> Unit) {
@@ -325,7 +410,7 @@ private fun ApproveDeviceDialog(onDismiss: () -> Unit, onApproved: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (deviceName == null) {
-                    Text("On the TV or computer, choose Sign in with a code, then enter the code it shows.", style = MaterialTheme.typography.bodyMedium)
+                    Text("On the other device, choose Sign in with a code, then enter the code it shows.", style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(
                         value = code,
                         onValueChange = { v -> code = v.uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(9); error = null },

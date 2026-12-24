@@ -117,6 +117,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
+    // Passkeys. The second one is what Android 12 and 13 use.
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

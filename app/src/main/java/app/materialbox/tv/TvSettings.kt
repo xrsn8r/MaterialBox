@@ -328,6 +328,8 @@ private fun AccountsPage() {
                 TvButton("Switch profile") { ProfilePickerTrigger.request() }
                 TvButton("Sign out") { scope.launch { container.sync.signOut() } }
             }
+            val hasPasskey by container.sync.hasPasskey.collectAsStateWithLifecycle()
+            if (hasPasskey == false) Hint("The password will be removed in a future update. To switch to a passkey, open ${account.server?.removePrefix("https://")} on your phone or computer.")
         } else {
             SignInForm()
         }

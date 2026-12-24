@@ -35,7 +35,7 @@ MaterialBox hosts no content. It shows what your installed addons provide and pl
 
 **Library and sync**
 - Continue watching, a watchlist, watch history, an upcoming-episodes calendar and a home-screen widget.
-- Your own sync server (see [server/](server/README.md)): one account with profiles and optional PINs, sign-in with a
+- Your own sync server (see [server/](server/README.md)): one account with profiles and optional PINs, passkeys, sign-in with a
   code on TVs and PCs, and a web page for managing profiles, addons and devices.
 - Simkl as a tracker: watched episodes and watchlist adds are sent to Simkl, never read back.
 - Clear error messages, offline copies of details pages, and automatic retry when the connection comes back.

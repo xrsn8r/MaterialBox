@@ -3,6 +3,19 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.25.0: passkeys
+
+- **Passkeys:** sign in to your account with your fingerprint, face or device PIN, in the phone app and on the web.
+  Set one up in Settings → Accounts on the phone, or on the web page under Sign-in & security. Update your sync server
+  first (1.13.0, `server/update.sh`).
+- **The password is going away** in a future update, so every app and the web version ask you to switch until there's a
+  passkey. Turn it off yourself once you've tried a passkey and saved your recovery codes.
+- **Signing in with a code** is now possible on phones too. TVs and Windows keep using codes; none of your devices are
+  signed out.
+- **Safer sign-in page:** guesses are limited per visitor, browsers are signed out after 30 days without use, and
+  backups, PINs and passkey changes ask who you are again.
+- **Locked out?** Recovery codes, or `server/password-on.sh` on the server.
+
 ## 1.24.0: little characters for profiles, and history on Windows
 
 - **Profile pictures:** choose from 14 characters, drawn in the profile's own colour: animals, a ghost, a robot, an

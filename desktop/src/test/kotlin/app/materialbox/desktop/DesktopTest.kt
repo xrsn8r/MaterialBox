@@ -130,6 +130,12 @@ class DesktopTest {
             repeat(20) { scene.render(it * 100_000_000L); kotlinx.coroutines.delay(60) }
             val image = scene.render(3_000_000_000L); scene.close()
             System.getenv("MB_SHOTS")?.let { d -> java.io.File(d, "desk-account.png").writeBytes(image.encodeToData()!!.bytes) }
+            // The other test on this server signs in to an account with a single profile.
+            val guest = a.sync.profiles().single { it.name == "Guest" }.id
+            val url = (if ("://" in server) server else "https://$server") + "/api/profiles/$guest"
+            val token = a.prefs.data.first()["sync_token"] as String
+            val deleted = okhttp3.OkHttpClient().newCall(okhttp3.Request.Builder().url(url).header("Authorization", "Bearer $token").delete().build()).execute().use { it.code }
+            assertEquals(204, deleted)
         }
     }
 

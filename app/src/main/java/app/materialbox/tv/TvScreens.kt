@@ -1,5 +1,11 @@
 package app.materialbox.tv
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.window.Dialog
+import app.materialbox.data.sync.SyncException
+import app.materialbox.ui.PASSKEY_WHY
+import app.materialbox.ui.ProfilePickerTrigger
 import app.materialbox.data.attempt
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
@@ -247,7 +253,7 @@ fun SignInForm(onDone: () -> Unit = {}) {
         scope.launch {
             attempt { sync.signIn(server, password) }
                 .onSuccess { password = ""; onDone() }
-                .onFailure { error = it.message ?: "Couldn't sign in" }
+                .onFailure { error = it.message ?: "Couldn't sign in"; if ((it as? SyncException)?.code == 403) usePassword = false }
             busy = false
         }
     }
@@ -301,6 +307,35 @@ fun TvWelcome(onSkip: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             TvButton("Not now") { onSkip() }
         }
+    }
+}
+
+/** Once a week until the account has a passkey: says where to set one up, as a TV can't open the page. */
+@Composable
+internal fun TvPasskeyNotice() {
+    val container = LocalAppContainer.current
+    val ask by container.sync.askForPasskey.collectAsStateWithLifecycle(initialValue = false)
+    val news by container.updates.whatsNew.collectAsStateWithLifecycle()
+    val server = container.sync.state.collectAsStateWithLifecycle().value.server ?: return
+    if (!ask || news != null || ProfilePickerTrigger.showing) return
+    TvPasskeyDialog(server) { container.appScope.launch { container.sync.askForPasskeyLater() } }
+}
+
+@Composable
+internal fun TvPasskeyDialog(server: String, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.width(520.dp).padding(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Switch to a passkey", style = MaterialTheme.typography.headlineSmall)
+                Text(PASSKEY_WHY, style = MaterialTheme.typography.bodyLarge)
+                Text("On your phone or computer, open", style = MaterialTheme.typography.bodyLarge)
+                Text(server.removePrefix("https://"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                Text("This TV stays signed in.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TvButton("Got it", modifier = Modifier.focusRequester(focus), primary = true) { onClose() }
+            }
+        }
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
 }
 

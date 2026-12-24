@@ -1,5 +1,6 @@
 package app.materialbox.data.sync
 
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
@@ -20,6 +21,13 @@ import java.io.IOException
 @Serializable internal data class PinBody(val pin: String)
 @Serializable data class SyncDevice(val id: String, val name: String, val createdAt: Long, val lastSeen: Long, val current: Boolean = false)
 @Serializable internal data class LoginBody(val password: String, val deviceName: String)
+/** Which ways to sign in the server offers. */
+@Serializable data class SignInWays(val passkeys: Boolean, val password: Boolean)
+@Serializable internal data class PasskeyStart(val id: String, val publicKey: JsonObject)
+@Serializable internal data class PasskeyLoginBody(val id: String, val credential: JsonObject, val deviceName: String, val web: Boolean)
+@Serializable internal data class PasskeyConfirmBody(val id: String, val credential: JsonObject)
+@Serializable internal data class PasskeyAddBody(val id: String, val credential: JsonObject, val name: String)
+@Serializable internal data class ConfirmBody(val password: String)
 @Serializable internal data class PairStartBody(val deviceName: String)
 @Serializable internal data class PairCodeReply(val code: String, val secret: String, val expiresInSeconds: Long, val intervalSeconds: Int)
 @Serializable internal data class PairSecretBody(val secret: String)

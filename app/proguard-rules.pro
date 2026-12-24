@@ -25,3 +25,7 @@
 # generated *_Impl class by reflection. R8 stripped WorkDatabase_Impl's constructor in 0.10.0,
 # crashing the app at startup inside androidx.startup, before our crash reporter was installed.
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# Credential Manager (passkeys) finds its Play services part, used on Android 12 and 13, by name.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }

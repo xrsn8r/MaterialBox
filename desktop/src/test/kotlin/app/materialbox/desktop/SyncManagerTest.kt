@@ -74,6 +74,8 @@ class SyncManagerTest {
         /** Answers with a web page, as a hotel's sign-in page would. */
         @Volatile var portal = false
         @Volatile var delayMs = 0L
+        /** Whether the account has a passkey; null for a server from before them. */
+        @Volatile var passkey: Boolean? = null
         @Volatile var onSync: (String) -> Unit = {}
         private val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             executor = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
@@ -85,6 +87,7 @@ class SyncManagerTest {
                     portal -> "<html>Welcome to our Wi-Fi</html>"
                     path == "/api/login" -> """{"token":"t","deviceId":"d","profiles":${profiles.joinToString(",", "[", "]") { json.encodeToString(SyncProfile.serializer(), it) }}}"""
                     path.startsWith("/api/profiles") -> profiles(ex.requestMethod, path.substringAfterLast('/'), body)
+                    path == "/api/auth" -> passkey?.let { """{"passkeys":$it,"password":true}""" } ?: "[]"
                     path == "/api/sync" -> sync(json.parseToJsonElement(body).jsonObject)
                     else -> "[]"
                 }
@@ -173,6 +176,21 @@ class SyncManagerTest {
         s.older = true
         assertTrue("Update your sync server" in assertFailsWith<SyncException> { d.sync.updateProfile("anna", "Anne", 9, "cat") }.message!!)
         assertEquals("Anne", d.sync.cachedProfiles.first().single { it.id == "anna" }.name) // the rest was saved
+    }
+
+    @Test fun asksForAPasskeyUntilThereIsOne() = test {
+        val s = server(anna); val d = Device()
+        d.sync.signIn(s.url, "pw"); d.sync.syncNow(); s.settle()
+        assertNull(d.sync.hasPasskey.value) // an old server knows nothing about them
+        s.passkey = false
+        d.sync.syncNow()
+        d.sync.askForPasskey.first { it }
+        d.sync.askForPasskeyLater()
+        d.sync.askForPasskey.first { !it }
+        assertEquals(false, d.sync.hasPasskey.value) // Settings still says so
+        s.passkey = true
+        d.sync.syncNow()
+        d.sync.hasPasskey.first { it == true }
     }
 
     @Test fun switchingProfilesOfflineKeepsWhatWasNotSent() = test {

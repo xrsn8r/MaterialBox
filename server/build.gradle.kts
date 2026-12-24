@@ -15,6 +15,7 @@ dependencies {
     implementation(libs.ktor.server.rate.limit)
     implementation(libs.ktor.server.websockets)
     implementation(libs.sqlite.jdbc)
+    implementation(libs.webauthn.server)
     implementation(libs.slf4j.simple)
 
     testImplementation(kotlin("test"))
@@ -22,7 +23,10 @@ dependencies {
     testImplementation(libs.ktor.client.content.negotiation)
 }
 
-kotlin { jvmToolchain(21) }
+kotlin {
+    sourceSets.test { kotlin.srcDir("src/testFixtures/kotlin") }
+    jvmToolchain(21)
+}
 
 application { mainClass.set("app.materialbox.server.MainKt") }
 

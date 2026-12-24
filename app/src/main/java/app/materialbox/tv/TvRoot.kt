@@ -177,6 +177,7 @@ private fun TvTabs(
         }
         TvSideRail(tab, onTab, refreshing = refreshing, onRefresh = onRefresh)
     }
+    TvPasskeyNotice()
     // From a tab other than Home, back returns Home before leaving the app.
     if (tab != TvTab.HOME) BackHandler { onTab(TvTab.HOME) }
 }

@@ -1,5 +1,6 @@
 import { api, accept, library, lastProfile, local, signOut, signedIn, SignedOut } from './store.js';
 import { character } from '../characters.js';
+import * as passkeys from '../passkeys.js';
 import * as addons from './addons.js';
 import * as filters from './filters.js';
 import { argb, choices, clock, dialog, el, icon, iconButton, img, pill, toast } from './ui.js';
@@ -90,28 +91,50 @@ async function playbackSettings() {
 
 // ---------- signing in and profiles ----------
 
-function signIn(error = '') {
+async function signIn(error = '', way) {
   nav.hidden = true;
-  const input = el('input', { type: 'password', autocomplete: 'current-password', required: true, 'aria-label': 'Account password', placeholder: 'Account password' });
-  const err = el('p', { class: 'error', role: 'alert', text: error });
+  const now = ++visit;
   const deviceName = `Web · ${/Firefox/.test(navigator.userAgent) ? 'Firefox' : /Edg\//.test(navigator.userAgent) ? 'Edge' : /Chrome/.test(navigator.userAgent) ? 'Chrome' : 'Safari'}`;
-  const form = el('form', {
-    onsubmit: async (e) => {
-      e.preventDefault(); err.textContent = '';
-      try { accept(await api('POST', '/login', { password: input.value, deviceName })); route(); }
-      catch (x) { err.textContent = x.status === 429 ? 'Too many tries. Wait a minute.' : x.message; input.select(); }
-    },
-  }, input, err, el('div', { class: 'buttons' }, el('button', { class: 'pill filled', type: 'submit', text: 'Sign in' }), pill('Use a code', () => withCode(deviceName))));
-  page.replaceChildren(el('section', { class: 'gate' }, img('icon.svg', 'logo'), el('h1', { text: 'MaterialBox' }), form));
-  input.focus();
+  const gate = (...content) => page.replaceChildren(el('section', { class: 'gate' }, img('icon.svg', 'logo'), el('h1', { text: 'MaterialBox' }), ...content));
+  gate(el('div', { class: 'spinner' }));
+  let ways;
+  try { ways = await api('GET', '/auth'); } catch (e) { if (now === visit) gate(el('p', { class: 'error', text: e.message }), pill('Try again', () => signIn())); return; }
+  if (now !== visit) return;
+  way ||= ways.passkeys && passkeys.supported() ? 'passkey' : ways.password ? 'password' : 'recovery';
+  const err = el('p', { class: 'error', role: 'alert', text: error });
+  const enter = async (login) => {
+    err.textContent = '';
+    try { accept(await login()); route(); return true; }
+    catch (x) { err.textContent = x.status === 429 ? 'Too many tries. Wait a minute.' : x.message; }
+  };
+  const typed = (attrs, send) => {
+    const input = el('input', { required: true, ...attrs });
+    return el('form', { onsubmit: async (e) => { e.preventDefault(); if (!await enter(() => send(input.value))) input.select(); } }, input, err, el('button', { class: 'pill filled', type: 'submit', text: 'Sign in' }));
+  };
+  const main = way === 'passkey' ? [pill('Sign in with a passkey', () => enter(() => passkeys.signIn((path, body) => api('POST', path, body), deviceName)), { cls: 'filled' }), err]
+    : way === 'password' ? [typed({ type: 'password', autocomplete: 'current-password', 'aria-label': 'Account password', placeholder: 'Account password' }, (password) => api('POST', '/login', { password, deviceName, web: true }))]
+      : [typed({ autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'Recovery code', placeholder: 'Recovery code' }, (code) => api('POST', '/recovery', { code, deviceName }))];
+  const others = [['passkey', 'Use a passkey', ways.passkeys && passkeys.supported()], ['password', 'Use the password', ways.password], ['recovery', 'Use a recovery code', ways.passkeys]];
+  gate(...main, el('div', { class: 'buttons ways' }, pill('Use a code', () => withCode(deviceName)), ...others.filter(([w, , can]) => can && w !== way).map(([w, label]) => pill(label, () => signIn('', w)))));
+  page.querySelector('.gate input')?.focus();
+}
+
+/** Until there's a passkey: Home asks to set one up. "Later" hides it for a week. */
+async function passkeyNotice(into, live) {
+  if (Date.now() < Number(local.get('passkey_later'))) return;
+  const ways = await api('GET', '/auth').catch(() => null);
+  if (!live() || !ways || ways.passkeys) return;
+  into.replaceChildren(el('section', { class: 'notice-card' },
+    el('div', {}, el('h2', { text: 'Switch to a passkey' }), el('p', { text: 'Sign in with your fingerprint, face or device PIN. The password will be removed in a future update.' })),
+    el('div', { class: 'buttons' }, pill('Later', () => { local.set('passkey_later', String(Date.now() + 7 * 86400e3)); into.replaceChildren(); }), pill('Set it up', () => { location.href = '../#security'; }, { cls: 'filled' }))));
 }
 
 async function withCode(deviceName) {
   const now = ++visit;
   try {
-    const start = await api('POST', '/pair/start', { deviceName });
+    const start = await api('POST', '/pair/start', { deviceName, web: true });
     page.replaceChildren(el('section', { class: 'gate' }, el('h1', { text: 'Sign in with a code' }),
-      el('p', { text: 'On your phone, open Settings → Accounts → Sign in a device and enter:' }), el('p', { class: 'code', text: start.code }), pill('Use password instead', () => { visit++; signIn(); })));
+      el('p', { text: 'On your phone, open Settings → Accounts → Sign in a device and enter:' }), el('p', { class: 'code', text: start.code }), pill('Back', () => signIn())));
     while (now === visit) {
       await new Promise((r) => setTimeout(r, start.intervalSeconds * 1000));
       if (now !== visit) return;
@@ -212,8 +235,9 @@ async function resume(e) {
 
 async function homePage(live) {
   if (!library.addonUrls.length) { page.replaceChildren(message('No addons yet', 'Add one to this profile to see titles here.', pill('Manage addons', () => { location.href = '../'; }, { cls: 'filled' }))); return; }
-  const top = el('div'), mine = el('div'), rest = el('div', {}, el('div', { class: 'spinner' }));
-  page.replaceChildren(top, mine, rest);
+  const top = el('div'), ask = el('div'), mine = el('div'), rest = el('div', {}, el('div', { class: 'spinner' }));
+  page.replaceChildren(top, ask, mine, rest);
+  passkeyNotice(ask, live);
   const own = () => {
     const going = library.continuing.slice(0, 20), ai = library.setting('ai_on_home', true) !== false ? library.stored('ai_suggestions')?.rows || [] : [];
     mine.replaceChildren(...[going.length && row('Continue watching', going.map(continueCard)), ...ai.map((r) => row(r.heading, r.picks.map((p) => poster(p.item, p.reason)), 'picks'))].filter(Boolean));

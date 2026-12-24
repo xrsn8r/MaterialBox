@@ -28,7 +28,17 @@ data class SyncRecord(
 data class Profile(val id: String, val name: String, val color: Long, val createdAt: Long, val locked: Boolean = false, val avatar: String? = null)
 
 @Serializable
-data class Device(val id: String, val name: String, val createdAt: Long, val lastSeen: Long, val current: Boolean = false)
+data class Device(
+    val id: String, val name: String, val createdAt: Long, val lastSeen: Long, val current: Boolean = false,
+    /** A browser: signed out by itself after [Store.WEB_IDLE_MS] without use. Apps stay signed in. */
+    val web: Boolean = false,
+)
+
+/** A passkey that can sign in. [id] and [publicKey] are base64url; [lastUsed] is 0 until it has signed in once. */
+data class Passkey(
+    val id: String, val name: String, val publicKey: String, val signCount: Long, val transports: List<String>,
+    val createdAt: Long, val lastUsed: Long,
+)
 
 /** Profile ID for records shared by every profile (addons, account-wide settings). */
 const val ACCOUNT_SCOPE = "_account"
@@ -71,6 +81,18 @@ class Store(private val file: File) : AutoCloseable {
             if ("pin_hash" !in columns) st.execute("ALTER TABLE profiles ADD COLUMN pin_hash TEXT")
             // Added in 1.12.0: the character on a profile's picture.
             if ("avatar" !in columns) st.execute("ALTER TABLE profiles ADD COLUMN avatar TEXT")
+            // Added in 1.13.0: passkeys, recovery codes, and which sign-ins are browsers (told by name until then).
+            val deviceColumns = st.executeQuery("PRAGMA table_info(devices)").use { rs -> generateSequence { if (rs.next()) rs.getString("name") else null }.toSet() }
+            if ("web" !in deviceColumns) {
+                st.execute("ALTER TABLE devices ADD COLUMN web INTEGER NOT NULL DEFAULT 0")
+                st.execute("UPDATE devices SET web = 1 WHERE name = 'Web browser' OR name LIKE 'Web · %'")
+            }
+            st.execute(
+                """CREATE TABLE IF NOT EXISTS passkeys (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, public_key TEXT NOT NULL, sign_count INTEGER NOT NULL,
+                    transports TEXT NOT NULL, created_at INTEGER NOT NULL, last_used INTEGER NOT NULL)"""
+            )
+            st.execute("CREATE TABLE IF NOT EXISTS recovery_codes (hash TEXT PRIMARY KEY)")
         }
         synchronized(lock) {
             if (profiles().isEmpty()) createProfile("Me", DEFAULT_COLOR)
@@ -80,22 +102,23 @@ class Store(private val file: File) : AutoCloseable {
     // --- Devices (sign-ins) ---
 
     /** Signs a device in; returns the token it uses from now on. Only a hash of it is stored. */
-    fun addDevice(name: String, now: Long = System.currentTimeMillis()): Pair<Device, String> = synchronized(lock) {
+    fun addDevice(name: String, web: Boolean = false, now: Long = System.currentTimeMillis()): Pair<Device, String> = synchronized(lock) {
         val token = randomToken()
-        val device = Device(UUID.randomUUID().toString(), name.take(MAX_NAME), now, now)
-        conn.prepareStatement("INSERT INTO devices VALUES (?,?,?,?,?)").use {
+        val device = Device(UUID.randomUUID().toString(), name.ifBlank { "Device" }.take(MAX_NAME), now, now, web = web)
+        conn.prepareStatement("INSERT INTO devices (id, name, token_hash, created_at, last_seen, web) VALUES (?,?,?,?,?,?)").use {
             it.setString(1, device.id); it.setString(2, device.name); it.setString(3, hash(token))
-            it.setLong(4, now); it.setLong(5, now); it.executeUpdate()
+            it.setLong(4, now); it.setLong(5, now); it.setInt(6, if (web) 1 else 0); it.executeUpdate()
         }
         device to token
     }
 
     /** The device a token belongs to, or null. Marks it as seen. */
     fun deviceForToken(token: String, now: Long = System.currentTimeMillis()): Device? = synchronized(lock) {
-        val device = conn.prepareStatement("SELECT id, name, created_at, last_seen FROM devices WHERE token_hash = ?").use {
+        val device = conn.prepareStatement("SELECT id, name, created_at, last_seen, web FROM devices WHERE token_hash = ?").use {
             it.setString(1, hash(token))
-            it.executeQuery().use { rs -> if (rs.next()) Device(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4)) else null }
+            it.executeQuery().use { rs -> if (rs.next()) Device(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4), web = rs.getInt(5) == 1) else null }
         } ?: return null
+        if (device.web && now - device.lastSeen > WEB_IDLE_MS) { removeDevice(device.id); return null }
         // Don't write on every request: once a minute is plenty for "last seen".
         if (now - device.lastSeen > 60_000) {
             conn.prepareStatement("UPDATE devices SET last_seen = ? WHERE id = ?").use { it.setLong(1, now); it.setString(2, device.id); it.executeUpdate() }
@@ -103,15 +126,78 @@ class Store(private val file: File) : AutoCloseable {
         device
     }
 
-    fun devices(): List<Device> = synchronized(lock) {
-        conn.prepareStatement("SELECT id, name, created_at, last_seen FROM devices ORDER BY last_seen DESC").use {
-            it.executeQuery().use { rs -> buildList { while (rs.next()) add(Device(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4))) } }
+    fun devices(now: Long = System.currentTimeMillis()): List<Device> = synchronized(lock) {
+        conn.prepareStatement("DELETE FROM devices WHERE web = 1 AND last_seen < ?").use { it.setLong(1, now - WEB_IDLE_MS); it.executeUpdate() }
+        conn.prepareStatement("SELECT id, name, created_at, last_seen, web FROM devices ORDER BY last_seen DESC").use {
+            it.executeQuery().use { rs -> buildList { while (rs.next()) add(Device(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4), web = rs.getInt(5) == 1)) } }
         }
     }
+
+    fun isWeb(id: String): Boolean = devices().any { it.id == id && it.web }
 
     fun removeDevice(id: String): Boolean = synchronized(lock) {
         conn.prepareStatement("DELETE FROM devices WHERE id = ?").use { it.setString(1, id); it.executeUpdate() > 0 }
     }
+
+    // --- Passkeys and recovery codes ---
+
+    fun passkeys(): List<Passkey> = synchronized(lock) {
+        conn.prepareStatement("SELECT id, name, public_key, sign_count, transports, created_at, last_used FROM passkeys ORDER BY created_at").use {
+            it.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(
+                        Passkey(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5).split(',').filter(String::isNotEmpty), rs.getLong(6), rs.getLong(7))
+                    )
+                }
+            }
+        }
+    }
+
+    fun addPasskey(p: Passkey): Unit = synchronized(lock) {
+        conn.prepareStatement("INSERT INTO passkeys (id, name, public_key, sign_count, transports, created_at, last_used) VALUES (?,?,?,?,?,?,?)").use {
+            it.setString(1, p.id); it.setString(2, p.name.trim().take(MAX_NAME).ifEmpty { "Passkey" }); it.setString(3, p.publicKey); it.setLong(4, p.signCount)
+            it.setString(5, p.transports.joinToString(",")); it.setLong(6, p.createdAt); it.setLong(7, p.lastUsed); it.executeUpdate()
+        }
+    }
+
+    fun renamePasskey(id: String, name: String): Boolean = synchronized(lock) {
+        val clean = name.trim().take(MAX_NAME)
+        clean.isNotEmpty() && conn.prepareStatement("UPDATE passkeys SET name = ? WHERE id = ?").use { it.setString(1, clean); it.setString(2, id); it.executeUpdate() > 0 }
+    }
+
+    fun passkeyUsed(id: String, signCount: Long, now: Long = System.currentTimeMillis()): Unit = synchronized(lock) {
+        conn.prepareStatement("UPDATE passkeys SET sign_count = ?, last_used = ? WHERE id = ?").use { it.setLong(1, signCount); it.setLong(2, now); it.setString(3, id); it.executeUpdate() }
+    }
+
+    /** Removes a passkey, but never the last one while the password is off: that would lock everyone out. */
+    fun removePasskey(id: String): Boolean = synchronized(lock) {
+        if (passwordOff && passkeys().none { it.id != id && it.lastUsed > 0 }) return false
+        conn.prepareStatement("DELETE FROM passkeys WHERE id = ?").use { it.setString(1, id); it.executeUpdate() > 0 }
+    }
+
+    /** Replaces the recovery codes. Only their hashes are kept. */
+    fun newRecoveryCodes(): List<String> = synchronized(lock) {
+        val codes = List(RECOVERY_CODES) { RecoveryCodes.random() }
+        inTransaction {
+            conn.createStatement().use { it.executeUpdate("DELETE FROM recovery_codes") }
+            conn.prepareStatement("INSERT INTO recovery_codes (hash) VALUES (?)").use { for (c in codes) { it.setString(1, hash(c)); it.executeUpdate() } }
+        }
+        codes.map(RecoveryCodes::display)
+    }
+
+    fun recoveryCodesLeft(): Int = synchronized(lock) {
+        conn.createStatement().use { st -> st.executeQuery("SELECT COUNT(*) FROM recovery_codes").use { it.next(); it.getInt(1) } }
+    }
+
+    /** True once per code. */
+    fun useRecoveryCode(input: String): Boolean = synchronized(lock) {
+        conn.prepareStatement("DELETE FROM recovery_codes WHERE hash = ?").use { it.setString(1, hash(RecoveryCodes.normalize(input))); it.executeUpdate() > 0 }
+    }
+
+    /** Whether signing in with the password has been turned off on the web page. */
+    var passwordOff: Boolean
+        get() = meta("password_off") == "1"
+        set(off) = setMeta("password_off", if (off) "1" else null)
 
     // --- Profiles ---
 
@@ -330,6 +416,9 @@ class Store(private val file: File) : AutoCloseable {
     companion object {
         const val PAGE = 2_000
         const val MAX_NAME = 40
+        const val RECOVERY_CODES = 8
+        /** A browser that hasn't been used for 30 days has to sign in again. */
+        const val WEB_IDLE_MS = 30L * 24 * 60 * 60 * 1000
         const val DEFAULT_COLOR = 0xFF6B45E0
 
         private val random = SecureRandom()

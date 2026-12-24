@@ -230,5 +230,24 @@ dialog p { color: var(--muted); margin-bottom: 24px; }
   background: var(--surface-3); color: var(--on-bg); display: grid; place-items: center; box-shadow: 0 0 0 3px var(--surface);
 }
 .lock-badge svg, h3 svg { width: 16px; height: 16px; fill: currentColor; }
-.pin-row { display: grid; grid-template-columns: 160px 1fr; gap: 12px; }
-@media (max-width: 520px) { .pin-row { grid-template-columns: 1fr; } }
+
+/* Sign-in & security */
+.pin-field { max-width: 220px; }
+.signin .forms { margin-top: 28px; display: grid; gap: 12px; justify-items: center; }
+.signin .forms form { margin: 0; width: 100%; }
+.signin .big { padding: 16px 28px; font-size: 17px; display: inline-flex; gap: 10px; align-items: center; }
+button svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+.notice { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 24px; background: var(--primary-container); color: var(--on-primary-container); }
+.notice > div { flex: 1; min-width: 240px; }
+.notice p { font-size: 14px; margin-top: 2px; }
+.steps { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 4px; }
+.steps li { display: flex; align-items: center; gap: 14px; background: var(--surface-2); border-radius: var(--radius-m); padding: 10px 12px 10px 16px; min-height: 60px; }
+.steps .mark { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: var(--surface-3); }
+.steps .mark svg { width: 18px; height: 18px; fill: currentColor; }
+.steps .done .mark { background: var(--primary); color: var(--on-primary); }
+.codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; font: 600 16px/1.4 ui-monospace, "Roboto Mono", Menlo, Consolas, monospace; margin: 0 0 20px; padding: 0; list-style: none; }
+.codes li { background: var(--surface-2); border-radius: var(--radius-m); padding: 10px 14px; text-align: center; white-space: nowrap; }
+details summary { cursor: pointer; font-weight: 600; color: var(--primary); }
+details form { margin-top: 16px; }
+dialog .stack p { margin: 0; }
+@media (max-width: 520px) { header.top h1 { font-size: 20px; } header.top { gap: 8px; } header.top button, header.top a { padding: 10px 14px; white-space: nowrap; } }

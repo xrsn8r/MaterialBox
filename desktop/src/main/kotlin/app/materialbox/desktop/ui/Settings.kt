@@ -432,6 +432,8 @@ private fun AccountSection() {
         attempt { c.sync.devices() }.onSuccess { devices = it }
     }
     LaunchedEffect(state.profileId) { reload() }
+    val hasPasskey by c.sync.hasPasskey.collectAsState()
+    if (hasPasskey == false) PasskeyHint(state.server.orEmpty())
     Text(state.server?.removePrefix("https://").orEmpty(), fontWeight = FontWeight.SemiBold)
     Text(
         when {

@@ -1,5 +1,10 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.material3.AlertDialog
+import app.materialbox.data.sync.SyncException
+import app.materialbox.data.sync.SyncManager
+import java.awt.Desktop
+import java.net.URI
 import app.materialbox.data.attempt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,7 +85,7 @@ fun SignInForm() {
     fun run(block: suspend () -> Unit) {
         if (busy) return
         busy = true; error = null
-        scope.launch { attempt { block() }.onFailure { error = it.message ?: "Couldn't sign in" }; busy = false }
+        scope.launch { attempt { block() }.onFailure { error = it.message ?: "Couldn't sign in"; if ((it as? SyncException)?.code == 403) usePassword = false }; busy = false }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(server, { server = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Server") }, placeholder = { Text("sync.example.com") }, singleLine = true)
@@ -101,4 +106,33 @@ fun SignInForm() {
             }
         }
     }
+}
+
+private const val PASSKEY_WHY = "Sign in with your fingerprint, face or device PIN. The password will be removed in a future update."
+
+private fun openPasskeyPage(server: String) { runCatching { Desktop.getDesktop().browse(URI(SyncManager.passkeyPage(server))) } }
+
+/** Once a week until the account has a passkey: asks to set one up, on the server's web page. */
+@Composable
+internal fun PasskeyNotice() {
+    val c = LocalContainer.current
+    val ask by c.sync.askForPasskey.collectAsState(false)
+    val server = c.sync.state.collectAsState().value.server ?: return
+    if (!ask) return
+    fun close() { c.scope.launch { c.sync.askForPasskeyLater() } }
+    AlertDialog(
+        onDismissRequest = ::close,
+        title = { Text("Switch to a passkey") },
+        text = { Text("$PASSKEY_WHY\n\nYou set it up on your server's web page. This computer stays signed in.") },
+        confirmButton = { Button(onClick = { close(); openPasskeyPage(server) }) { Text("Set it up") } },
+        dismissButton = { TextButton(onClick = ::close) { Text("Later") } },
+    )
+}
+
+/** The same, in Settings, for as long as there's no passkey. */
+@Composable
+internal fun PasskeyHint(server: String) {
+    Text("Switch to a passkey", style = MaterialTheme.typography.titleMedium)
+    Hint(PASSKEY_WHY)
+    Button(onClick = { openPasskeyPage(server) }) { Text("Set it up") }
 }

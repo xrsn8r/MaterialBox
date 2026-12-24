@@ -1,5 +1,7 @@
 package app.materialbox.data.sync
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.NonCancellable
 import app.materialbox.data.attempt
@@ -73,9 +75,16 @@ class SyncManager(
     private val codecKey = longKey("sync_codec")
     private val profilesKey = stringKey("sync_profiles")
     private val askKey = booleanKey("sync_ask_profile")
+    private val passkeyLaterKey = longKey("sync_passkey_later")
 
     private val _state = MutableStateFlow(SyncAccount())
     val state: StateFlow<SyncAccount> = _state
+    private val _hasPasskey = MutableStateFlow<Boolean?>(null)
+    /** Whether the account has a passkey yet (the password is going to be removed). Null while that isn't known. */
+    val hasPasskey: StateFlow<Boolean?> = _hasPasskey
+    /** Whether to ask for one now: not for a week after "Later". */
+    val askForPasskey: Flow<Boolean> =
+        combine(_hasPasskey, store.data) { has, prefs -> has == false && System.currentTimeMillis() >= (prefs[passkeyLaterKey] ?: 0) }.distinctUntilChanged()
     private val lock = Mutex()
     private var pending: Job? = null
     private val api = SyncApi(http, json)
@@ -114,6 +123,49 @@ class SyncManager(
         val reply = api.call("POST", "$server/api/login", body = api.body(LoginBody.serializer(), LoginBody(password, deviceName())))
             .let { api.read(LoginReply.serializer(), it) }
         return finishSignIn(server, reply)
+    }
+
+    suspend fun askForPasskeyLater() = store.edit { it[passkeyLaterKey] = System.currentTimeMillis() + PASSKEY_LATER_MS }
+
+    /** Asked after a sync until there is a passkey; a server too old to know about them says nothing. */
+    private suspend fun checkPasskey(server: String) {
+        if (_hasPasskey.value == true) return
+        attempt { ways(server) }.onSuccess { _hasPasskey.value = it.passkeys }
+    }
+
+    private suspend fun ways(server: String): SignInWays = api.read(SignInWays.serializer(), api.call("GET", "$server/api/auth"))
+
+    /** How the account this device is signed in to can be confirmed. */
+    suspend fun signInWays(): SignInWays = ways(checkNotNull(_state.value.server))
+
+    // Passkeys. `ask` shows this device's own prompt: it gets the server's options and returns the answer, both as JSON.
+
+    private suspend fun startPasskey(url: String, token: String? = null): PasskeyStart = api.read(PasskeyStart.serializer(), api.call("POST", url, token))
+    private fun answer(text: String) = json.parseToJsonElement(text).jsonObject
+
+    /** Signs in with a passkey. Returns the profiles to choose from. */
+    suspend fun signInWithPasskey(serverInput: String, ask: suspend (String) -> String): List<SyncProfile> {
+        val server = normalizeServer(serverInput)
+        val ways = try { ways(server) } catch (e: SyncException) { throw if (e.code == 404) SyncException("Update your sync server to sign in with a passkey.") else e }
+        if (!ways.passkeys) throw SyncException("This account has no passkey yet. Sign in another way first, then add one.")
+        val start = startPasskey("$server/api/passkeys/login/start")
+        val body = PasskeyLoginBody(start.id, answer(ask(start.publicKey.toString())), deviceName(), web = false)
+        return finishSignIn(server, api.read(LoginReply.serializer(), api.call("POST", "$server/api/passkeys/login/finish", body = api.body(PasskeyLoginBody.serializer(), body))))
+    }
+
+    /** Adds a passkey made by this device. Throws with code [CONFIRM] when it has to be confirmed first that it's the owner. */
+    suspend fun addPasskey(ask: suspend (String) -> String) {
+        val start = api.read(PasskeyStart.serializer(), authed("POST", "/api/passkeys/add/start"))
+        val body = PasskeyAddBody(start.id, answer(ask(start.publicKey.toString())), deviceName().take(40))
+        authed("POST", "/api/passkeys/add/finish", api.body(PasskeyAddBody.serializer(), body))
+        _hasPasskey.value = true
+    }
+
+    suspend fun confirmOwner(password: String) { authed("POST", "/api/confirm", api.body(ConfirmBody.serializer(), ConfirmBody(password))) }
+
+    suspend fun confirmOwnerWithPasskey(ask: suspend (String) -> String) {
+        val start = startPasskey("${checkNotNull(_state.value.server)}/api/passkeys/login/start")
+        authed("POST", "/api/confirm/passkey", api.body(PasskeyConfirmBody.serializer(), PasskeyConfirmBody(start.id, answer(ask(start.publicKey.toString())))))
     }
 
     /** Asks the server for a sign-in code to show; approve it from a signed-in device. */
@@ -290,6 +342,7 @@ class SyncManager(
             prefs.remove(sinceProfileKey); prefs.remove(sinceAccountKey); prefs.remove(lastSyncKey); prefs.remove(profilesKey)
         }
         files.clear()
+        _hasPasskey.value = null
         _state.value = SyncAccount(server = _state.value.server)
     }
 
@@ -357,6 +410,7 @@ class SyncManager(
             syncScope(SyncScope.PROFILE, profile, sinceProfileKey)
             store.edit { it[lastSyncKey] = System.currentTimeMillis(); it[codecKey] = SyncCodec.VERSION }
             publish(store.data.first(), syncing = false, error = null)
+            _state.value.server?.let { server -> scope.launch { checkPasskey(server) } }
         } catch (e: SyncException) {
             if (e.message == UNAUTHORIZED) {
                 // Signed out from another device (or the server was reset): forget the sign-in.
@@ -452,6 +506,14 @@ class SyncManager(
         }
 
         /** Preference names that must never leave the phone (sign-in state). */
-        val PRIVATE_PREFS = setOf("sync_server", "sync_token", "sync_profile", "sync_profile_name", "sync_since_profile", "sync_since_account", "sync_last", "sync_profiles", "sync_ask_profile", "sync_codec")
+        val PRIVATE_PREFS = setOf("sync_server", "sync_token", "sync_profile", "sync_profile_name", "sync_since_profile", "sync_since_account", "sync_last", "sync_profiles", "sync_ask_profile", "sync_codec", "sync_passkey_later")
+        /** The HTTP status for "confirm it's you first". */
+        const val CONFIRM = 428
+        private const val PASSKEY_LATER_MS = 7 * 24 * 3600_000L
+
+        /** The page to set up a passkey on (it opens at the right place after signing in). */
+        fun passkeyPage(server: String) = "$server/#security"
+        /** The page to approve a device's sign-in code on. */
+        fun approvePage(server: String) = "$server/#pair"
     }
 }

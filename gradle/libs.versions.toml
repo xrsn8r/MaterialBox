@@ -1,4 +1,5 @@
 [versions]
+credentials = "1.6.0"
 # The one list of versions for all three builds: the Android app, desktop/ and server/.
 # Stable releases at least two weeks old. Dependabot proposes updates (.github/dependabot.yml).
 agp = "9.5.3"
@@ -30,6 +31,9 @@ sqlite = "3.54.1.0"
 slf4j = "2.0.20"
 
 [libraries]
+androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+androidx-credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
+webauthn-server = { module = "com.yubico:webauthn-server-core", version = "2.10.1" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }

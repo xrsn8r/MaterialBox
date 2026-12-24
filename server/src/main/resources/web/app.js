@@ -1,98 +1,16 @@
-// MaterialBox web: manage profiles, each profile's addons, and signed-in devices.
+// MaterialBox web: manage profiles, each profile's addons, signed-in devices and how you sign in.
 // Everything goes through this server's /api; addon manifests are fetched straight from the addon.
 // Text from the server or addons is only ever set with textContent (never as HTML).
 "use strict";
 
 import { CHARACTERS, character } from "./characters.js";
+import { TOKEN_KEY, Unauthorized, ago, api, confirmDialog, el, hex, icon, toast } from "./lib.js";
+import { owner, securityCard, signInForms, switchNotice } from "./security.js";
 
 const COLORS = [0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF7C6F00];
-const TOKEN_KEY = "mb_token";
 const app = document.getElementById("app");
 
-const state = { profiles: [], selected: null, overview: null, devices: [], manifests: new Map(), tab: "profile", lib: null };
-
-// ---------- helpers ----------
-
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === "class") node.className = v;
-    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-    else if (k === "text") node.textContent = v;
-    else if (k === "style") node.style.cssText = v;
-    else node.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of children.flat()) if (c != null && c !== false) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  return node;
-}
-
-const ICONS = {
-  delete: "M7 21q-.8 0-1.4-.6T5 19V6H4V4h5V3h6v1h5v2h-1v13q0 .8-.6 1.4T17 21zm2-4h2V8H9zm4 0h2V8h-2z",
-  lock: "M6 22q-.8 0-1.4-.6T4 20V10q0-.8.6-1.4T6 8h1V6q0-2.1 1.5-3.5T12 1q2.1 0 3.5 1.5T17 6v2h1q.8 0 1.4.6T20 10v10q0 .8-.6 1.4T18 22zm6-5q.8 0 1.4-.6T14 15q0-.8-.6-1.4T12 13q-.8 0-1.4.6T10 15q0 .8.6 1.4T12 17M9 8h6V6q0-1.3-.9-2.1T12 3q-1.3 0-2.1.9T9 6z",
-  logout: "M5 21q-.8 0-1.4-.6T3 19V5q0-.8.6-1.4T5 3h7v2H5v14h7v2zm11-4-1.4-1.4 2.6-2.6H9v-2h8.2l-2.6-2.6L16 7l5 5z",
-};
-function icon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", ICONS[name]);
-  svg.append(path);
-  return svg;
-}
-
-const hex = (argb) => "#" + (Number(argb) & 0xffffff).toString(16).padStart(6, "0");
-
-function toast(text) {
-  const t = document.getElementById("toast");
-  t.textContent = text;
-  t.classList.add("show");
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove("show"), 3000);
-}
-
-function confirmDialog(title, text, ok = "Delete") {
-  const d = document.getElementById("confirm");
-  document.getElementById("confirm-title").textContent = title;
-  document.getElementById("confirm-text").textContent = text;
-  document.getElementById("confirm-ok").textContent = ok;
-  d.returnValue = "";
-  d.showModal();
-  return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true }));
-}
-
-function ago(ms) {
-  const s = (Date.now() - ms) / 1000;
-  if (s < 60) return "just now";
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, secs] of [["day", 86400], ["hour", 3600], ["minute", 60]]) {
-    if (s >= secs) return rtf.format(-Math.floor(s / secs), unit);
-  }
-}
-
-// ---------- API ----------
-
-class Unauthorized extends Error {}
-
-async function api(method, path, body) {
-  const token = localStorage.getItem(TOKEN_KEY);
-  const res = await fetch("/api" + path, {
-    method,
-    headers: {
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (res.status === 401 && path !== "/login") throw new Unauthorized();
-  if (!res.ok) {
-    let msg = "Something went wrong (" + res.status + ")";
-    try { msg = (await res.json()).error || msg; } catch {}
-    throw new Error(msg);
-  }
-  return res.status === 204 ? null : res.json();
-}
+const state = { profiles: [], selected: null, overview: null, devices: [], security: null, manifests: new Map(), tab: "profile", lib: null };
 
 async function guarded(fn) {
   try {
@@ -130,41 +48,28 @@ function provides(m) {
 
 // ---------- screens ----------
 
-function renderSignIn(error = "") {
-  const pw = el("input", { type: "password", autocomplete: "current-password", required: true, id: "pw" });
-  const err = el("p", { class: "error", text: error });
-  const btn = el("button", { class: "filled", type: "submit", text: "Sign in" });
-  const form = el("form", {
-    class: "stack",
-    onsubmit: async (e) => {
-      e.preventDefault();
-      btn.disabled = true; err.textContent = "";
-      try {
-        const r = await api("POST", "/login", { password: pw.value, deviceName: "Web browser" });
-        localStorage.setItem(TOKEN_KEY, r.token);
-        await loadAll();
-      } catch (e2) {
-        err.textContent = e2.message === "Wrong password" ? "That password isn't right." : e2.message;
-        btn.disabled = false; pw.select();
-      }
-    },
-  }, el("label", { class: "field", for: "pw" }, "Account password", pw), err, btn);
+async function renderSignIn(error = "") {
+  const forms = el("div", { class: "forms" });
   app.replaceChildren(el("section", { class: "signin" },
     el("img", { class: "logo", src: "icon.svg", alt: "" }),
     el("h1", { text: "MaterialBox" }),
     el("p", { class: "muted", text: "Manage your profiles, their addons, library and settings." }),
-    form));
-  pw.focus();
+    forms));
+  await signInForms(forms, error, (login) => { localStorage.setItem(TOKEN_KEY, login.token); return loadAll(); });
 }
 
 async function loadAll() {
   await guarded(async () => {
-    const [profiles, devices] = await Promise.all([api("GET", "/profiles"), api("GET", "/devices")]);
+    const [profiles, devices, security] = await Promise.all([api("GET", "/profiles"), api("GET", "/devices"), api("GET", "/security")]);
     state.profiles = profiles;
     state.devices = devices;
+    state.security = security;
     if (!profiles.some((p) => p.id === state.selected)) state.selected = profiles[0]?.id ?? null;
     await loadOverview();
     renderMain();
+    // Sent here by a notice in an app.
+    const at = ["#security", "#pair"].find((h) => h === location.hash);
+    if (at) { history.replaceState(null, "", location.pathname); document.getElementById(at.slice(1))?.scrollIntoView(); }
   });
 }
 
@@ -186,10 +91,13 @@ function renderMain() {
       el("h1", { text: "MaterialBox" }),
       el("a", { class: "filled button", href: "watch/", text: "Watch" }),
       el("button", { class: "outlined", onclick: signOut, text: "Sign out" })),
+    switchNotice(state.security),
     el("h2", { class: "section-title", text: "Profiles" }),
     profilesGrid(),
     profile ? profileHeader(profile) : null,
     ...(profile ? tabContent(profile) : []),
+    el("h2", { class: "section-title", id: "security", text: "Sign-in & security" }),
+    securityCard(state.security, loadAll, guarded),
     el("h2", { class: "section-title", text: "Account" }),
     accountCard(),
     el("h2", { class: "section-title", text: "Signed-in devices" }),
@@ -270,15 +178,14 @@ function profileCard(p) {
 
 function pinSection(p) {
   const pin = el("input", { type: "password", inputmode: "numeric", pattern: "[0-9]{4}", maxlength: "4", autocomplete: "off", id: "pin", placeholder: "4 digits" });
-  const pw = el("input", { type: "password", autocomplete: "current-password", id: "pin-pw" });
   const err = el("p", { class: "error" });
   pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
   const send = async (value) => {
     err.textContent = "";
     if (value !== null && !/^[0-9]{4}$/.test(value)) { err.textContent = "A PIN is 4 digits."; return; }
-    if (!pw.value) { err.textContent = "Enter the account password."; return; }
     try {
-      const updated = await api("POST", `/profiles/${encodeURIComponent(p.id)}/pin`, { password: pw.value, pin: value });
+      const updated = await owner(() => api("POST", `/profiles/${encodeURIComponent(p.id)}/pin`, { pin: value }));
+      if (!updated) return;
       Object.assign(p, updated, { locked: !!updated.locked });
       renderMain();
       toast(value === null ? "PIN removed" : `${p.name} is locked with a PIN`);
@@ -291,11 +198,9 @@ function pinSection(p) {
     el("div", {},
       el("h3", { class: "row", style: "gap:8px" }, icon("lock"), p.locked ? "Locked with a PIN" : "PIN lock"),
       el("p", { class: "small muted", style: "margin-top:4px", text: p.locked
-        ? "Devices ask for this PIN before opening the profile. Changing or removing it needs the account password."
-        : "Ask for a 4-digit PIN before this profile can be opened on a device. Setting it needs the account password." })),
-    el("div", { class: "pin-row" },
-      el("label", { class: "field", for: "pin" }, p.locked ? "New PIN" : "PIN", pin),
-      el("label", { class: "field", for: "pin-pw" }, "Account password", pw)),
+        ? "Devices ask for this PIN before opening the profile. You'll be asked to confirm it's you to change or remove it."
+        : "Ask for a 4-digit PIN before this profile can be opened on a device." })),
+    el("label", { class: "field pin-field", for: "pin" }, p.locked ? "New PIN" : "PIN", pin),
     err,
     el("div", { class: "row" },
       el("button", { class: "tonal", onclick: () => send(pin.value), text: p.locked ? "Change PIN" : "Set PIN" }),
@@ -462,46 +367,13 @@ function settingsCard(p) {
 }
 
 function accountCard() {
-  const cur = el("input", { type: "password", autocomplete: "current-password", id: "pw-cur", required: true });
-  const nw = el("input", { type: "password", autocomplete: "new-password", id: "pw-new", minlength: "12", required: true });
-  const again = el("input", { type: "password", autocomplete: "new-password", id: "pw-again", required: true });
-  const others = el("input", { type: "checkbox", id: "pw-others", checked: true });
-  const err = el("p", { class: "error" });
-  const btn = el("button", { class: "filled", type: "submit", text: "Change password" });
-  const form = el("form", {
-    class: "stack",
-    onsubmit: async (e) => {
-      e.preventDefault();
-      err.textContent = "";
-      if (nw.value.length < 12) { err.textContent = "Use at least 12 characters."; return; }
-      if (nw.value !== again.value) { err.textContent = "The new passwords don't match."; return; }
-      btn.disabled = true;
-      try {
-        await api("POST", "/password", { current: cur.value, new: nw.value, signOutOthers: others.checked });
-        form.reset();
-        toast(others.checked ? "Password changed. Other devices were signed out." : "Password changed");
-        await loadAll();
-      } catch (e2) {
-        if (e2 instanceof Unauthorized) return guarded(() => { throw e2; });
-        err.textContent = e2.message;
-      }
-      btn.disabled = false;
-    },
-  },
-  el("label", { class: "field", for: "pw-cur" }, "Current password", cur),
-  el("label", { class: "field", for: "pw-new" }, "New password (12+ characters)", nw),
-  el("label", { class: "field", for: "pw-again" }, "New password again", again),
-  el("label", { class: "check", for: "pw-others" }, others, "Sign out every other device"),
-  err, el("div", { class: "row" }, btn));
-
   const backupBtn = el("button", { class: "tonal", text: "Download backup" });
   backupBtn.addEventListener("click", () => guarded(async () => {
     backupBtn.disabled = true;
     try {
-      const res = await fetch("/api/backup", { headers: { Authorization: "Bearer " + localStorage.getItem(TOKEN_KEY) } });
-      if (res.status === 401) throw new Unauthorized();
-      if (!res.ok) throw new Error("Couldn't make a backup");
-      const url = URL.createObjectURL(await res.blob());
+      const file = await owner(() => api("GET", "/backup", undefined, "blob"));
+      if (!file) return;
+      const url = URL.createObjectURL(file);
       const a = el("a", { href: url, download: `materialbox-${new Date().toISOString().slice(0, 10)}.db` });
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -527,7 +399,7 @@ function accountCard() {
           code.disabled = true;
           pairBtn.textContent = `Sign in “${info.deviceName}”`;
         } else {
-          await api("POST", "/pair/approve", { code: found });
+          if (await owner(() => api("POST", "/pair/approve", { code: found }).then(() => true)) !== true) { pairBtn.disabled = false; return; }
           toast("Device signed in");
           pairForm.reset(); found = null; code.disabled = false; pairBtn.textContent = "Find device";
           await loadAll();
@@ -544,12 +416,9 @@ function accountCard() {
   pairErr, el("div", { class: "row" }, pairBtn));
 
   return el("section", { class: "card" },
-    el("h3", { text: "Sign in a device" }),
-    el("p", { class: "small muted", style: "margin:4px 0 16px", text: "On a TV or computer, choose “Sign in with a code”, then enter the code it shows. Only approve devices you own." }),
+    el("h3", { id: "pair", text: "Sign in a device" }),
+    el("p", { class: "small muted", style: "margin:4px 0 16px", text: "On a phone, TV or computer, choose “Sign in with a code”, then enter the code it shows. Only approve devices you own." }),
     pairForm,
-    el("h3", { style: "margin-top:28px", text: "Password" }),
-    el("p", { class: "small muted", style: "margin:4px 0 16px", text: "Once changed here, the password in the server's .env file no longer works (see the server guide to reset it)." }),
-    form,
     el("h3", { style: "margin-top:28px", text: "Backup" }),
     el("p", { class: "small muted", style: "margin:4px 0 16px", text: "A copy of everything on the server: profiles, libraries and addons. The server also keeps a week of nightly backups." }),
     backupBtn);
@@ -663,7 +532,7 @@ function devicesCard() {
         class: "icon-btn", title: "Sign out", "aria-label": "Sign out " + d.name,
         onclick: async () => {
           if (d.current) return signOut();
-          const ok = await confirmDialog(`Sign out ${d.name}?`, "It stops syncing until it signs in again with the password.", "Sign out");
+          const ok = await confirmDialog(`Sign out ${d.name}?`, "It stops syncing until it signs in again.", "Sign out");
           if (!ok) return;
           await guarded(async () => { await api("DELETE", `/devices/${encodeURIComponent(d.id)}`); await loadAll(); toast("Signed out"); });
         },
