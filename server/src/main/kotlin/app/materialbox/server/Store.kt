@@ -99,6 +99,8 @@ class Store(private val file: File) : AutoCloseable {
                     transports TEXT NOT NULL, created_at INTEGER NOT NULL, last_used INTEGER NOT NULL)"""
             )
             st.execute("CREATE TABLE IF NOT EXISTS recovery_codes (hash TEXT PRIMARY KEY)")
+            // Added in 1.15.0: the queue MB Music shares between a profile's devices.
+            st.execute("CREATE TABLE IF NOT EXISTS shared_queues (profile_id TEXT PRIMARY KEY, host TEXT, queue TEXT NOT NULL, state TEXT NOT NULL)")
         }
         synchronized(lock) {
             if (profiles().isEmpty()) createProfile("Me", DEFAULT_COLOR)
@@ -252,8 +254,27 @@ class Store(private val file: File) : AutoCloseable {
         inTransaction {
             conn.prepareStatement("DELETE FROM records WHERE profile_id IN (?, ?)").use { it.setString(1, id); it.setString(2, musicScope(id)); it.executeUpdate() }
             conn.prepareStatement("DELETE FROM profiles WHERE id = ?").use { it.setString(1, id); it.executeUpdate() }
+            saveSharedQueue(id, null)
         }
         true
+    }
+
+    // --- Connect (see MusicLive) ---
+
+    /** What a profile's devices play together, sealed by them. [host] is the device that plays it. */
+    class SharedQueue(val host: String?, val queue: String, val state: String)
+
+    fun sharedQueue(profile: String): SharedQueue? = synchronized(lock) {
+        conn.prepareStatement("SELECT host, queue, state FROM shared_queues WHERE profile_id = ?").use {
+            it.setString(1, profile); it.executeQuery().use { rs -> if (rs.next()) SharedQueue(rs.getString(1), rs.getString(2), rs.getString(3)) else null }
+        }
+    }
+
+    fun saveSharedQueue(profile: String, shared: SharedQueue?): Unit = synchronized(lock) {
+        if (shared == null) conn.prepareStatement("DELETE FROM shared_queues WHERE profile_id = ?").use { it.setString(1, profile); it.executeUpdate() }
+        else conn.prepareStatement("INSERT OR REPLACE INTO shared_queues (profile_id, host, queue, state) VALUES (?,?,?,?)").use {
+            it.setString(1, profile); it.setString(2, shared.host); it.setString(3, shared.queue); it.setString(4, shared.state); it.executeUpdate()
+        }
     }
 
     // --- Sync ---

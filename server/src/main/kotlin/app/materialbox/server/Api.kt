@@ -86,7 +86,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class RecoveryCodeList(val codes: List<String>)
 @Serializable data class ConfirmPassword(val password: String)
 
-const val SERVER_VERSION = "1.14.0"
+const val SERVER_VERSION = "1.15.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -107,7 +107,7 @@ object Limits {
  * browser) also needs a fresh confirmation: signing in or answering /api/confirm within
  * [CONFIRMED_MS], or the answer is 428.
  */
-fun Application.module(store: Store, password: String, pairing: Pairing = Pairing(), live: Live = Live(store), relay: Relay = Relay(), domain: String? = null) {
+fun Application.module(store: Store, password: String, pairing: Pairing = Pairing(), live: Live = Live(store), music: MusicLive = MusicLive(store), relay: Relay = Relay(), domain: String? = null) {
     val passkeys = Passkeys(store, domain)
     val confirmed = ConcurrentHashMap<String, Long>()
     // Compare hashes so the check takes the same time whatever was typed. A password changed on the
@@ -129,6 +129,8 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
         respond(PRECONDITION_REQUIRED, ApiError("Confirm it's you first"))
         return true
     }
+    /** Ends every live connection of a device that's signed out. */
+    suspend fun kick(device: String) { live.kick(device); music.kick(device) }
     val jsonFormat = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     install(ContentNegotiation) { json(jsonFormat) }
@@ -282,7 +284,7 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                         require(req.new.length <= 200) { "That password is too long" }
                         store.setMeta(PASSWORD_META, Passwords.hash(req.new))
                         if (req.signOutOthers) {
-                            store.devices().filter { it.id != call.deviceId() }.forEach { live.kick(it.id) }
+                            store.devices().filter { it.id != call.deviceId() }.forEach { kick(it.id) }
                             store.removeDevicesExcept(call.deviceId())
                         }
                         call.respond(HttpStatusCode.NoContent)
@@ -306,6 +308,10 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                 // Live connection for the remote, Play on TV and Watch Together (see Live).
                 webSocket("/live") {
                     live.serve(call.deviceId(), this)
+                }
+                // The same for MB Music's Connect (see MusicLive).
+                webSocket("/music/live") {
+                    music.serve(call.deviceId(), call.request.queryParameters["profile"].orEmpty(), this)
                 }
 
                 // Signing in: passkeys, recovery codes and turning the password off.
@@ -360,7 +366,7 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                 }
 
                 post("/logout") {
-                    live.kick(call.deviceId())
+                    kick(call.deviceId())
                     store.removeDevice(call.deviceId())
                     call.respond(HttpStatusCode.NoContent)
                 }
@@ -370,7 +376,7 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                     call.respond(store.devices().map { it.copy(current = it.id == me) })
                 }
                 delete("/devices/{id}") {
-                    live.kick(call.parameters["id"]!!)
+                    kick(call.parameters["id"]!!)
                     if (store.removeDevice(call.parameters["id"]!!)) call.respond(HttpStatusCode.NoContent)
                     else call.respond(HttpStatusCode.NotFound, ApiError("No such device"))
                 }
@@ -390,7 +396,8 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                     if (p != null) call.respond(p) else call.respond(HttpStatusCode.NotFound, ApiError("No such profile"))
                 }
                 delete("/profiles/{id}") {
-                    if (store.deleteProfile(call.parameters["id"]!!)) call.respond(HttpStatusCode.NoContent)
+                    val id = call.parameters["id"]!!
+                    if (store.deleteProfile(id)) { music.clear(id); call.respond(HttpStatusCode.NoContent) }
                     else call.respond(HttpStatusCode.Conflict, ApiError("Can't delete that profile"))
                 }
 
@@ -472,6 +479,7 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                     val id = call.parameters["profile"]!!
                     if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@delete }
                     store.clear(musicScope(id))
+                    music.clear(id)
                     call.respond(HttpStatusCode.NoContent)
                 }
             }

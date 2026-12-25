@@ -176,3 +176,6 @@ with the path of a file you copied to the server. What was there before is kept 
 - [MB Music](https://github.com/xrsn8r/MaterialBox-Music) syncs through the same account and profiles, in a space of its
   own. It encrypts everything on the device, so the server can't read it. When one of its devices approves another, the
   key passes through here sealed for the new device only. It needs server 1.14.0 or later.
+- MB Music's **Connect** keeps one queue for all of a profile's devices, over a live connection at `/api/music/live`. The
+  server remembers the latest queue and which device plays it, and passes requests between devices. What's in the queue
+  is encrypted too. The music itself never goes through here. It needs server 1.15.0 or later.
