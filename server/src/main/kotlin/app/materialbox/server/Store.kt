@@ -44,6 +44,12 @@ data class Passkey(
 const val ACCOUNT_SCOPE = "_account"
 
 /**
+ * Where a profile's music (the MB Music app) is kept: apart from its films and series, so neither app
+ * ever downloads the other's. The app encrypts these records itself; the server can't read them.
+ */
+fun musicScope(profile: String) = "$profile/music"
+
+/**
  * Everything the server keeps, in one SQLite file. Writes are serialised (one account, a handful of
  * devices), so a single connection guarded by a lock is plenty.
  */
@@ -244,7 +250,7 @@ class Store(private val file: File) : AutoCloseable {
     fun deleteProfile(id: String): Boolean = synchronized(lock) {
         if (profiles().size <= 1 || profile(id) == null) return false
         inTransaction {
-            conn.prepareStatement("DELETE FROM records WHERE profile_id = ?").use { it.setString(1, id); it.executeUpdate() }
+            conn.prepareStatement("DELETE FROM records WHERE profile_id IN (?, ?)").use { it.setString(1, id); it.setString(2, musicScope(id)); it.executeUpdate() }
             conn.prepareStatement("DELETE FROM profiles WHERE id = ?").use { it.setString(1, id); it.executeUpdate() }
         }
         true
@@ -299,6 +305,11 @@ class Store(private val file: File) : AutoCloseable {
         val more = rows.size > limit
         // A full page hands back the last seq in it, so the next call continues from there.
         SyncResult(if (more) page.last().first else currentSeq(), page.map { it.second }, more)
+    }
+
+    /** Removes everything in [scope]. */
+    fun clear(scope: String): Unit = synchronized(lock) {
+        conn.prepareStatement("DELETE FROM records WHERE profile_id = ?").use { it.setString(1, scope); it.executeUpdate() }
     }
 
     /** One record of [scope], or null if it was never written. */

@@ -45,7 +45,7 @@ class Passkeys(private val store: Store, domain: String?, private val clock: () 
     private val rp: RelyingParty = RelyingParty.builder()
         .identity(RelyingPartyIdentity.builder().id(this.domain).name("MaterialBox").build())
         .credentialRepository(Repository())
-        .origins((if (this.domain == "localhost") setOf("http://localhost", "https://localhost") else setOf("https://${this.domain}")) + AndroidApp.ORIGIN)
+        .origins((if (this.domain == "localhost") setOf("http://localhost", "https://localhost") else setOf("https://${this.domain}")) + AndroidApp.origins)
         // Only while developing: a real address has exactly one origin.
         .allowOriginPort(this.domain == "localhost")
         .build()

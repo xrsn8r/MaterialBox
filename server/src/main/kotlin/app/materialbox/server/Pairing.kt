@@ -9,7 +9,7 @@ import java.util.Base64
  * typing the password on it. Pending codes live only in memory and last [TTL_MS].
  */
 class Pairing(private val clock: () -> Long = System::currentTimeMillis) {
-    class Pending(val code: String, val secret: String, val deviceName: String, val web: Boolean, val expiresAt: Long) {
+    class Pending(val code: String, val secret: String, val deviceName: String, val web: Boolean, val expiresAt: Long, /** A public key of the waiting device, for handing it a secret the server can't read. */ val key: String? = null) {
         @Volatile var approved: LoginResponse? = null
     }
 
@@ -17,13 +17,13 @@ class Pairing(private val clock: () -> Long = System::currentTimeMillis) {
     private val bySecret = HashMap<String, Pending>()
     private val random = SecureRandom()
 
-    @Synchronized fun start(deviceName: String, web: Boolean = false): Pending {
+    @Synchronized fun start(deviceName: String, web: Boolean = false, key: String? = null): Pending {
         purge()
         require(byCode.size < MAX_PENDING) { "Too many sign-in codes waiting; try again in a few minutes" }
         var code: String
         do { code = (1..CODE_LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("") } while (code in byCode)
         val secret = ByteArray(32).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
-        val p = Pending(code, secret, deviceName.ifBlank { "Device" }.take(60), web, clock() + TTL_MS)
+        val p = Pending(code, secret, deviceName.ifBlank { "Device" }.take(60), web, clock() + TTL_MS, key)
         byCode[code] = p; bySecret[secret] = p
         return p
     }

@@ -322,6 +322,47 @@ class ServerTest {
         assertEquals(HttpStatusCode.NotFound, client.post("/api/pair/approve") { bearerAuth(phone.token); contentType(ContentType.Application.Json); setBody(PairApprove(start.code)) }.status)
     }
 
+    /** The approving device can pass a secret on; the server only carries it, once. */
+    @Test fun approvingCanPassASealedSecretOn() = withServer { client, _ ->
+        val phone = client.login().body<LoginResponse>()
+        suspend fun send(path: String, body: Any, token: String? = null) = client.post(path) { token?.let { bearerAuth(it) }; contentType(ContentType.Application.Json); setBody(body) }
+        val start = send("/api/pair/start", PairStart("PC", key = "public")).body<PairCode>()
+        assertEquals("public", send("/api/pair/lookup", PairApprove(start.code), phone.token).body<PairInfo>().key)
+        assertEquals(HttpStatusCode.BadRequest, send("/api/pair/approve", PairApprove(start.code, "x".repeat(1_001)), phone.token).status)
+        assertEquals(HttpStatusCode.NoContent, send("/api/pair/approve", PairApprove(start.code, "sealed"), phone.token).status)
+        assertEquals("sealed", send("/api/pair/poll", PairPoll(start.secret)).body<LoginResponse>().box)
+        assertEquals(HttpStatusCode.Gone, send("/api/pair/poll", PairPoll(start.secret)).status)
+        assertEquals(HttpStatusCode.BadRequest, send("/api/pair/start", PairStart("PC", key = "x".repeat(1_001))).status)
+    }
+
+    /** MB Music shares the account and its profiles, but neither app sees the other's records. */
+    @Test fun musicHasItsOwnSpaceInAProfile() = withServer { client, store ->
+        val t = client.login().body<LoginResponse>(); val me = t.profiles.single().id
+        suspend fun music(req: SyncRequest) = client.post("/api/music/sync") { bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(req) }
+        client.sync(t.token, SyncRequest(me, 0, listOf(SyncRecord("watchlist", "tt1", JsonPrimitive("film"), 1_000))))
+        val first = music(SyncRequest(me, 0, listOf(SyncRecord("liked", "a", JsonPrimitive("sealed"), 1_000)))).body<SyncResponse>()
+        assertEquals(listOf("a"), first.changes.map { it.key })
+        assertEquals(listOf("tt1"), client.sync(t.token, SyncRequest(me, 0)).changes.map { it.key })
+        // An older change loses, a newer one wins.
+        assertEquals(emptyList(), music(SyncRequest(me, first.seq, listOf(SyncRecord("liked", "a", JsonPrimitive("old"), 900)))).body<SyncResponse>().changes)
+        assertEquals(JsonPrimitive("new"), music(SyncRequest(me, first.seq, listOf(SyncRecord("liked", "a", JsonPrimitive("new"), 1_100)))).body<SyncResponse>().changes.single().value)
+
+        assertEquals(HttpStatusCode.NotFound, music(SyncRequest("nobody", 0)).status)
+        assertEquals(HttpStatusCode.NotFound, music(SyncRequest(ACCOUNT_SCOPE, 0)).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/api/music/sync") { contentType(ContentType.Application.Json); setBody(SyncRequest(me, 0)) }.status)
+
+        // Starting over empties the music only.
+        assertEquals(HttpStatusCode.NoContent, client.delete("/api/music/$me") { bearerAuth(t.token) }.status)
+        assertTrue(music(SyncRequest(me, 0)).body<SyncResponse>().changes.isEmpty())
+        assertEquals(1, client.sync(t.token, SyncRequest(me, 0)).changes.size)
+
+        // A deleted profile takes its music along.
+        val other = store.createProfile("Other", 0)
+        music(SyncRequest(other.id, 0, listOf(SyncRecord("liked", "b", JsonPrimitive("x"), 1_000))))
+        store.deleteProfile(other.id)
+        assertTrue(store.sync(musicScope(other.id), 0, emptyList()).changes.isEmpty())
+    }
+
     @Test fun signInCodesExpire() {
         var now = 1_000L
         val pairing = Pairing { now }

@@ -90,18 +90,23 @@ class PasskeyTest {
     }
 
     /** Android signs with the app's certificate instead of an address, and adds fields browsers don't. */
-    @Test fun thePhoneAppUsesThemToo() = withServer { site, store ->
-        val links = site.http.get("/.well-known/assetlinks.json").body<JsonArray>().single().jsonObject.getValue("target").jsonObject
-        assertEquals("app.materialbox", links.getValue("package_name").jsonPrimitive.content)
-        val certificate = links.getValue("sha256_cert_fingerprints").jsonArray.single().jsonPrimitive.content.split(":").map { it.toInt(16).toByte() }.toByteArray()
-        val hash = Base64.getUrlEncoder().withoutPadding().encodeToString(certificate)
+    @Test fun thePhoneAppsUseThemToo() = withServer { site, store ->
+        val links = site.http.get("/.well-known/assetlinks.json").body<JsonArray>().map { it.jsonObject.getValue("target").jsonObject }
+        assertEquals(listOf("app.materialbox", "app.materialbox.music"), links.map { it.getValue("package_name").jsonPrimitive.content })
         val t = site.password().body<LoginResponse>().token
-        val phone = SoftPasskey(DOMAIN, origin = "android:apk-key-hash:$hash")
-        assertEquals(HttpStatusCode.NoContent, site.add(phone, t).status)
-        assertEquals(HttpStatusCode.OK, site.signIn(phone).status)
+        // One passkey, made in either app, signs in to both.
+        val origins = links.map { app ->
+            val certificate = app.getValue("sha256_cert_fingerprints").jsonArray.single().jsonPrimitive.content.split(":").map { it.toInt(16).toByte() }.toByteArray()
+            "android:apk-key-hash:" + Base64.getUrlEncoder().withoutPadding().encodeToString(certificate)
+        }
+        for (origin in origins) {
+            val phone = SoftPasskey(DOMAIN, origin = origin)
+            assertEquals(HttpStatusCode.NoContent, site.add(phone, t).status)
+            assertEquals(HttpStatusCode.OK, site.signIn(phone).status)
+        }
         // Any other app is refused.
         assertEquals(HttpStatusCode.BadRequest, site.add(SoftPasskey(DOMAIN, origin = "android:apk-key-hash:" + "A".repeat(43)), t).status)
-        assertEquals(1, store.passkeys().size)
+        assertEquals(2, store.passkeys().size)
     }
 
     @Test fun onlyTheRightPasskeyForThisSiteWorksAndOnlyOnce() = withServer { site, _ ->

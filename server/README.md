@@ -170,6 +170,9 @@ with the path of a file you copied to the server. What was there before is kept 
 - Signing in gives a device a token; only a hash of each token is stored, and any device can be signed out
   individually. For passkeys the server stores only their public half. Recovery codes are stored as hashes.
 - Password, code and PIN guesses are limited for each visitor, so nobody can lock you out by guessing.
-- `/.well-known/assetlinks.json` tells Android that the MaterialBox app may use this server's passkeys.
+- `/.well-known/assetlinks.json` tells Android that MaterialBox and MB Music may use this server's passkeys.
 - Sync is per profile (plus an account-wide area for addons): each change carries the time it
   was made, the newest change wins, and devices fetch whatever changed since they last synced.
+- [MB Music](https://github.com/xrsn8r/MaterialBox-Music) syncs through the same account and profiles, in a space of its
+  own. It encrypts everything on the device, so the server can't read it. When one of its devices approves another, the
+  key passes through here sealed for the new device only. It needs server 1.14.0 or later.

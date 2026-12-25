@@ -56,7 +56,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 
 @Serializable data class LoginRequest(val password: String, val deviceName: String = "Device", val web: Boolean = false)
-@Serializable data class LoginResponse(val token: String, val deviceId: String, val profiles: List<Profile>)
+@Serializable data class LoginResponse(val token: String, val deviceId: String, val profiles: List<Profile>, /** What the approving device passed on, sealed for this one. */ val box: String? = null)
 @Serializable data class ProfileRequest(val name: String? = null, val color: Long? = null, val avatar: String? = null)
 @Serializable data class SyncRequest(val profile: String, val since: Long = 0, val changes: List<SyncRecord> = emptyList())
 @Serializable data class SyncResponse(val seq: Long, val changes: List<SyncRecord>, val more: Boolean)
@@ -67,11 +67,11 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class PinChange(val pin: String? = null)
 @Serializable data class PinCheck(val pin: String)
 @Serializable data class PasswordChange(val current: String, val new: String, val signOutOthers: Boolean = true)
-@Serializable data class PairStart(val deviceName: String = "Device", val web: Boolean = false)
+@Serializable data class PairStart(val deviceName: String = "Device", val web: Boolean = false, val key: String? = null)
 @Serializable data class PairCode(val code: String, val secret: String, val expiresInSeconds: Long, val intervalSeconds: Int)
 @Serializable data class PairPoll(val secret: String)
-@Serializable data class PairApprove(val code: String)
-@Serializable data class PairInfo(val deviceName: String)
+@Serializable data class PairApprove(val code: String, val box: String? = null)
+@Serializable data class PairInfo(val deviceName: String, val key: String? = null)
 @Serializable data class ProfileOverview(val addons: List<String>, val counts: Map<String, Int>)
 
 /** What the sign-in pages and apps need to know before anyone has signed in. */
@@ -86,7 +86,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class RecoveryCodeList(val codes: List<String>)
 @Serializable data class ConfirmPassword(val password: String)
 
-const val SERVER_VERSION = "1.13.0"
+const val SERVER_VERSION = "1.14.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -94,6 +94,8 @@ object Limits {
     const val MAX_KIND = 40
     const val MAX_KEY = 512
     const val MAX_VALUE_CHARS = 64 * 1024
+    /** The key and the sealed secret two devices exchange while pairing. */
+    const val MAX_HANDOVER = 1_000
 }
 
 /**
@@ -192,7 +194,10 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
 
             rateLimit(RateLimitName("pair")) {
                 post("/pair/start") {
-                    val p = call.receive<PairStart>().let { pairing.start(it.deviceName, it.web) }
+                    val p = call.receive<PairStart>().let {
+                        require((it.key?.length ?: 0) <= Limits.MAX_HANDOVER) { "That key is too long" }
+                        pairing.start(it.deviceName, it.web, it.key)
+                    }
                     call.respond(PairCode(Pairing.display(p.code), p.secret, Pairing.TTL_MS / 1000, 3))
                 }
                 post("/pair/poll") {
@@ -226,12 +231,14 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                     post("/pair/lookup") {
                         val p = pairing.find(call.receive<PairApprove>().code)
                         if (p == null) call.respond(HttpStatusCode.NotFound, ApiError("No device is waiting with that code"))
-                        else call.respond(PairInfo(p.deviceName))
+                        else call.respond(PairInfo(p.deviceName, p.key))
                     }
                     post("/pair/approve") {
                         // A browser's sign-in expires; it mustn't be able to quietly make itself one that doesn't.
                         if (store.isWeb(call.deviceId()) && call.needsConfirming()) return@post
-                        val ok = pairing.approve(call.receive<PairApprove>().code) { p -> signIn(p.deviceName, p.web, confirm = false) }
+                        val req = call.receive<PairApprove>()
+                        require((req.box?.length ?: 0) <= Limits.MAX_HANDOVER) { "That's too long to pass on" }
+                        val ok = pairing.approve(req.code) { p -> signIn(p.deviceName, p.web, confirm = false).copy(box = req.box) }
                         if (ok) call.respond(HttpStatusCode.NoContent)
                         else call.respond(HttpStatusCode.NotFound, ApiError("No device is waiting with that code"))
                     }
@@ -450,6 +457,22 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                     validate(req, jsonFormat)
                     val result = store.sync(req.profile, req.since, req.changes)
                     call.respond(SyncResponse(result.seq, result.changes, result.more))
+                }
+
+                // The same for the MB Music app, in a space of its own (see musicScope).
+                post("/music/sync") {
+                    val req = call.receive<SyncRequest>()
+                    if (store.profile(req.profile) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@post }
+                    validate(req, jsonFormat)
+                    val result = store.sync(musicScope(req.profile), req.since, req.changes)
+                    call.respond(SyncResponse(result.seq, result.changes, result.more))
+                }
+                // Starting over, when the key to what's there is lost.
+                delete("/music/{profile}") {
+                    val id = call.parameters["profile"]!!
+                    if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@delete }
+                    store.clear(musicScope(id))
+                    call.respond(HttpStatusCode.NoContent)
                 }
             }
         }
