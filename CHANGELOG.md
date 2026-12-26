@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.27.1: the small window plays on
+
+- **Leaving the app:** on a busy phone, a video could pause by itself on its way into the small window. It now plays on.
+- **Turning the screen off** with the small window open no longer pauses either. Closing the window still does.
+
 ## 1.27.0: no more password
 
 - **Signing in:** the password is gone from the apps, the web page and the server. You sign in with a passkey, a recovery code, or a code from a device that's already signed in.

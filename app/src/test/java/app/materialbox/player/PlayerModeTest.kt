@@ -16,6 +16,8 @@ import app.materialbox.ui.LocalAppContainer
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -89,5 +91,14 @@ class PlayerModeTest {
     @Test fun swipeDownFromTopEdgeIsLeftToTheShade() {
         swipeFraction(Offset(0.35f, 0.02f), Offset(0.35f, 0.95f))
         assertEquals(false, watchViewShown())
+    }
+
+    @Test fun tellsAClosedWindowFromABusyPhone() {
+        val pip = PipWindow()
+        assertFalse("Stopped on the way in", pip.stopped()); pip.resumed(); assertFalse(pip.changed(true, stopped = false))
+        assertFalse("Stopped with the window there", pip.stopped()); pip.resumed()
+        assertFalse("The screen went off", pip.stopped()); assertTrue("Closed", pip.changed(false, stopped = true)); assertFalse("Only once", pip.stopped())
+        pip.changed(true, stopped = false); assertFalse(pip.changed(false, stopped = false)); assertTrue("Closed, told before it stopped", pip.stopped())
+        pip.changed(true, stopped = false); assertFalse("Opened up", pip.changed(false, stopped = false)); pip.resumed(); assertFalse("Left later on", pip.stopped())
     }
 }
