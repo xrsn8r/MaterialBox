@@ -94,6 +94,18 @@ class DesktopTest {
         assertTrue(end.subtitlesOff)
     }
 
+    @Test fun signingInAsksForThePhonesCode() {
+        val c = AppContainer(tmp())
+        val scene = androidx.compose.ui.ImageComposeScene(900, 640) {
+            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides c) {
+                app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) { androidx.compose.material3.Surface { app.materialbox.desktop.ui.Welcome {} } }
+            }
+        }
+        val image = scene.render()
+        System.getenv("MB_SHOTS")?.let { java.io.File(it, "pc-signin.png").writeBytes(image.encodeToData()!!.bytes) }
+        scene.close()
+    }
+
     /** Two desktop installs signed in to a real server (MB_E2E_SERVER) share progress. */
     @Test fun twoComputersShareProgressThroughTheServer(): Unit = runBlocking {
         val server = System.getenv("MB_E2E_SERVER") ?: return@runBlocking
@@ -106,11 +118,13 @@ class DesktopTest {
             a.sync.signIn(server, password)
             a.sync.syncNow()
 
-            // The second computer signs in with a code that the first approves.
+            // The second computer signs in with a code that the first shows. It works once.
             val b = AppContainer(tmp())
-            val code = b.sync.startCodeSignIn(server)
-            a.sync.approveDeviceCode(code.code)
-            assertNotNull(b.sync.pollCodeSignIn(code))
+            val code = a.sync.offerCode()
+            assertTrue("wrong" in runCatching { b.sync.signInWithCode(server, "AAAA-AAAA") }.exceptionOrNull()!!.message!!)
+            assertTrue(b.sync.signInWithCode(server, code.code.lowercase().replace("-", "")).isNotEmpty())
+            assertTrue(a.sync.awaitTyped(code).isNotBlank())
+            assertTrue("wrong" in runCatching { b.sync.signInWithCode(server, code.code) }.exceptionOrNull()!!.message!!)
             b.sync.syncNow()
             assertEquals(300_000, b.library.resumePosition(show.id, "tvdb:1:1:3"))
             assertEquals(ThemeMode.DARK, b.settings.themeMode.first())

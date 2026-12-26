@@ -30,11 +30,13 @@ import java.io.IOException
 @Serializable internal data class ConfirmBody(val password: String)
 @Serializable internal data class PairStartBody(val deviceName: String)
 @Serializable internal data class PairCodeReply(val code: String, val secret: String, val expiresInSeconds: Long, val intervalSeconds: Int)
+@Serializable internal data class PairOfferBody(val direct: Boolean)
+@Serializable internal data class PairClaimBody(val code: String, val deviceName: String)
 @Serializable internal data class PairSecretBody(val secret: String)
 @Serializable internal data class PairCodeBody(val code: String)
 @Serializable internal data class PairInfoReply(val deviceName: String)
 
-/** A code this device is showing, waiting for a signed-in device to approve it. */
+/** A code this device is showing: to be approved on a signed-in device, or typed on a new one. */
 data class SignInCode(val server: String, val code: String, val secret: String, val expiresAt: Long, val intervalMs: Long)
 
 @Serializable internal data class LoginReply(val token: String, val deviceId: String, val profiles: List<SyncProfile>)

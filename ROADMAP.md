@@ -6,7 +6,7 @@ self-hosted sync server. Ideas for later:
 ## Sign-in
 
 - Removing the password, once passkeys have proven themselves. New servers then need a first-time setup code instead.
-- Passkeys inside the Windows app and on the TV; for now those sign in with a code.
+- Passkeys on the TV; for now it signs in with a code.
 
 ## Web version
 

@@ -204,6 +204,40 @@ class SyncManager(
         throw SyncException(CODE_EXPIRED)
     }
 
+    /** A code for this signed-in device to show. Typing it on a new device signs that one in, once. */
+    suspend fun offerCode(): SignInCode {
+        val server = checkNotNull(_state.value.server)
+        val reply = try { api.read(PairCodeReply.serializer(), authed("POST", "/api/pair/offer", api.body(PairOfferBody.serializer(), PairOfferBody(direct = true)))) } catch (e: SyncException) { throw tooOld(e) }
+        return SignInCode(server, reply.code, reply.secret, System.currentTimeMillis() + reply.expiresInSeconds * 1000, reply.intervalSeconds * 1000L)
+    }
+
+    /** Waits until somebody typed the offered [code] and returns the name of their device. Throws once it has expired. */
+    suspend fun awaitTyped(code: SignInCode): String {
+        while (System.currentTimeMillis() < code.expiresAt) {
+            delay(code.intervalMs)
+            val (status, text) = attempt { api.raw("POST", code.server + "/api/pair/offered", store.data.first()[tokenKey], api.body(PairSecretBody.serializer(), PairSecretBody(code.secret))) }.getOrNull() ?: continue
+            when (status) {
+                200 -> return api.read(PairInfoReply.serializer(), text).deviceName
+                202, 429 -> continue
+                410 -> break
+                else -> throw api.failure(status, text)
+            }
+        }
+        throw SyncException(CODE_EXPIRED)
+    }
+
+    /** Signs in with the code [typed] from a phone's screen. Returns the profiles to choose from. */
+    suspend fun signInWithCode(serverInput: String, typed: String): List<SyncProfile> {
+        val server = normalizeServer(serverInput)
+        val reply = try {
+            api.read(PairCodeReply.serializer(), api.call("POST", "$server/api/pair/claim", body = api.body(PairClaimBody.serializer(), PairClaimBody(typed, deviceName()))))
+        } catch (e: SyncException) { throw tooOld(e) }
+        // MB Music's codes also wait for that phone, for as long as it shows them.
+        return awaitCodeSignIn(SignInCode(server, reply.code, reply.secret, System.currentTimeMillis() + 60_000, reply.intervalSeconds * 1000L))
+    }
+
+    private fun tooOld(e: SyncException) = if (e.code == 404) SyncException("Update your sync server first, then try again.") else e
+
     /** The name of the device waiting with [code] (approve it with [approveDeviceCode]). */
     suspend fun lookupDeviceCode(code: String): String =
         api.read(PairInfoReply.serializer(), authed("POST", "/api/pair/lookup", api.body(PairCodeBody.serializer(), PairCodeBody(code)))).deviceName

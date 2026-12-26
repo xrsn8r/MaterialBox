@@ -117,7 +117,9 @@ recovery codes, turn off the password. On an Android phone the app can add the f
 Add a passkey on each phone and computer you use, unless your password manager already shares them.
 
 - **Phone:** the app signs in with a passkey, or with a code.
-- **TV and Windows:** choose **Sign in with a code** on the device. It shows a code like `ABCD-EFGH` for 10 minutes.
+- **Windows:** the phone shows a code (Settings → Accounts → **Sign in a device**, or in MB Music Settings → Sync →
+  **Add a device**). Type it on the PC. It works once, for 5 minutes, so only type it on a device you own.
+- **TV:** choose **Sign in with a code** on the device. It shows a code like `ABCD-EFGH` for 10 minutes.
   Enter it on a signed-in phone (Settings → Accounts → **Sign in a device**) or on the web page under **Account → Sign
   in a device**. Only approve a code you can see on your own device.
 - **Browsers** are signed out after 30 days without use. The apps stay signed in.

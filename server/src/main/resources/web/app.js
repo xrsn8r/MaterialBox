@@ -85,7 +85,8 @@ async function selectProfile(id) {
 
 function renderMain() {
   const profile = state.profiles.find((p) => p.id === state.selected);
-  app.replaceChildren(
+  // replaceChildren would write a missing part out as "null".
+  app.replaceChildren(...[
     el("header", { class: "top" },
       el("img", { src: "icon.svg", alt: "" }),
       el("h1", { text: "MaterialBox" }),
@@ -102,7 +103,7 @@ function renderMain() {
     accountCard(),
     el("h2", { class: "section-title", text: "Signed-in devices" }),
     devicesCard(),
-  );
+  ].filter(Boolean));
 }
 
 /** A profile's picture: its character, or the first letter of its name, on its colour. */

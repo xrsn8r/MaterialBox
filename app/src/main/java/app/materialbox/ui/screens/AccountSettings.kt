@@ -404,9 +404,15 @@ private fun ApproveDeviceDialog(onDismiss: () -> Unit, onApproved: () -> Unit) {
     var deviceName by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // A computer takes a code from this phone; a TV shows its own, which is easier than typing there.
+    var typing by remember { mutableStateOf(false) }
+    if (!typing) {
+        OfferCodeDialog(onDismiss, onApproved, onType = { typing = true })
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(deviceName?.let { "Sign in $it?" } ?: "Sign in a device") },
+        title = { Text(deviceName?.let { "Sign in $it?" } ?: "Enter its code") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (deviceName == null) {
@@ -445,6 +451,38 @@ private fun ApproveDeviceDialog(onDismiss: () -> Unit, onApproved: () -> Unit) {
             ) { Text(if (deviceName == null) "Find device" else "Sign in") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Shows a code to type on a computer, and says so once it was. A new one replaces it when it expires. */
+@Composable
+internal fun OfferCodeDialog(onDismiss: () -> Unit, onSignedIn: () -> Unit, onType: () -> Unit) {
+    val sync = LocalAppContainer.current.sync
+    val server = remember { sync.state.value.server?.removePrefix("https://").orEmpty() }
+    var code by remember { mutableStateOf<String?>(null) }
+    var device by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        while (device == null && error == null) attempt { sync.offerCode().let { code = it.code; sync.awaitTyped(it) } }
+            .onSuccess { device = it; onSignedIn() }
+            .onFailure { code = null; if (it.message != SyncManager.CODE_EXPIRED) error = it.message ?: "Couldn't get a code" }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (device != null) "Signed in" else "Sign in a device") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (device != null) Text("$device now has your profiles, addons and progress.", style = MaterialTheme.typography.bodyMedium)
+                else if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                else {
+                    Text("On your computer, enter $server and this code:", style = MaterialTheme.typography.bodyMedium)
+                    Text(code ?: "\u2026", style = MaterialTheme.typography.displaySmall, letterSpacing = 2.sp, maxLines = 1)
+                    Text("It works once, for five minutes. Only type it on a device you own.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = onType) { Text("My TV shows a code") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(if (device != null) "Done" else "Close") } },
     )
 }
 

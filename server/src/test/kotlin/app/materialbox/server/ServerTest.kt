@@ -322,6 +322,43 @@ class ServerTest {
         assertEquals(HttpStatusCode.NotFound, client.post("/api/pair/approve") { bearerAuth(phone.token); contentType(ContentType.Application.Json); setBody(PairApprove(start.code)) }.status)
     }
 
+    @Test fun aCodeShownByThePhoneSignsANewDeviceInOnce() = withServer { client, _ ->
+        val phone = client.login().body<LoginResponse>()
+        suspend fun send(path: String, body: Any, token: String? = null) = client.post(path) { token?.let { bearerAuth(it) }; contentType(ContentType.Application.Json); setBody(body) }
+        assertEquals(HttpStatusCode.Unauthorized, send("/api/pair/offer", PairOffer()).status)
+        val first = send("/api/pair/offer", PairOffer(), phone.token).body<PairCode>(); val offer = send("/api/pair/offer", PairOffer(), phone.token).body<PairCode>()
+        assertEquals(HttpStatusCode.Accepted, send("/api/pair/offered", PairPoll(offer.secret), phone.token).status)
+        assertEquals(HttpStatusCode.BadRequest, send("/api/pair/claim", PairClaim(first.code, "PC")).status, "Replaced by the second")
+
+        val claim = send("/api/pair/claim", PairClaim(offer.code.replace("-", "").lowercase(), "PC")).body<PairCode>()
+        val pc = send("/api/pair/poll", PairPoll(claim.secret)).body<LoginResponse>()
+        assertEquals(HttpStatusCode.OK, client.get("/api/profiles") { bearerAuth(pc.token) }.status)
+        assertEquals("PC", send("/api/pair/offered", PairPoll(offer.secret), phone.token).body<PairInfo>().deviceName)
+        // Nobody else hears about it, and it can't be used again.
+        assertEquals(HttpStatusCode.Gone, send("/api/pair/offered", PairPoll(offer.secret), pc.token).status)
+        assertEquals(HttpStatusCode.BadRequest, send("/api/pair/claim", PairClaim(offer.code, "Another")).status)
+        assertEquals(HttpStatusCode.Gone, send("/api/pair/poll", PairPoll(claim.secret)).status)
+    }
+
+    /** MB Music's code: the phone first seals its key for whoever typed it. */
+    @Test fun aCodeCanWaitForThePhoneToPassItsKeyOn() = withServer { client, _ ->
+        val phone = client.login().body<LoginResponse>()
+        suspend fun send(path: String, body: Any, token: String? = null) = client.post(path) { token?.let { bearerAuth(it) }; contentType(ContentType.Application.Json); setBody(body) }
+        val offer = send("/api/pair/offer", PairOffer(direct = false), phone.token).body<PairCode>()
+        val claim = send("/api/pair/claim", PairClaim(offer.code, "PC", "public")).body<PairCode>()
+        assertEquals(HttpStatusCode.Accepted, send("/api/pair/poll", PairPoll(claim.secret)).status)
+        assertEquals("public", send("/api/pair/offered", PairPoll(offer.secret), phone.token).body<PairInfo>().key)
+        assertEquals(HttpStatusCode.NoContent, send("/api/pair/approve", PairApprove(offer.code, "sealed"), phone.token).status)
+        assertEquals("sealed", send("/api/pair/poll", PairPoll(claim.secret)).body<LoginResponse>().box)
+    }
+
+    @Test fun aSignedOutPhonesCodeStopsWorking() = withServer { client, _ ->
+        val phone = client.login().body<LoginResponse>()
+        val offer = client.post("/api/pair/offer") { bearerAuth(phone.token); contentType(ContentType.Application.Json); setBody(PairOffer()) }.body<PairCode>()
+        client.post("/api/logout") { bearerAuth(phone.token) }
+        assertEquals(HttpStatusCode.BadRequest, client.post("/api/pair/claim") { contentType(ContentType.Application.Json); setBody(PairClaim(offer.code)) }.status)
+    }
+
     /** The approving device can pass a secret on; the server only carries it, once. */
     @Test fun approvingCanPassASealedSecretOn() = withServer { client, _ ->
         val phone = client.login().body<LoginResponse>()
@@ -366,6 +403,9 @@ class ServerTest {
     @Test fun signInCodesExpire() {
         var now = 1_000L
         val pairing = Pairing { now }
+        val o = pairing.offer("phone", direct = true)
+        now += Pairing.OFFER_MS
+        assertNull(pairing.offered(o.secret, "phone")); assertNull(pairing.claim(o.code, "PC", false, null) { error("expired") })
         val p = pairing.start("TV")
         assertTrue(pairing.find(p.code) != null)
         now += Pairing.TTL_MS

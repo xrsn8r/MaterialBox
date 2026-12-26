@@ -31,6 +31,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.materialbox.MaterialBoxApp
 import app.materialbox.data.ThemeMode
 import app.materialbox.tv.TvPasskeyDialog
+import app.materialbox.ui.screens.OfferCodeDialog
 import app.materialbox.ui.screens.SignInForm
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
@@ -127,6 +128,36 @@ class PasskeyUiTest {
             assertEquals(true, sync.hasPasskey.value)
             compose.onNodeWithText("Get codes").performClick()
             assertTrue(opened.single().endsWith("/#security"))
+        } finally { runBlocking { sync.signOut() }; server.stop(0) }
+    }
+
+    /** The phone's code for a computer: shown, replaced when it expires, and gone once it was typed. */
+    @Test fun showsACodeForAComputer() {
+        var offers = 0; var typed = false
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/api/") { ex ->
+                val (status, text) = when (ex.requestURI.path) {
+                    "/api/login" -> 200 to """{"token":"t","deviceId":"d","profiles":[{"id":"a","name":"Alex","color":1}]}"""
+                    "/api/pair/offer" -> { offers++; 200 to """{"code":"${if (offers == 1) "ABCD-EFGH" else "JKMN-PQRS"}","secret":"s$offers","expiresInSeconds":300,"intervalSeconds":1}""" }
+                    "/api/pair/offered" -> if (typed) 200 to """{"deviceName":"Desk PC"}""" else if (offers == 1) 410 to "{}" else 202 to "{}"
+                    else -> 200 to """{"seq":0,"changes":[],"more":false}"""
+                }
+                ex.sendResponseHeaders(status, text.toByteArray().size.toLong()); ex.responseBody.use { it.write(text.toByteArray()) }
+            }
+            start()
+        }
+        val sync = ApplicationProvider.getApplicationContext<MaterialBoxApp>().container.sync
+        try {
+            runBlocking { sync.signIn("http://127.0.0.1:${server.address.port}", "x") }
+            var signedIn = 0
+            show { OfferCodeDialog({}, { signedIn++ }, {}) }
+            fun wait(text: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            wait("JKMN-PQRS")
+            shot("offer-code", rootWith("JKMN-PQRS"))
+            typed = true
+            wait("Desk PC now has")
+            assertEquals(1, signedIn)
+            compose.onNodeWithText("Done").assertIsDisplayed()
         } finally { runBlocking { sync.signOut() }; server.stop(0) }
     }
 

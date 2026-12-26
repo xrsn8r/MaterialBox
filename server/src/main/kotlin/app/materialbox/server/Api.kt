@@ -69,6 +69,8 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class PasswordChange(val current: String, val new: String, val signOutOthers: Boolean = true)
 @Serializable data class PairStart(val deviceName: String = "Device", val web: Boolean = false, val key: String? = null)
 @Serializable data class PairCode(val code: String, val secret: String, val expiresInSeconds: Long, val intervalSeconds: Int)
+@Serializable data class PairOffer(val direct: Boolean = true)
+@Serializable data class PairClaim(val code: String, val deviceName: String = "Device", val key: String? = null)
 @Serializable data class PairPoll(val secret: String)
 @Serializable data class PairApprove(val code: String, val box: String? = null)
 @Serializable data class PairInfo(val deviceName: String, val key: String? = null)
@@ -86,7 +88,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class RecoveryCodeList(val codes: List<String>)
 @Serializable data class ConfirmPassword(val password: String)
 
-const val SERVER_VERSION = "1.15.0"
+const val SERVER_VERSION = "1.16.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -101,7 +103,7 @@ object Limits {
 /**
  * The HTTP API. Everything except /api/health and the ways of signing in needs
  * `Authorization: Bearer <token>`, where the token comes from signing in with a passkey, a recovery
- * code, a code approved on another device or (until it's turned off) the account password.
+ * code, a code shown or approved on another device or (until it's turned off) the account password.
  *
  * What could take over the account or empty it (backups, PINs, passkeys, approving devices from a
  * browser) also needs a fresh confirmation: signing in or answering /api/confirm within
@@ -130,7 +132,7 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
         return true
     }
     /** Ends every live connection of a device that's signed out. */
-    suspend fun kick(device: String) { live.kick(device); music.kick(device) }
+    suspend fun kick(device: String) { pairing.withdraw(device); live.kick(device); music.kick(device) }
     val jsonFormat = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     install(ContentNegotiation) { json(jsonFormat) }
@@ -152,6 +154,11 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
         // Asking for sign-in codes, checking on one, and passkeys: generous, since a waiting TV checks every few seconds.
         register(RateLimitName("pair")) {
             rateLimiter(limit = 40, refillPeriod = 1.minutes)
+            requestKey { call -> call.visitor() }
+        }
+        // Codes typed from another device's screen: 10 a minute per visitor.
+        register(RateLimitName("claim")) {
+            rateLimiter(limit = 10, refillPeriod = 1.minutes)
             requestKey { call -> call.visitor() }
         }
         // Profile PIN guesses: 10 a minute per visitor.
@@ -219,12 +226,34 @@ fun Application.module(store: Store, password: String, pairing: Pairing = Pairin
                     call.respond(signIn(req.deviceName, web = req.web, confirm = true))
                 }
                 authenticate("device") {
+                    // A code for this device to show, which signs in whoever types it on a new one.
+                    post("/pair/offer") {
+                        if (store.isWeb(call.deviceId()) && call.needsConfirming()) return@post
+                        val o = pairing.offer(call.deviceId(), call.receive<PairOffer>().direct)
+                        call.respond(PairCode(Pairing.display(o.code), o.secret, Pairing.OFFER_MS / 1000, 2))
+                    }
+                    post("/pair/offered") {
+                        val o = pairing.offered(call.receive<PairPoll>().secret, call.deviceId())
+                        val taker = o?.taker
+                        if (o == null) call.respond(HttpStatusCode.Gone, ApiError("This code has expired"))
+                        else if (taker == null) call.respond(HttpStatusCode.Accepted, ApiError("Waiting for the code to be typed"))
+                        else call.respond(PairInfo(taker.deviceName, taker.key))
+                    }
                     post("/confirm/passkey") {
                         val req = call.receive<PasskeyFinish>()
                         passkeys.finishSignIn(req.id, req.credential)
                         confirmed[call.deviceId()] = System.currentTimeMillis()
                         call.respond(HttpStatusCode.NoContent)
                     }
+                }
+            }
+            rateLimit(RateLimitName("claim")) {
+                post("/pair/claim") {
+                    val req = call.receive<PairClaim>()
+                    require((req.key?.length ?: 0) <= Limits.MAX_HANDOVER) { "That key is too long" }
+                    val p = pairing.claim(req.code, req.deviceName, web = false, req.key) { signIn(it.deviceName, it.web, confirm = false) }
+                    if (p == null) call.respond(HttpStatusCode.BadRequest, ApiError("That code is wrong or has expired"))
+                    else call.respond(PairCode(Pairing.display(p.code), p.secret, Pairing.TTL_MS / 1000, 1))
                 }
             }
             rateLimit(RateLimitName("pin")) {

@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.26.0: sign in your PC from your phone
+
+- **Windows:** your phone now shows the code and you type it on the PC. Open **Settings → Accounts → Sign in a device**.
+  It works once, for five minutes. The password and passkey messages are gone from the Windows app.
+- **Server:** this needs server 1.16.0, so update your server first.
+- **Server page:** it no longer says "null" at the top once your password is turned off.
+
 ## 1.25.5: a light edge
 
 - **Navigation bar:** the bar, its buttons and the small player have a thin light outline, so they stand out from what's
