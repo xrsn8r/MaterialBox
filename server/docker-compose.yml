@@ -15,6 +15,9 @@ services:
       dockerfile: server/Dockerfile
     restart: unless-stopped
     env_file: .env
+    environment:
+      MB_COVERS: http://covers:8080
+    networks: [default, covers]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
@@ -40,7 +43,30 @@ services:
       server:
         condition: service_healthy
 
+  # Optional: finds moving album covers for MB Music. Turn it on with COMPOSE_PROFILES=covers in .env.
+  # Only the server above can reach it. A fixed version of
+  # https://github.com/m8tec/apple-music-animated-artworks, so it only changes together with this file.
+  covers:
+    <<: *logs
+    profiles: [covers]
+    image: ghcr.io/m8tec/apple-music-animated-artworks@sha256:c4056c49c1fd8ae6f54513bea13f34668500a43b33023ba05371c042937e4413
+    restart: unless-stopped
+    environment:
+      DATABASE_FILE_PATH: /app/data/cache.db
+      CACHE_FILE_PATH: /app/data/cache_database.json
+      METADATA_RESOLUTION_CACHE_FILE_PATH: /app/data/cache_metadata_resolution.json
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    networks: [covers]
+    volumes:
+      - covers-data:/app/data
+
+networks:
+  covers:
+
 volumes:
+  covers-data:
   materialbox-data:
   caddy-data:
   caddy-config:

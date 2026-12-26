@@ -1,5 +1,6 @@
 package app.materialbox.server
 
+import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.websocket.webSocket
 import io.ktor.server.websocket.timeout
@@ -85,7 +86,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class RecoveryCodeList(val codes: List<String>)
 @Serializable data class ConfirmCode(val code: String)
 
-const val SERVER_VERSION = "1.17.0"
+const val SERVER_VERSION = "1.18.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -106,7 +107,7 @@ object Limits {
  * browser) also needs a fresh confirmation: signing in or answering /api/confirm within
  * [CONFIRMED_MS], or the answer is 428.
  */
-fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = Live(store), music: MusicLive = MusicLive(store), relay: Relay = Relay(), domain: String? = null) {
+fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = Live(store), music: MusicLive = MusicLive(store), relay: Relay = Relay(), covers: Covers = Covers(null), domain: String? = null) {
     val passkeys = Passkeys(store, domain)
     val confirmed = ConcurrentHashMap<String, Long>()
     /** Signs a new device in. Whoever just proved who they are doesn't have to do it again right away. */
@@ -456,6 +457,18 @@ fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = 
                     validate(req, jsonFormat)
                     val result = store.sync(musicScope(req.profile), req.since, req.changes)
                     call.respond(SyncResponse(result.seq, result.changes, result.more))
+                }
+                // An album's moving cover, when the cover finder runs here (see Covers).
+                get("/music/cover") {
+                    val asked = call.request.queryParameters
+                    try {
+                        val found = covers.find(asked["artist"].orEmpty(), asked["album"].orEmpty())
+                        if (found == null) call.respond(HttpStatusCode.NotFound, ApiError("No moving cover")) else call.respond(found)
+                    } catch (_: Covers.NotRunning) {
+                        call.respond(HttpStatusCode.ServiceUnavailable, ApiError("The cover finder isn't running on this server"))
+                    } catch (_: IOException) {
+                        call.respond(HttpStatusCode.BadGateway, ApiError("The cover finder isn't answering right now"))
+                    }
                 }
                 // Starting over, when the key to what's there is lost.
                 delete("/music/{profile}") {

@@ -100,6 +100,30 @@ and streams come straight from your addons to the browser, not through this serv
 The player uses [Mediabunny](https://mediabunny.dev) and its AC-3 extension, under the Mozilla Public License 2.0; the
 licence is next to the files in `src/main/resources/web/watch/lib`. The only change is the import path in `ac3.js`.
 
+## Moving covers for MB Music
+
+MB Music can show an album's moving cover on the album's page and in the player. A small extra container finds them:
+[Apple Music Animated Artworks](https://github.com/m8tec/apple-music-animated-artworks), made by someone else. It's off
+unless you turn it on:
+
+```bash
+echo 'COMPOSE_PROFILES=covers' >> ~/materialbox/server/.env && ~/materialbox/server/update.sh
+```
+
+Then turn on **Moving covers** in MB Music, under Settings → Covers and lyrics. It needs server 1.18.0 or later.
+
+- It reads Apple Music's public web pages, which isn't an official service. Apple's terms may not allow it, and it can stop
+  working at any time. Only some albums have a moving cover.
+- Only devices signed in to this server can use it, through the server itself. It isn't reachable from outside.
+- Unlike what MB Music syncs, the artist and album names it's asked about can be read on this server, and it remembers them.
+  The clips go straight from Apple to your device.
+
+To turn it off, remove that line from `.env`, then:
+
+```bash
+cd ~/materialbox/server && docker compose rm -sf covers && docker compose up -d
+```
+
 ## The web page
 
 Open `https://<your domain>` in any browser and sign in. For each profile:
