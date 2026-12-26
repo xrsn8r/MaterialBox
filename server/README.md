@@ -107,7 +107,7 @@ MB Music can show an album's moving cover on the album's page and in the player.
 unless you turn it on:
 
 ```bash
-echo 'COMPOSE_PROFILES=covers' >> ~/materialbox/server/.env && ~/materialbox/server/update.sh
+printf '\nCOMPOSE_PROFILES=covers\n' >> ~/materialbox/server/.env && ~/materialbox/server/update.sh
 ```
 
 Then turn on **Moving covers** in MB Music, under Settings → Covers and lyrics. It needs server 1.18.0 or later.
