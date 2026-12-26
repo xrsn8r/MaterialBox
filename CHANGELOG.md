@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.25.5: a light edge
+
+- **Navigation bar:** the bar, its buttons and the small player have a thin light outline, so they stand out from what's
+  behind them.
+
 ## 1.25.4: a centred icon
 
 - **App icon:** the play symbol sat slightly to the right, and the shape around it leaned. Both are centred now, on the

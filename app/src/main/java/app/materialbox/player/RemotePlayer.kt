@@ -246,7 +246,7 @@ private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeSta
         modifier = modifier.fillMaxWidth().height(64.dp).then(
             if (glass) Modifier.clip(shape)
                 .hazeBlur(HazeInput.Sources(hazeState!!), HazeMaterials.thin(glassTint()))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f), shape)
             else Modifier
         ),
     ) {

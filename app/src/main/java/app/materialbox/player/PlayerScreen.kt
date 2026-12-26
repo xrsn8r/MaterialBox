@@ -339,7 +339,7 @@ fun PlayerScreen(
         val miniCard = MaterialTheme.colorScheme.surfaceContainerHigh
         // Frosted glass behind the mini-player card, like the nav bar.
         val glass = appHaze != null && Build.VERSION.SDK_INT >= 36
-        val miniOutline = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        val miniOutline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
 
         Box(Modifier.fillMaxSize()) {
             // Black strip behind the status bar in the watch view (gone in fullscreen and mini).
