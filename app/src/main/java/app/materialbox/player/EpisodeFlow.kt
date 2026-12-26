@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import app.materialbox.AppContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -102,14 +103,19 @@ class UpNextState(val episode: EpisodeItem?, val label: String?, private val loa
 }
 
 @Composable
-fun rememberUpNext(request: PlaybackRequest, state: PlaybackState, segments: List<SkipSegment>): UpNextState {
+fun rememberUpNext(
+    request: PlaybackRequest,
+    state: PlaybackState,
+    segments: List<SkipSegment>,
+    find: suspend (AppContainer, PlaybackRequest) -> PlaybackRequest? = PlaybackPlanner::next,
+): UpNextState {
     val container = LocalAppContainer.current
     // The latest request, so a changed player engine carries over to the next episode.
     val latest by rememberUpdatedState(request)
     val upNext = remember(request.videoId) {
         val details = request.details
         val next = if (details != null) request.episode?.let { Episodes.next(details, it) } else null
-        UpNextState(next, next?.let { Episodes.label(details!!, it) }) { PlaybackPlanner.next(container, latest) }
+        UpNextState(next, next?.let { Episodes.label(details!!, it) }) { find(container, latest) }
     }
     // Found as soon as it's offered, so playing it is instant.
     val visible = upNext.visible(state, segments)

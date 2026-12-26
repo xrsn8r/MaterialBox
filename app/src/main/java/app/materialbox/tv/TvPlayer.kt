@@ -1,5 +1,8 @@
 package app.materialbox.tv
 
+import android.content.Context
+import app.materialbox.AppContainer
+import app.materialbox.player.PlaybackPlanner
 import app.materialbox.player.engine
 import app.materialbox.player.startEngine
 import app.materialbox.player.rememberUpNext
@@ -107,7 +110,13 @@ import kotlin.math.abs
  * show the controls. Back undoes a seek that hasn't happened yet, hides the controls, then leaves.
  */
 @Composable
-fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
+fun TvPlayer(
+    initial: PlaybackRequest,
+    onExit: () -> Unit,
+    /** Replaced in tests, which have no video to play and no addons to ask. */
+    start: (Context, AppContainer, PlaybackRequest, onFallback: () -> Unit) -> VideoController = { c, app, r, fallback -> startEngine(c, app, r, lowPower = true, fallback) },
+    findNext: suspend (AppContainer, PlaybackRequest) -> PlaybackRequest? = PlaybackPlanner::next,
+) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -115,7 +124,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
     var toast by remember { mutableStateOf<String?>(null) }
 
     val controller = remember(request) {
-        startEngine(context, container, request, lowPower = true) { toast = "mpv unavailable, using ExoPlayer" }
+        start(context, container, request) { toast = "mpv unavailable, using ExoPlayer" }
     }
     val state = controller.currentState()
     val activeEngine = controller.engine
@@ -161,9 +170,18 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
     val skip = rememberSkipState(controller, request, state, skipMode) { toast = it }
     val activeSegment = skip.active(state.positionMs)
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
-    val upNext = rememberUpNext(request, state, skip.segments)
+    val upNext = rememberUpNext(request, state, skip.segments, findNext)
     // Played on OK, or by itself when the episode ends.
     fun playNext() { upNext.request?.let { request = it } }
+    /** The same, at any moment: finds a stream first when there's none yet. */
+    fun goToNext() {
+        if (upNext.request != null) return playNext()
+        if (upNext.episode == null || upNext.loading) return
+        scope.launch {
+            toast = "Finding the next episode…"
+            if (upNext.find() != null) playNext() else toast = "No stream found for the next episode"
+        }
+    }
     LaunchedEffect(state.ended) {
         if (!state.ended) return@LaunchedEffect
         if (upNext.episode == null || !UpNextRules.longEnough(state.durationMs)) onExit()
@@ -173,6 +191,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
         }
     }
     val showUpNext = upNext.request != null && upNext.visible(state, skip.segments)
+    val offersSkip = activeSegment != null && skipMode == SkipMode.BUTTON
     LiveBridge(
         controller = controller,
         request = request,
@@ -207,13 +226,20 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
             hide()
         }
     }
-    LaunchedEffect(controlsVisible) {
+    // Also for a new episode: the button that started it may be gone, and something has to hear the remote.
+    LaunchedEffect(controlsVisible, request.videoId) {
         delay(50)
-        runCatching { if (controlsVisible) playFocus.requestFocus() else rootFocus.requestFocus() }
+        runCatching {
+            when {
+                controlsVisible -> playFocus.requestFocus()
+                offersSkip || showUpNext -> actionFocus.requestFocus()
+                else -> rootFocus.requestFocus()
+            }
+        }
     }
     // Skip / Up Next buttons take focus when they appear with the controls hidden, so OK presses them.
-    LaunchedEffect(activeSegment != null && skipMode == SkipMode.BUTTON, showUpNext) {
-        if (!controlsVisible && (activeSegment != null || showUpNext)) runCatching { actionFocus.requestFocus() }
+    LaunchedEffect(offersSkip, showUpNext) {
+        if (!controlsVisible) runCatching { if (offersSkip || showUpNext) actionFocus.requestFocus() else rootFocus.requestFocus() }
     }
     LaunchedEffect(toast) { if (toast != null) { delay(2_500); toast = null } }
     // Jumps a moment after the last press, or at once with OK.
@@ -260,7 +286,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
                     Key.MediaPause -> { if (ev.type == KeyEventType.KeyDown) { controller.pause(); show() }; return@onPreviewKeyEvent true }
                     Key.MediaFastForward -> { if (ev.type == KeyEventType.KeyDown) seekStep(true, native.repeatCount); return@onPreviewKeyEvent true }
                     Key.MediaRewind -> { if (ev.type == KeyEventType.KeyDown) seekStep(false, native.repeatCount); return@onPreviewKeyEvent true }
-                    Key.MediaNext -> { if (ev.type == KeyEventType.KeyDown) playNext(); return@onPreviewKeyEvent true }
+                    Key.MediaNext -> { if (ev.type == KeyEventType.KeyDown) goToNext(); return@onPreviewKeyEvent true }
                 }
                 val ok = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
                 if (!controlsVisible && ok && ev.type == KeyEventType.KeyDown && commitSeek()) return@onPreviewKeyEvent true
@@ -268,8 +294,12 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
                     if (ev.type == KeyEventType.KeyDown) interaction++
                     return@onPreviewKeyEvent false
                 }
-                // Controls hidden: the action button (skip / up next) handles OK itself.
-                if ((activeSegment != null && skipMode == SkipMode.BUTTON) || showUpNext) {
+                // Controls hidden: OK starts the next episode, whatever has focus. Skip and its X handle it themselves.
+                if (ok && showUpNext) {
+                    if (ev.type == KeyEventType.KeyDown && native.repeatCount == 0) playNext()
+                    return@onPreviewKeyEvent true
+                }
+                if (offersSkip) {
                     if (ev.key == Key.DirectionCenter || ev.key == Key.Enter) return@onPreviewKeyEvent false
                 }
                 // Left/right move between Skip and its dismiss X while the skip button shows.
@@ -324,12 +354,7 @@ fun TvPlayer(initial: PlaybackRequest, onExit: () -> Unit) {
                 onSeek = ::seekStep,
                 onCommit = ::commitSeek,
                 onMenu = { menu = true },
-                onNext = {
-                    if (upNext.request != null) playNext() else scope.launch {
-                        toast = "Finding the next episode…"
-                        if (upNext.find() != null) playNext() else toast = "No stream found for the next episode"
-                    }
-                },
+                onNext = ::goToNext,
                 onSwitchEngine = {
                     val other = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV
                     request = request.copy(engine = other, startPositionMs = controller.state.value.positionMs)

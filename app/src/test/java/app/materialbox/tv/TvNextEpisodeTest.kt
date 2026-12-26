@@ -1,0 +1,108 @@
+package app.materialbox.tv
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.test.core.app.ApplicationProvider
+import app.materialbox.MaterialBoxApp
+import app.materialbox.data.PlayerEngine
+import app.materialbox.data.model.Details
+import app.materialbox.data.model.EpisodeItem
+import app.materialbox.data.model.MediaItem
+import app.materialbox.data.model.MediaKind
+import app.materialbox.data.model.Season
+import app.materialbox.player.PlaybackRequest
+import app.materialbox.player.PlaybackState
+import app.materialbox.player.TrackInfo
+import app.materialbox.player.TrackType
+import app.materialbox.player.VideoController
+import app.materialbox.ui.LocalAppContainer
+import app.materialbox.ui.MaterialBoxTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Starting the next episode with the remote, from every state the player can be in. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class TvNextEpisodeTest {
+    @get:Rule val compose = createComposeRule()
+
+    private class Fake : VideoController {
+        override val state = MutableStateFlow(PlaybackState(isPlaying = true, isBuffering = false, positionMs = 60_000, durationMs = LENGTH))
+        override val engineName = "fake"
+        override fun togglePlay() { state.value = state.value.copy(isPlaying = !state.value.isPlaying) }
+        override fun seekTo(positionMs: Long) { state.value = state.value.copy(positionMs = positionMs) }
+        override fun tracks(type: TrackType) = emptyList<TrackInfo>()
+        override fun selectTrack(type: TrackType, id: String?) {}
+        override fun pause() { state.value = state.value.copy(isPlaying = false) }
+        override fun release() {}
+    }
+
+    private val item = MediaItem("tt1", "series", MediaKind.SERIES, "Saltwind")
+    private val episodes = (1..3).map { EpisodeItem("tt1:1:$it", 1, it, "Part $it") }
+    private val details = Details(item, "series", null, null, null, null, null, emptyList(), null, listOf(Season(1, "Season 1", episodes)), null)
+    private fun request(e: EpisodeItem) = PlaybackRequest(item, e.videoId, "S1 · E${e.number}", "Saltwind", "https://example.invalid/${e.number}", emptyMap(), emptyList(), PlayerEngine.EXOPLAYER, 0, details, e)
+
+    private val playing = mutableListOf<String>()
+    private lateinit var player: Fake
+
+    private fun show() {
+        val app = ApplicationProvider.getApplicationContext<MaterialBoxApp>()
+        compose.setContent { CompositionLocalProvider(LocalAppContainer provides app.container) { MaterialBoxTheme { TvPlayer(
+            request(episodes[0]), {},
+            start = { _, _, r, _ -> playing += r.videoId; Fake().also { player = it } },
+            findNext = { _, r -> episodes.getOrNull(r.episode!!.number)?.let(::request) },
+        ) } } }
+        pass(500)
+    }
+    private fun pass(ms: Long) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
+    private fun press(key: Key) { compose.onRoot().performKeyInput { pressKey(key) }; pass(400) }
+    private fun credits() { player.seekTo(LENGTH - 20_000); pass(500) }
+
+    @Test fun okStartsItWhenTheButtonCameWhileControlsWereShowing() {
+        show(); credits(); pass(6_000) // the controls have left by themselves
+        compose.onNodeWithText("Up next · S1 · E2").assertIsFocused()
+        press(Key.DirectionCenter); assertEquals(listOf("tt1:1:1", "tt1:1:2"), playing)
+        // The remote still works in the new episode, and again at its end.
+        pass(6_000); press(Key.DirectionCenter); assertFalse(player.state.value.isPlaying); press(Key.DirectionCenter); assertTrue(player.state.value.isPlaying)
+        pass(6_000); credits(); press(Key.DirectionCenter); assertEquals("tt1:1:3", playing.last())
+    }
+
+    @Test fun okStartsItAfterTheControlsWereOpenedAndClosed() {
+        show(); pass(6_000); credits(); press(Key.DirectionUp); compose.onNodeWithContentDescription("Pause").assertIsFocused()
+        pass(6_000); press(Key.DirectionCenter); assertEquals("tt1:1:2", playing.last())
+    }
+
+    @Test fun theButtonAmongTheControlsWorksAnyTime() {
+        show(); repeat(4) { press(Key.DirectionRight) }
+        compose.onNodeWithText("Next episode").assertIsFocused(); press(Key.DirectionCenter); assertEquals("tt1:1:2", playing.last())
+        // The last episode has no such button.
+        compose.onNodeWithContentDescription("Pause").assertIsFocused()
+        repeat(4) { press(Key.DirectionRight) }; press(Key.DirectionCenter); assertEquals("tt1:1:3", playing.last())
+        compose.onNodeWithText("Next episode").assertDoesNotExist(); compose.onNodeWithContentDescription("Pause").assertIsFocused()
+    }
+
+    @Test fun upNextCanBeReachedWithTheControlsShowing() {
+        show(); credits(); press(Key.DirectionUp); press(Key.DirectionUp)
+        compose.onNodeWithText("Up next · S1 · E2").assertIsFocused(); press(Key.DirectionCenter); assertEquals("tt1:1:2", playing.last())
+    }
+
+    @Test fun theNextKeyWorksBeforeTheCredits() { show(); press(Key.MediaNext); assertEquals("tt1:1:2", playing.last()) }
+
+    private companion object { const val LENGTH = 1_400_000L }
+}

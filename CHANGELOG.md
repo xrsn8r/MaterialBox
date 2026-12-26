@@ -3,6 +3,12 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.25.2: next episode on TV
+
+- **Up next:** OK starts the next episode whenever the button shows. Before, nothing happened if the button had appeared while the controls were open.
+- **Next key:** a remote's own Next key works at any moment, not only during the credits.
+- **After switching:** the remote always keeps working in the new episode.
+
 ## 1.25.1: one search button
 
 - **Phone:** with the bottom bar collapsed, Search no longer shows two search buttons. The left one now shows the tab you
