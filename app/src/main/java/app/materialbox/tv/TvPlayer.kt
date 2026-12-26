@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import app.materialbox.player.DrawsOnSurface
+import androidx.compose.runtime.key
 import android.content.Context
 import app.materialbox.AppContainer
 import app.materialbox.player.PlaybackPlanner
@@ -316,7 +318,8 @@ fun TvPlayer(
                 }
             },
     ) {
-        TvVideoSurface(controller, subtitleStyle)
+        // A view of its own for every video: mpv only loads one once it gets a surface.
+        key(controller) { TvVideoSurface(controller, subtitleStyle) }
 
         if (state.isBuffering && !state.ended && state.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
@@ -453,7 +456,7 @@ private fun TvVideoSurface(controller: VideoController, style: SubtitleStyle) {
             update = { view -> view.player = controller.player; view.subtitleView?.let { applySubtitleStyle(it, style) } },
             modifier = Modifier.fillMaxSize(),
         )
-        is MpvController -> AndroidView(
+        is DrawsOnSurface -> AndroidView(
             factory = { ctx ->
                 SurfaceView(ctx).apply {
                     isFocusable = false

@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.25.3: the next episode really plays
+
+- **Next episode in mpv:** the player switched to the next episode, but its video never started loading. Every episode now
+  gets a fresh video view, on TV and on the phone.
+
 ## 1.25.2: next episode on TV
 
 - **Up next:** OK starts the next episode whenever the button shows. Before, nothing happened if the button had appeared while the controls were open.

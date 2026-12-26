@@ -1,5 +1,12 @@
 package app.materialbox.tv
 
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -10,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
 import app.materialbox.MaterialBoxApp
 import app.materialbox.data.PlayerEngine
@@ -18,6 +26,7 @@ import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.Season
+import app.materialbox.player.DrawsOnSurface
 import app.materialbox.player.PlaybackRequest
 import app.materialbox.player.PlaybackState
 import app.materialbox.player.TrackInfo
@@ -33,6 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Starting the next episode with the remote, from every state the player can be in. */
@@ -42,7 +52,12 @@ import org.robolectric.annotation.Config
 class TvNextEpisodeTest {
     @get:Rule val compose = createComposeRule()
 
-    private class Fake : VideoController {
+    /** Like mpv: it loads its video when it gets a surface. */
+    private class Fake : VideoController, DrawsOnSurface {
+        var loaded = false
+        override fun attachSurface(surface: Surface) { loaded = true }
+        override fun surfaceSizeChanged(width: Int, height: Int) {}
+        override fun detachSurface() {}
         override val state = MutableStateFlow(PlaybackState(isPlaying = true, isBuffering = false, positionMs = 60_000, durationMs = LENGTH))
         override val engineName = "fake"
         override fun togglePlay() { state.value = state.value.copy(isPlaying = !state.value.isPlaying) }
@@ -72,6 +87,22 @@ class TvNextEpisodeTest {
     }
     private fun pass(ms: Long) { compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
     private fun press(key: Key) { compose.onRoot().performKeyInput { pressKey(key) }; pass(400) }
+    /** Android gives a surface to a view once it's on screen; here that's done by hand, once per view. */
+    private val given = mutableSetOf<SurfaceView>()
+    private fun holder(real: SurfaceHolder) = object : SurfaceHolder by real { override fun getSurface() = Surface(SurfaceTexture(0)) }
+    private fun giveSurfaces() = compose.runOnIdle {
+        fun views(v: View): List<View> = listOf(v) + if (v is ViewGroup) v.children.flatMap(::views) else emptySequence()
+        WindowInspector.getGlobalWindowViews().flatMap(::views).filterIsInstance<SurfaceView>().filter(given::add).forEach { v ->
+            (shadowOf(v).fakeSurfaceHolder).callbacks.forEach { it.surfaceCreated(holder(v.holder)) }
+        }
+    }
+
+    @Test fun theNextEpisodesVideoIsLoadedToo() {
+        show(); giveSurfaces(); assertTrue(player.loaded)
+        press(Key.MediaNext); giveSurfaces(); assertEquals("tt1:1:2", playing.last()); assertTrue("Episode 2 loads", player.loaded)
+        press(Key.MediaNext); giveSurfaces(); assertEquals("tt1:1:3", playing.last()); assertTrue("Episode 3 loads", player.loaded)
+    }
+
     private fun credits() { player.seekTo(LENGTH - 20_000); pass(500) }
 
     @Test fun okStartsItWhenTheButtonCameWhileControlsWereShowing() {

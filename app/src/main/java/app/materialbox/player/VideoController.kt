@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import android.view.Surface
 import kotlinx.coroutines.flow.StateFlow
 
 data class PlaybackState(
@@ -10,6 +11,13 @@ data class PlaybackState(
     val ended: Boolean = false,
     val error: String? = null,
 )
+
+/** An engine that draws on a surface it's handed, and only starts loading then (mpv). */
+interface DrawsOnSurface {
+    fun attachSurface(surface: Surface)
+    fun surfaceSizeChanged(width: Int, height: Int)
+    fun detachSurface()
+}
 
 /** Common surface for the two engines so they share one set of controls. */
 interface VideoController {

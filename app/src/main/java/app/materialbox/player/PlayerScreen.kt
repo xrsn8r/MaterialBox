@@ -73,6 +73,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -393,7 +394,10 @@ fun PlayerScreen(
                     // while it's playing. The real size is applied once the player settles.
                     val transitioning = !motion.full && ((m > 0f && m < 1f) || (motion.expand.value > 0f && motion.expand.value < 1f))
                     Box(Modifier.fillMaxSize().scaledInsteadOfResized(transitioning, screenW, basePlayerH)) {
-                        VideoSurface(controller, subtitleStyle, ambient, videoAspect) { textureView = it }
+                        // A view of its own for every video: mpv only loads one once it gets a surface.
+                        key(controller) {
+                            VideoSurface(controller, subtitleStyle, ambient, videoAspect, { textureView = it }) { if (textureView === it) textureView = null }
+                        }
                     }
                 }
 

@@ -27,7 +27,7 @@ class MpvController(
     private val prefs: PlayerPrefs = PlayerPrefs(),
     /** TV boxes: weak GPU and memory, so use mpv's cheapest rendering path. */
     private val lowPower: Boolean = false,
-) : VideoController {
+) : VideoController, DrawsOnSurface {
 
     override val engineName = "mpv"
     private val _state = MutableStateFlow(PlaybackState(positionMs = request.startPositionMs))
@@ -186,7 +186,7 @@ class MpvController(
         if (Build.VERSION.SDK_INT >= 30) runCatching { target.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
     }
 
-    fun attachSurface(surface: Surface) {
+    override fun attachSurface(surface: Surface) {
         if (released) return
         this.surface = surface
         mpv.attachSurface(surface)
@@ -199,11 +199,11 @@ class MpvController(
         }
     }
 
-    fun surfaceSizeChanged(width: Int, height: Int) {
+    override fun surfaceSizeChanged(width: Int, height: Int) {
         if (!released) mpv.setPropertyString("android-surface-size", "${width}x$height")
     }
 
-    fun detachSurface() {
+    override fun detachSurface() {
         if (released) return
         // mpv needs vo=null while it has no surface to draw on (e.g. app backgrounded).
         mpv.setPropertyString("vo", "null")

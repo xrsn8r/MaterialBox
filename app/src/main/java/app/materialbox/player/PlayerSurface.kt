@@ -79,6 +79,8 @@ internal fun VideoSurface(
     ambient: Boolean,
     aspect: Float?,
     onTexture: (TextureView?) -> Unit,
+    /** The view that went; the next video's may already be there. */
+    onTextureGone: (View) -> Unit,
 ) {
     when (controller) {
         is ExoController -> AndroidView(
@@ -96,7 +98,7 @@ internal fun VideoSurface(
                 }
             },
             update = { it.player = controller.player },
-            onRelease = { onTexture(null) },
+            onRelease = { onTextureGone(it.videoSurfaceView ?: it) },
             modifier = Modifier.fillMaxSize(),
         )
         is MpvController -> AndroidView(
@@ -130,7 +132,7 @@ internal fun VideoSurface(
                     })
                 }
             },
-            onRelease = { onTexture(null) },
+            onRelease = { onTextureGone(it) },
             // In ambient mode mpv's view takes the video's shape, so the bars stay clear for the glow.
             modifier = if (ambient && aspect != null) {
                 Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(aspect)
