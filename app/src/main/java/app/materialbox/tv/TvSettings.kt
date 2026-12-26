@@ -329,7 +329,7 @@ private fun AccountsPage() {
                 TvButton("Sign out") { scope.launch { container.sync.signOut() } }
             }
             val hasPasskey by container.sync.hasPasskey.collectAsStateWithLifecycle()
-            if (hasPasskey == false) Hint("The password will be removed in a future update. To switch to a passkey, open ${account.server?.removePrefix("https://")} on your phone or computer.")
+            if (hasPasskey == false) Hint("This account has no passkey yet. To add one, open ${account.server?.removePrefix("https://")} on your phone or computer.")
         } else {
             SignInForm()
         }

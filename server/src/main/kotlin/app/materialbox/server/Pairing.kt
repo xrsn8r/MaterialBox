@@ -5,8 +5,7 @@ import java.util.Base64
 
 /**
  * Code sign-in: a TV or computer asks for a short code, shows it, and polls. Any signed-in device
- * (the phone, or the web page) approves the code, which signs the new device in without anyone
- * typing the password on it. Pending codes live only in memory and last [TTL_MS].
+ * (the phone, or the web page) approves the code, which signs the new device in. Pending codes live only in memory and last [TTL_MS].
  *
  * It works the other way round too: a signed-in phone [offer]s a code, and whoever types it on a new
  * device ([claim]) is signed in. Such a code works once, and only for [OFFER_MS].

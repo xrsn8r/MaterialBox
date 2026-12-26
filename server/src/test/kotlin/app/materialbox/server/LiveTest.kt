@@ -29,7 +29,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LiveTest {
-    private val password = "correct horse battery"
 
     private suspend fun DefaultWebSocketSession.next(type: String, match: (JsonObject) -> Boolean = { true }): JsonObject =
         withTimeout(5_000) {
@@ -44,13 +43,13 @@ class LiveTest {
     @Test fun presenceRemoteMessagesAndWatchTogetherRooms() {
         val store = Store(File(Files.createTempDirectory("mblive").toFile(), "t.db"))
         testApplication {
-            application { module(store, password) }
+            application { module(store) }
             val client = createClient {
                 install(ContentNegotiation) { json() }
                 install(WebSockets)
             }
-            suspend fun login(name: String) = client.post("/api/login") {
-                contentType(ContentType.Application.Json); setBody(LoginRequest(password, name))
+            suspend fun login(name: String) = client.post("/api/recovery") {
+                contentType(ContentType.Application.Json); setBody(RecoveryLogin(store.newServerCode(), name))
             }.body<LoginResponse>()
             val phone = login("Pixel")
             val tv = login("onn TV")

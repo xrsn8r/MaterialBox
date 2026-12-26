@@ -6,40 +6,30 @@ import java.io.File
 import java.time.Duration
 import java.time.LocalDateTime
 import kotlin.concurrent.thread
-import kotlin.system.exitProcess
 
 /**
  * Settings come from the environment (the `.env` file next to docker-compose.yml):
- * - MB_PASSWORD: the account password, at least 12 characters.
  * - MB_DATA: folder for the database and backups (default /data).
  * - MB_PORT: port to listen on inside the container (default 8080).
  * - MB_DOMAIN: the address people open. Passkeys only work there.
- * - MB_PASSWORD_RESET=1: forget a password changed or turned off on the web page, so MB_PASSWORD works again.
- *   (password-on.sh does this once, by leaving a file.)
+ *
+ * With the argument `code` (see sign-in-code.sh) it only prints a code that signs in once.
  */
-fun main() {
-    val password = System.getenv("MB_PASSWORD").orEmpty()
-    if (password.length < 12) {
-        System.err.println("MB_PASSWORD must be set to at least 12 characters (see .env).")
-        exitProcess(1)
-    }
+fun main(args: Array<String>) {
     val dataDir = File(System.getenv("MB_DATA") ?: "/data")
     val port = System.getenv("MB_PORT")?.toIntOrNull() ?: 8080
 
     val store = Store(File(dataDir, "materialbox.db"))
+    if (args.firstOrNull() == "code") { println(store.newServerCode()); store.close(); return }
     // Left by restore.sh.
     File(dataDir, "restored").let { if (it.exists()) { store.afterRestore(); it.delete() } }
-    val passwordOn = File(dataDir, "password-on")
-    if (System.getenv("MB_PASSWORD_RESET") in setOf("1", "true", "yes") || passwordOn.exists()) {
-        store.passwordOff = false
-        passwordOn.delete()
-        store.setMeta("password_hash", null)
-        println("Password reset: the password in .env is the account password again.")
-    }
+    // From when there was a password.
+    store.setMeta("password_hash", null)
     startNightlyBackups(store, File(dataDir, "backups"))
 
     println("MaterialBox server $SERVER_VERSION listening on port $port")
-    embeddedServer(Netty, port = port, host = "0.0.0.0") { module(store, password, domain = System.getenv("MB_DOMAIN")) }.start(wait = true)
+    if (store.passkeys().isEmpty()) println("No passkey yet. Run sign-in-code.sh in the server folder for a code to sign in with.")
+    embeddedServer(Netty, port = port, host = "0.0.0.0") { module(store, domain = System.getenv("MB_DOMAIN")) }.start(wait = true)
 }
 
 /** A copy of the database every night at 04:00 (and once at start-up), keeping a week of them. */

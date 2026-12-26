@@ -23,26 +23,18 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Phone and TV live clients against a real server. Runs only when MB_LIVE_SERVER (e.g.
- * http://localhost:18090) and MB_LIVE_PASSWORD point at one.
+ * Phone and TV live clients against a real server. See [RealServer]; skipped without one.
  */
 class LiveClientTest {
-    private val server = System.getenv("MB_LIVE_SERVER")
-    private val password = System.getenv("MB_LIVE_PASSWORD")
+    private val server = RealServer.url
     private val http = OkHttpClient()
     private val json = Json { ignoreUnknownKeys = true }
 
-    private fun login(name: String): String {
-        val body = """{"password":"$password","deviceName":"$name"}""".toRequestBody("application/json".toMediaType())
-        val res = http.newCall(Request.Builder().url("$server/api/login").post(body).build()).execute()
-        return Regex("\"token\":\"([^\"]+)\"").find(res.body.string())!!.groupValues[1]
-    }
-
     @Test fun remotePlayOnAndWatchTogether() {
-        if (server == null || password == null) return
+        if (server == null) return
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val phoneToken = login("Pixel test")
-        val tvToken = login("onn test")
+        val phoneToken = RealServer.device("Pixel test")
+        val tvToken = RealServer.device("onn test")
         val phone = LiveClient(http, json, scope, "phone") { server to phoneToken }
         val tv = LiveClient(http, json, scope, "tv") { server to tvToken }
         val frieren = MediaItem("kitsu:46474", "anime", MediaKind.ANIME, "Frieren")

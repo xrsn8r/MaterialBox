@@ -41,7 +41,7 @@ jobs:
 
       - name: Check that it starts and answers
         run: |
-          docker run -d --name check --cap-drop ALL -e MB_PASSWORD=only-for-this-check "$IMAGE:latest"
+          docker run -d --name check --cap-drop ALL "$IMAGE:latest"
           for i in $(seq 1 30); do
             [ "$(docker inspect check --format '{{.State.Health.Status}}')" = healthy ] && exit 0
             sleep 1

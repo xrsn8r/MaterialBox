@@ -1,4 +1,4 @@
-// How you sign in: the sign-in page's choices, passkeys, recovery codes and turning the password off.
+// How you sign in: the sign-in page's choices, passkeys and recovery codes.
 import { Unauthorized, ago, api, confirmDialog, el, icon, toast } from "./lib.js";
 import * as passkeys from "./passkeys.js";
 
@@ -33,7 +33,10 @@ function form(fields, label, submit) {
   }, fields, err, el("div", { class: "row" }, btn));
 }
 
-const passwordField = (id = "pw") => el("input", { type: "password", autocomplete: "current-password", required: true, id });
+/** For a recovery code, or one made on the server. */
+const codeField = (id) => el("input", { id, autocomplete: "off", autocapitalize: "characters", spellcheck: "false", required: true, placeholder: "ABCD-EFGH-JKMN-PQRS" });
+const SCRIPT = "~/materialbox/server/sign-in-code.sh";
+const serverCode = (why) => el("p", { class: "small muted" }, why, " Run this on your server for a code: ", el("code", { text: SCRIPT }));
 
 // ---------- signing in ----------
 
@@ -48,8 +51,7 @@ export async function signInForms(into, error, done) {
     err.textContent = way === first ? error : "";
     const others = [];
     if (way !== "passkey" && ways.passkeys) others.push(["passkey", "Use a passkey"]);
-    if (way !== "password" && ways.password) others.push(["password", "Use the password"]);
-    if (way !== "recovery" && ways.passkeys) others.push(["recovery", "Use a recovery code"]);
+    if (way !== "code") others.push(["code", "Use a recovery code"]);
     into.replaceChildren(...(VIEWS[way]()), ...others.map(([w, label]) => el("button", { class: "text", text: label, onclick: () => show(w) })));
     into.querySelector("input")?.focus();
   };
@@ -62,20 +64,14 @@ export async function signInForms(into, error, done) {
       } }, icon("key"), "Sign in with a passkey");
       return [btn, err];
     },
-    password: () => {
-      const pw = passwordField();
-      return [form(el("label", { class: "field", for: "pw" }, "Account password", pw), "Sign in", async () => {
-        try { await done(await post("/login", { password: pw.value, deviceName: BROWSER, web: true })); }
-        catch (e) { throw e.message === "Wrong password" ? new Error("That password isn't right.") : e; }
-      }), err, ways.passkeys ? null : el("p", { class: "small muted", text: "The password is going away. After signing in, set up a passkey instead." })].filter(Boolean);
-    },
-    recovery: () => {
-      const code = el("input", { id: "recovery", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", required: true, placeholder: "ABCD-EFGH-JKMN-PQRS" });
-      return [form(el("label", { class: "field", for: "recovery" }, "Recovery code", code), "Sign in", async () => done(await post("/recovery", { code: code.value, deviceName: BROWSER }))),
-        el("p", { class: "small muted", text: "Each code works once. Add a new passkey after signing in." })];
+    code: () => {
+      const code = codeField("code");
+      return [form(el("label", { class: "field", for: "code" }, ways.passkeys ? "Recovery code" : "Code from your server", code), "Sign in", async () => done(await post("/recovery", { code: code.value, deviceName: BROWSER }))),
+        ways.passkeys ? el("p", { class: "small muted", text: "Each code works once. Add a new passkey after signing in." }) : null,
+        serverCode(ways.passkeys ? "No codes left?" : "This server has no passkey yet."), err].filter(Boolean);
     },
   };
-  const first = ways.passkeys && passkeys.supported() ? "passkey" : ways.password ? "password" : "recovery";
+  const first = ways.passkeys && passkeys.supported() ? "passkey" : "code";
   show(first);
 }
 
@@ -96,28 +92,29 @@ async function confirmOwner() {
       err.textContent = "";
       try { await passkeys.confirm(post); close(true); } catch (e) { if (e instanceof Unauthorized) close(false); err.textContent = e.message; }
     } }, "Use a passkey");
-    const pw = passwordField("confirm-pw");
-    const usePassword = ways.password && form(el("label", { class: "field", for: "confirm-pw" }, "Account password", pw), "Confirm", async () => { await post("/confirm", { password: pw.value }); close(true); });
+    const code = codeField("confirm-code");
     return el("div", { class: "stack" },
-      usePasskey || usePassword ? el("p", { text: "This changes who can get into your account, or what leaves it." })
-        : el("p", { text: "This browser can't use passkeys. Do this in another browser, or sign in here with a recovery code." }),
-      usePasskey && el("div", { class: "row" }, usePasskey), err, usePassword,
+      el("p", { text: "This changes who can get into your account, or what leaves it." }),
+      usePasskey ? [el("div", { class: "row" }, usePasskey), err]
+        : [form(el("label", { class: "field", for: "confirm-code" }, "Recovery code", code), "Confirm", async () => { await post("/confirm", { code: code.value }); close(true); }), serverCode("No codes?")],
       el("div", { class: "row end" }, el("button", { class: "text", onclick: () => close(false), text: "Cancel" })));
   });
 }
 
 // ---------- the account page ----------
 
-/** At the top of the page until there's a passkey and the password is off. */
-export function switchNotice(security) {
-  if (!security?.password) return null;
+/** At the top of the page until there's a passkey that works and a way back in without it. */
+export function setUpNotice(security) {
+  if (!security || ready(security)) return null;
   const started = security.passkeys.length > 0;
   return el("section", { class: "card notice" },
     el("div", {},
-      el("h3", { text: started ? "Finish switching to passkeys" : "Switch to a passkey" }),
-      el("p", { text: started ? "The password still works. Turn it off once you've followed the steps below." : "Sign in with your fingerprint, face or device PIN. The password will be removed in a future update." })),
+      el("h3", { text: started ? "Finish setting up sign-in" : "Add a passkey" }),
+      el("p", { text: started ? "A few steps are left, so that you can always get back in." : "Sign in with your fingerprint, face or device PIN. Without one, the next time needs a new code from your server." })),
     el("button", { class: "filled", text: started ? "See the steps" : "Set it up", onclick: () => document.getElementById("security").scrollIntoView({ behavior: "smooth" }) }));
 }
+
+const ready = (security) => security.passkeys.some((p) => p.lastUsed) && security.recoveryCodes > 0;
 
 /** [reload] draws the page again; [guarded] shows problems and handles being signed out. */
 export function securityCard(security, reload, guarded) {
@@ -137,11 +134,6 @@ export function securityCard(security, reload, guarded) {
     await showCodes(r.codes);
     await reload();
   });
-  const turnOff = run(async () => {
-    if (!await confirmDialog("Turn off the password?", "You'll sign in with a passkey or a recovery code. TVs, phones and PCs sign in with a code you approve. Devices that are signed in now stay signed in.", "Turn off")) return;
-    if (await owner(() => post("/password/off", {}).then(() => true))) { await reload(); toast("The password is off"); }
-  });
-
   const list = el("div", { class: "list" }, security.passkeys.map((p) => el("div", { class: "item" },
     el("div", { class: "grow" },
       el("div", { class: "title", text: p.name }),
@@ -167,24 +159,19 @@ export function securityCard(security, reload, guarded) {
     has ? list : null,
     has && canAdd ? el("div", { class: "row", style: "margin-top:16px" }, el("button", { class: "tonal", onclick: add, text: "Add a passkey" })) : null,
 
-    security.password ? el("div", { style: "margin-top:28px" },
-      el("h3", { text: "Switch from the password" }),
-      el("p", { class: "small muted", style: "margin-top:4px", text: "The password will be removed in a future update. These steps make sure you can always get back in." }),
+    ready(security) ? null : el("div", { style: "margin-top:28px" },
+      el("h3", { text: "Set up signing in" }),
       el("ol", { class: "steps" },
         step(1, has, "Add a passkey", "Add", add, canAdd),
         step(2, used, "Try it once", "Try it", tryIt, has && canAdd),
-        step(3, codes, "Save recovery codes", "Get codes", makeCodes, has),
-        step(4, false, "Turn off the password", "Turn off", turnOff, has && used && codes)),
-      changePassword(reload)) : null,
+        step(3, codes, "Save recovery codes", "Get codes", makeCodes, has))),
 
-    codes || (has && !security.password) ? el("div", { style: "margin-top:28px" },
+    ready(security) ? el("div", { style: "margin-top:28px" },
       el("h3", { text: "Recovery codes" }),
-      el("p", { class: "small muted", style: "margin:4px 0 16px", text: codes
-        ? `${security.recoveryCodes} left. Each one signs you in once if you lose your passkeys.`
-        : "For signing in if you lose your passkeys. You don't have any yet." }),
-      el("button", { class: "tonal", onclick: makeCodes, text: codes ? "Make new codes" : "Get codes" })) : null,
+      el("p", { class: "small muted", style: "margin:4px 0 16px", text: `${security.recoveryCodes} left. Each one signs you in once if you lose your passkeys.` }),
+      el("button", { class: "tonal", onclick: makeCodes, text: "Make new codes" })) : null,
 
-    security.password ? null : el("p", { class: "small muted", style: "margin-top:28px", text: "The password is off. If you ever lose every passkey and code, server/password-on.sh on your server turns it back on." }));
+    el("p", { class: "small muted", style: "margin-top:28px" }, "If you ever lose every passkey and code, run ", el("code", { text: SCRIPT }), " on your server for a new one."));
 }
 
 function rename(p, reload) {
@@ -209,22 +196,4 @@ function showCodes(codes) {
       } }),
       el("span", { class: "grow" }),
       el("button", { class: "filled", text: "I've saved them", onclick: () => close() }))));
-}
-
-function changePassword(reload) {
-  const cur = passwordField("pw-cur");
-  const nw = el("input", { type: "password", autocomplete: "new-password", id: "pw-new", minlength: "12", required: true });
-  const again = el("input", { type: "password", autocomplete: "new-password", id: "pw-again", required: true });
-  const others = el("input", { type: "checkbox", id: "pw-others", checked: true });
-  const fields = el("div", { class: "stack" },
-    el("label", { class: "field", for: "pw-cur" }, "Current password", cur),
-    el("label", { class: "field", for: "pw-new" }, "New password (12+ characters)", nw),
-    el("label", { class: "field", for: "pw-again" }, "New password again", again),
-    el("label", { class: "check", for: "pw-others" }, others, "Sign out every other device"));
-  return el("details", {}, el("summary", { text: "Change the password instead" }), form(fields, "Change password", async () => {
-    if (nw.value !== again.value) throw new Error("The new passwords don't match.");
-    await post("/password", { current: cur.value, new: nw.value, signOutOthers: others.checked });
-    toast(others.checked ? "Password changed. Other devices were signed out." : "Password changed");
-    await reload();
-  }));
 }

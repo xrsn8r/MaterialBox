@@ -25,7 +25,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WatchTest {
-    private val password = "correct horse battery"
 
     /** Runs with a file site on this machine: /file answers ranges, /hop redirects to it, /gone is 404. */
     private fun withSite(allowPrivate: Boolean, block: suspend (io.ktor.client.HttpClient, String, String) -> Unit) {
@@ -53,9 +52,9 @@ class WatchTest {
         }
         try {
             testApplication {
-                application { module(store, password, relay = Relay(allowPrivate)) }
+                application { module(store, relay = Relay(allowPrivate)) }
                 val client = createClient { install(ContentNegotiation) { json() } }
-                val token = client.post("/api/login") { contentType(ContentType.Application.Json); setBody(LoginRequest(password, "t")) }.body<LoginResponse>().token
+                val token = client.post("/api/recovery") { contentType(ContentType.Application.Json); setBody(RecoveryLogin(store.newServerCode(), "t")) }.body<LoginResponse>().token
                 block(client, token, "http://127.0.0.1:${site.address.port}")
             }
         } finally { site.stop(0); store.close(); dir.deleteRecursively() }

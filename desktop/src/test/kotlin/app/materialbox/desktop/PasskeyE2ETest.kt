@@ -25,13 +25,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 
-/** What the phone app does with passkeys, against a real server without any: set MB_E2E_SERVER and MB_E2E_PASSWORD. Skipped otherwise. */
+/** What the phone app does with passkeys, against a real server without any: see [RealServer]. MB_E2E_CODE is a code from the server that wasn't used yet. Skipped otherwise. */
 class PasskeyE2ETest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test fun thePhoneAddsAPasskeyAndSignsInWithIt() = runBlocking {
-        val server = System.getenv("MB_E2E_SERVER")
-        if (server == null) return@runBlocking
+        val server = RealServer.url
+        val ownersCode = System.getenv("MB_E2E_CODE")
+        if (server == null || ownersCode == null) return@runBlocking
         val target = json.parseToJsonElement(URI("$server/.well-known/assetlinks.json").toURL().readText()).jsonArray[0].jsonObject.getValue("target").jsonObject
         val hash = target.getValue("sha256_cert_fingerprints").jsonArray[0].jsonPrimitive.content.split(":").map { it.toInt(16).toByte() }.toByteArray()
         val key = SoftPasskey("localhost", "android:apk-key-hash:" + Base64.getUrlEncoder().withoutPadding().encodeToString(hash))
@@ -48,8 +49,7 @@ class PasskeyE2ETest {
         try {
             val a = phone()
             assertTrue("no passkey yet" in assertFailsWith<SyncException> { a.signInWithPasskey(server, get) }.message!!)
-            val password = System.getenv("MB_E2E_PASSWORD")
-            val first = phone().also { it.signIn(server, password) }
+            val first = phone().also { it.signInWithCode(server, RealServer.code()) }
             // Signed in with a code, so it has to confirm it's the owner before adding one.
             val code = a.startCodeSignIn(server)
             first.approveDeviceCode(code.code)
@@ -57,8 +57,8 @@ class PasskeyE2ETest {
             a.syncNow()
             assertEquals(false, a.hasPasskey.first { it != null })
             assertEquals(SyncManager.CONFIRM, assertFailsWith<SyncException> { a.addPasskey(create) }.code)
-            assertFailsWith<SyncException> { a.confirmOwner("not the password") }
-            a.confirmOwner(password)
+            assertFailsWith<SyncException> { a.confirmOwner("not the code") }
+            a.confirmOwner(ownersCode)
             a.addPasskey(create)
             assertEquals(true, a.hasPasskey.value)
             val b = phone()

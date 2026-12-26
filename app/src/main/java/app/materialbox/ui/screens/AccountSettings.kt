@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.sp
 import app.materialbox.data.sync.SignInCode
-import app.materialbox.data.sync.SyncException
 import app.materialbox.ui.PASSKEY_WHY
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -300,7 +299,7 @@ private fun ago(at: Long): String {
 private fun PasskeyCard(setup: PasskeySetup) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Switch to a passkey", style = MaterialTheme.typography.titleMedium)
+            Text("Add a passkey", style = MaterialTheme.typography.titleMedium)
             Text(PASSKEY_WHY, style = MaterialTheme.typography.bodyMedium)
             Button(onClick = setup::start, enabled = !setup.busy) { Text("Set it up") }
         }
@@ -319,8 +318,6 @@ internal fun SignInForm(onProfiles: (List<SyncProfile>) -> Unit) {
     val state by sync.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var server by rememberSaveable { mutableStateOf(state.server?.removePrefix("https://").orEmpty()) }
-    var password by remember { mutableStateOf("") }
-    var usePassword by rememberSaveable { mutableStateOf(false) }
     // Kept if Android closes the app while the web page is open.
     var code by rememberSaveable(stateSaver = CodeSaver) { mutableStateOf(null) }
     var busy by remember { mutableStateOf(false) }
@@ -336,11 +333,7 @@ internal fun SignInForm(onProfiles: (List<SyncProfile>) -> Unit) {
     fun run(block: suspend () -> Unit) {
         busy = true; error = null
         scope.launch {
-            attempt { block() }.onFailure {
-                error = it.message ?: "Couldn't sign in"
-                // The password has been turned off.
-                if ((it as? SyncException)?.code == 403) usePassword = false
-            }
+            attempt { block() }.onFailure { error = it.message ?: "Couldn't sign in" }
             busy = false
         }
     }
@@ -371,27 +364,11 @@ internal fun SignInForm(onProfiles: (List<SyncProfile>) -> Unit) {
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
-        if (usePassword) OutlinedTextField(
-            value = password, onValueChange = { password = it; error = null },
-            label = { Text("Password") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth(),
-        )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (usePassword) {
-            Button(
-                enabled = !busy && server.isNotBlank() && password.isNotEmpty(),
-                onClick = { run { sync.signIn(server, password).also { password = "" }.let(onProfiles) } },
-            ) { Text(if (busy) "Signing in…" else "Sign in") }
-            TextButton(onClick = { usePassword = false; error = null }) { Text("Sign in another way") }
-        } else {
-            passkeys?.let { device ->
-                Button(enabled = !busy && server.isNotBlank(), onClick = { run { onProfiles(sync.signInWithPasskey(server, device::get)) } }) { Text("Sign in with a passkey") }
-            }
-            FilledTonalButton(enabled = !busy && server.isNotBlank(), onClick = { run { code = sync.startCodeSignIn(server) } }) { Text("Use a code") }
-            TextButton(onClick = { usePassword = true; error = null }) { Text("Use the password") }
+        passkeys?.let { device ->
+            Button(enabled = !busy && server.isNotBlank(), onClick = { run { onProfiles(sync.signInWithPasskey(server, device::get)) } }) { Text("Sign in with a passkey") }
         }
+        FilledTonalButton(enabled = !busy && server.isNotBlank(), onClick = { run { code = sync.startCodeSignIn(server) } }) { Text("Use a code") }
     }
 }
 

@@ -80,7 +80,7 @@ class SyncManager(
     private val _state = MutableStateFlow(SyncAccount())
     val state: StateFlow<SyncAccount> = _state
     private val _hasPasskey = MutableStateFlow<Boolean?>(null)
-    /** Whether the account has a passkey yet (the password is going to be removed). Null while that isn't known. */
+    /** Whether the account has a passkey yet. Null while that isn't known. */
     val hasPasskey: StateFlow<Boolean?> = _hasPasskey
     /** Whether to ask for one now: not for a week after "Later". */
     val askForPasskey: Flow<Boolean> =
@@ -115,14 +115,6 @@ class SyncManager(
             syncing = syncing,
             error = error,
         )
-    }
-
-    /** Signs in with the account password. Returns the profiles to choose from. */
-    suspend fun signIn(serverInput: String, password: String): List<SyncProfile> {
-        val server = normalizeServer(serverInput)
-        val reply = api.call("POST", "$server/api/login", body = api.body(LoginBody.serializer(), LoginBody(password, deviceName())))
-            .let { api.read(LoginReply.serializer(), it) }
-        return finishSignIn(server, reply)
     }
 
     suspend fun askForPasskeyLater() = store.edit { it[passkeyLaterKey] = System.currentTimeMillis() + PASSKEY_LATER_MS }
@@ -164,7 +156,8 @@ class SyncManager(
         _hasPasskey.value = true
     }
 
-    suspend fun confirmOwner(password: String) { authed("POST", "/api/confirm", api.body(ConfirmBody.serializer(), ConfirmBody(password))) }
+    /** [code] is a recovery code, or one made on the server itself. */
+    suspend fun confirmOwner(code: String) { authed("POST", "/api/confirm", api.body(ConfirmBody.serializer(), ConfirmBody(code))) }
 
     suspend fun confirmOwnerWithPasskey(ask: suspend (String) -> String) {
         val start = startPasskey("${checkNotNull(_state.value.server)}/api/passkeys/login/start")

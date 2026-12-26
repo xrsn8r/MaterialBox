@@ -5,7 +5,6 @@ self-hosted sync server. Ideas for later:
 
 ## Sign-in
 
-- Removing the password, once passkeys have proven themselves. New servers then need a first-time setup code instead.
 - Passkeys on the TV; for now it signs in with a code.
 
 ## Web version

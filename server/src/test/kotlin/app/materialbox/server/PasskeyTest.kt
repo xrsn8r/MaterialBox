@@ -2,6 +2,7 @@ package app.materialbox.server
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
@@ -37,7 +38,6 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 private const val DOMAIN = "sync.example.com"
-private const val PASSWORD = "correct horse battery"
 
 class PasskeyTest {
     private val dir: File = Files.createTempDirectory("mbpasskeys").toFile()
@@ -45,18 +45,18 @@ class PasskeyTest {
     private fun withServer(block: suspend (Site, Store) -> Unit) {
         val store = Store(File(dir, "test.db"))
         testApplication {
-            application { module(store, PASSWORD, domain = DOMAIN) }
-            block(Site(createClient { install(ContentNegotiation) { json() } }), store)
+            application { module(store, domain = DOMAIN) }
+            block(Site(createClient { install(ContentNegotiation) { json() } }, store), store)
         }
         store.close()
     }
 
     /** Requests a page makes, each visitor with their own address as Caddy passes it on. */
-    private class Site(val http: HttpClient) {
+    private class Site(val http: HttpClient, val store: Store) {
         suspend inline fun <reified T> post(path: String, body: T, token: String? = null, from: String = "203.0.113.9"): HttpResponse =
             http.post("/api$path") { token?.let(::bearerAuth); header("X-Forwarded-For", from); contentType(ContentType.Application.Json); setBody(body) }
 
-        suspend fun password(pw: String = PASSWORD, web: Boolean = true, from: String = "203.0.113.9") = post("/login", LoginRequest(pw, "Test", web), from = from)
+        suspend fun code(code: String = store.newServerCode(), from: String = "203.0.113.9") = post("/recovery", RecoveryLogin(code, "Test"), from = from)
         suspend fun security(token: String) = http.get("/api/security") { bearerAuth(token) }.body<Security>()
         suspend fun ways() = http.get("/api/auth").body<SignInWays>()
 
@@ -69,16 +69,15 @@ class PasskeyTest {
         suspend fun start() = post("/passkeys/login/start", JsonObject(emptyMap())).body<PasskeyStart>()
         suspend fun signIn(key: SoftPasskey): HttpResponse = start().let { post("/passkeys/login/finish", PasskeyFinish(it.id, key.get(it.publicKey), "Web · Chrome")) }
         suspend fun codes(token: String) = post("/recovery-codes", JsonObject(emptyMap()), token).body<RecoveryCodeList>().codes
-        suspend fun passwordOff(token: String) = post("/password/off", JsonObject(emptyMap()), token)
         suspend fun remove(id: String, token: String) = http.delete("/api/passkeys/$id") { bearerAuth(token) }
     }
 
-    @Test fun aPasskeySignsInWithoutThePassword() = withServer { site, _ ->
-        assertEquals(SignInWays(passkeys = false, password = true), site.ways())
-        val t = site.password().body<LoginResponse>().token
+    @Test fun aPasskeySignsIn() = withServer { site, _ ->
+        assertEquals(SignInWays(passkeys = false, password = false), site.ways())
+        val t = site.code().body<LoginResponse>().token
         val key = SoftPasskey(DOMAIN)
         assertEquals(HttpStatusCode.NoContent, site.add(key, t).status)
-        assertEquals(SignInWays(passkeys = true, password = true), site.ways())
+        assertEquals(SignInWays(passkeys = true, password = false), site.ways())
         assertEquals("Pixel", site.security(t).passkeys.single().name)
         assertEquals(0, site.security(t).passkeys.single().lastUsed)
         val login = site.signIn(key).body<LoginResponse>()
@@ -93,7 +92,7 @@ class PasskeyTest {
     @Test fun thePhoneAppsUseThemToo() = withServer { site, store ->
         val links = site.http.get("/.well-known/assetlinks.json").body<JsonArray>().map { it.jsonObject.getValue("target").jsonObject }
         assertEquals(listOf("app.materialbox", "app.materialbox.music"), links.map { it.getValue("package_name").jsonPrimitive.content })
-        val t = site.password().body<LoginResponse>().token
+        val t = site.code().body<LoginResponse>().token
         // One passkey, made in either app, signs in to both.
         val origins = links.map { app ->
             val certificate = app.getValue("sha256_cert_fingerprints").jsonArray.single().jsonPrimitive.content.split(":").map { it.toInt(16).toByte() }.toByteArray()
@@ -110,7 +109,7 @@ class PasskeyTest {
     }
 
     @Test fun onlyTheRightPasskeyForThisSiteWorksAndOnlyOnce() = withServer { site, _ ->
-        val t = site.password().body<LoginResponse>().token
+        val t = site.code().body<LoginResponse>().token
         val key = SoftPasskey(DOMAIN); site.add(key, t)
         assertEquals(HttpStatusCode.BadRequest, site.signIn(SoftPasskey(DOMAIN)).status, "a stranger's passkey")
         // The same answer can't be sent twice, and not for another attempt.
@@ -142,7 +141,7 @@ class PasskeyTest {
 
     /** Someone with a copy of a browser's sign-in (or a device signed in with a code) can't take the account over. */
     @Test fun sensitiveActionsNeedConfirming() = withServer { site, store ->
-        val t = site.password().body<LoginResponse>().token
+        val t = site.code().body<LoginResponse>().token
         val key = SoftPasskey(DOMAIN); site.add(key, t)
         val stolen = store.addDevice("Web · Chrome", web = true).second
         val none = JsonObject(emptyMap())
@@ -153,14 +152,13 @@ class PasskeyTest {
         assertEquals(needed, site.post("/passkeys/add/start", none, stolen).status)
         assertEquals(needed, site.remove(store.passkeys().single().id, stolen).status)
         assertEquals(needed, site.post("/recovery-codes", none, stolen).status)
-        assertEquals(needed, site.passwordOff(stolen).status)
         val code = site.post("/pair/start", PairStart("TV")).body<PairCode>().code
         assertEquals(needed, site.post("/pair/approve", PairApprove(code), stolen).status)
         // Nor by finishing what the owner started.
         val started = site.post("/passkeys/add/start", none, t).body<PasskeyStart>()
         assertEquals(HttpStatusCode.BadRequest, site.post("/passkeys/add/finish", PasskeyFinish(started.id, SoftPasskey(DOMAIN).create(started.publicKey)), stolen).status)
 
-        assertEquals(HttpStatusCode.Forbidden, site.post("/confirm", ConfirmPassword("nope"), stolen).status)
+        assertEquals(HttpStatusCode.Forbidden, site.post("/confirm", ConfirmCode("nope"), stolen).status)
         val start = site.start()
         assertEquals(HttpStatusCode.NoContent, site.post("/confirm/passkey", PasskeyFinish(start.id, key.get(start.publicKey)), stolen).status)
         assertEquals(HttpStatusCode.OK, site.http.get("/api/backup") { bearerAuth(stolen) }.status)
@@ -171,19 +169,13 @@ class PasskeyTest {
         assertEquals(HttpStatusCode.NoContent, site.post("/pair/approve", PairApprove(other), phone).status)
     }
 
-    @Test fun thePasswordGoesOnlyOnceThereIsAnotherWayIn() = withServer { site, store ->
-        val t = site.password().body<LoginResponse>().token
+    @Test fun oneWorkingPasskeyStaysAndCodesGetBackIn() = withServer { site, store ->
+        val t = site.code().body<LoginResponse>().token
         val key = SoftPasskey(DOMAIN); site.add(key, t)
-        assertEquals(HttpStatusCode.Conflict, site.passwordOff(t).status, "never signed in with the passkey")
         val mine = site.signIn(key).body<LoginResponse>().token
-        assertEquals(HttpStatusCode.Conflict, site.passwordOff(mine).status, "no recovery codes")
         val codes = site.codes(mine)
         assertEquals(8, codes.toSet().size)
         assertTrue(codes.all { it.matches(Regex("([A-Z2-9]{4}-){3}[A-Z2-9]{4}")) })
-        assertEquals(HttpStatusCode.NoContent, site.passwordOff(mine).status)
-        assertEquals(SignInWays(passkeys = true, password = false), site.ways())
-        assertEquals(HttpStatusCode.Forbidden, site.password().status)
-        assertEquals(HttpStatusCode.Forbidden, site.post("/confirm", ConfirmPassword(PASSWORD), mine).status)
         // The last working passkey stays; one that never signed in doesn't count.
         site.add(SoftPasskey(DOMAIN), mine, "Untried")
         assertEquals(HttpStatusCode.Conflict, site.remove(store.passkeys().first { it.name == "Pixel" }.id, mine).status)
@@ -201,12 +193,32 @@ class PasskeyTest {
         assertEquals(HttpStatusCode.Forbidden, site.post("/recovery", RecoveryLogin(codes[1]), from = "198.51.100.7").status)
     }
 
+    /** The first way in, and the last: only someone on the server can make one. */
+    @Test fun aCodeFromTheServerWorksOnceForAnHour() = withServer { site, store ->
+        val code = store.newServerCode()
+        assertEquals(HttpStatusCode.OK, site.code(code.lowercase()).status)
+        assertEquals(HttpStatusCode.Forbidden, site.code(code).status, "used")
+        val old = store.newServerCode()
+        val token = site.code().body<LoginResponse>().token
+        assertEquals(HttpStatusCode.Forbidden, site.code(old).status, "replaced")
+        assertFalse(store.useOwnersCode(store.newServerCode(), System.currentTimeMillis() + Store.SERVER_CODE_MS), "too late")
+        assertTrue(site.security(token).confirmed)
+        // It also says it's the owner, on a device that signed in some other way.
+        val phone = store.addDevice("Pixel").second
+        assertEquals(428, site.add(SoftPasskey(DOMAIN), phone).status.value)
+        assertEquals(HttpStatusCode.NoContent, site.post("/confirm", ConfirmCode(store.newServerCode()), phone, from = "198.51.100.9").status)
+        assertEquals(HttpStatusCode.NoContent, site.add(SoftPasskey(DOMAIN), phone).status)
+        // Apps from when there was a password are told what to do.
+        assertEquals(HttpStatusCode.Forbidden, site.post("/login", JsonObject(emptyMap()), from = "198.51.100.9").status)
+        assertTrue("\"password\":false" in site.http.get("/api/auth").bodyAsText())
+    }
+
     @Test fun oneVisitorsGuessesDontBlockAnother() = withServer { site, _ ->
-        repeat(5) { site.password("guess $it", from = "198.51.100.1") }
-        assertEquals(HttpStatusCode.TooManyRequests, site.password(from = "198.51.100.1").status)
-        assertEquals(HttpStatusCode.OK, site.password(from = "203.0.113.9").status)
+        repeat(5) { site.code("guess $it", from = "198.51.100.1") }
+        assertEquals(HttpStatusCode.TooManyRequests, site.code(from = "198.51.100.1").status)
+        assertEquals(HttpStatusCode.OK, site.code(from = "203.0.113.9").status)
         // Made-up addresses in front of the real one don't help.
-        assertEquals(HttpStatusCode.TooManyRequests, site.password(from = "1.2.3.4, 198.51.100.1").status)
+        assertEquals(HttpStatusCode.TooManyRequests, site.code(from = "1.2.3.4, 198.51.100.1").status)
     }
 
     @Test fun visitorsAreToldApart() {
@@ -246,7 +258,6 @@ class PasskeyTest {
         }
         val store = Store(file)
         assertEquals(mapOf("Web browser" to true, "Web · Edge" to true, "Pixel" to false), store.devices().associate { it.name to it.web })
-        assertFalse(store.passwordOff)
         store.close()
     }
 }

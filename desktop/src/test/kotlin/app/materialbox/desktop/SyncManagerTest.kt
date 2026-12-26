@@ -88,9 +88,10 @@ class SyncManagerTest {
                 val out = when {
                     down -> null
                     portal -> "<html>Welcome to our Wi-Fi</html>"
-                    path == "/api/login" -> """{"token":"t","deviceId":"d","profiles":${profiles.joinToString(",", "[", "]") { json.encodeToString(SyncProfile.serializer(), it) }}}"""
+                    path == "/api/pair/claim" -> """{"code":"x","secret":"s","expiresInSeconds":60,"intervalSeconds":0}"""
+                    path == "/api/pair/poll" -> """{"token":"t","deviceId":"d","profiles":${profiles.joinToString(",", "[", "]") { json.encodeToString(SyncProfile.serializer(), it) }}}"""
                     path.startsWith("/api/profiles") -> profiles(ex.requestMethod, path.substringAfterLast('/'), body)
-                    path == "/api/auth" -> (passkey?.let { """{"passkeys":$it,"password":true}""" } ?: "[]").also { beforeAuthAnswer() }
+                    path == "/api/auth" -> (passkey?.let { """{"passkeys":$it}""" } ?: "[]").also { beforeAuthAnswer() }
                     path == "/api/passkeys/add/start" -> """{"id":"x","publicKey":{}}"""
                     path == "/api/sync" -> sync(json.parseToJsonElement(body).jsonObject)
                     else -> "[]"
@@ -170,7 +171,7 @@ class SyncManagerTest {
 
     @Test fun aProfileCanGetAnotherNameAndCharacter() = test {
         val s = server(anna, ben); val d = Device()
-        d.sync.signIn(s.url, "pw"); d.sync.useProfile(anna, keepLocal = true)
+        d.sync.signInWithCode(s.url, "x"); d.sync.useProfile(anna, keepLocal = true)
         s.settle() // so no sync refreshes the name by chance
         d.sync.updateProfile("anna", "Ann", 9, "fox")
         assertEquals(listOf("Ben" to null, "Ann" to "fox"), d.sync.cachedProfiles.first().map { it.name to it.avatar })
@@ -184,7 +185,7 @@ class SyncManagerTest {
 
     @Test fun asksForAPasskeyUntilThereIsOne() = test {
         val s = server(anna); val d = Device()
-        d.sync.signIn(s.url, "pw"); d.sync.syncNow(); s.settle()
+        d.sync.signInWithCode(s.url, "x"); d.sync.syncNow(); s.settle()
         assertNull(d.sync.hasPasskey.value) // an old server knows nothing about them
         s.passkey = false
         d.sync.syncNow()
@@ -200,7 +201,7 @@ class SyncManagerTest {
     /** The question sent after a sync can be answered after a passkey was added meanwhile; that old "no" must not win. */
     @Test fun aLateAnswerDoesNotForgetANewPasskey() = test {
         val s = server(anna); val d = Device()
-        d.sync.signIn(s.url, "pw"); d.sync.syncNow(); s.settle()
+        d.sync.signInWithCode(s.url, "x"); d.sync.syncNow(); s.settle()
         val asked = java.util.concurrent.CountDownLatch(1); val added = java.util.concurrent.CountDownLatch(1); val sent = java.util.concurrent.CountDownLatch(1)
         s.passkey = false
         s.beforeAuthAnswer = { asked.countDown(); added.await(); sent.countDown() }
@@ -215,7 +216,7 @@ class SyncManagerTest {
 
     @Test fun switchingProfilesOfflineKeepsWhatWasNotSent() = test {
         val s = server(anna, ben); val d = Device()
-        d.sync.signIn(s.url, "pw"); d.sync.useProfile(anna, keepLocal = true); d.sync.syncNow()
+        d.sync.signInWithCode(s.url, "x"); d.sync.useProfile(anna, keepLocal = true); d.sync.syncNow()
         s.watched("ben", "b|b:1", on = true)
         s.down = true
         d.watch("a")
@@ -235,7 +236,7 @@ class SyncManagerTest {
 
     @Test fun aSecondSyncSendsNothing() = test {
         val s = server(anna); val d = Device()
-        d.watch("a"); d.sync.signIn(s.url, "pw"); d.sync.syncNow()
+        d.watch("a"); d.sync.signInWithCode(s.url, "x"); d.sync.syncNow()
         d.watch("b"); d.sync.syncNow()
         val seq = s.seq
         d.sync.syncNow()
@@ -245,7 +246,7 @@ class SyncManagerTest {
 
     @Test fun aWebPageInsteadOfTheServerIsAnErrorAndNotStuckSyncing() = test {
         val s = server(anna); val d = Device()
-        d.sync.signIn(s.url, "pw"); d.sync.syncNow()
+        d.sync.signInWithCode(s.url, "x"); d.sync.syncNow()
         s.portal = true
         assertFailsWith<IOException> { d.sync.syncNow() }
         assertFalse(d.sync.state.value.syncing)
@@ -257,7 +258,7 @@ class SyncManagerTest {
 
     @Test fun leavingInTheMiddleOfASyncIsNotStuckSyncing() = test {
         val s = server(anna); val d = Device()
-        d.sync.signIn(s.url, "pw"); d.sync.syncNow()
+        d.sync.signInWithCode(s.url, "x"); d.sync.syncNow()
         s.settle()
         s.delayMs = 500
         val job: Job = launch(Dispatchers.Default) { d.sync.syncNow() }
@@ -269,7 +270,7 @@ class SyncManagerTest {
     @Test fun aResetServerGetsEverythingAgain() = test {
         val s = server(anna); val d = Device()
         d.store.edit { it["mdblist_key"] = "key" }
-        d.watch("a"); d.sync.signIn(s.url, "pw"); d.sync.syncNow()
+        d.watch("a"); d.sync.signInWithCode(s.url, "x"); d.sync.syncNow()
         val before = s.live("_account") to s.live("anna")
         assertTrue(before.first.isNotEmpty())
         s.reset()
@@ -281,23 +282,23 @@ class SyncManagerTest {
     @Test fun movingToAnotherServerTakesEverythingAlong() = test {
         val old = server(anna); val new = server(ben); val d = Device()
         d.store.edit { it["mdblist_key"] = "key" }
-        d.watch("a"); d.sync.signIn(old.url, "pw"); d.sync.syncNow()
-        d.sync.signIn(new.url, "pw"); d.sync.syncNow()
+        d.watch("a"); d.sync.signInWithCode(old.url, "x"); d.sync.syncNow()
+        d.sync.signInWithCode(new.url, "x"); d.sync.syncNow()
         assertEquals(old.live("_account"), new.live("_account"))
         assertEquals(setOf("watched a|a:1"), new.live("ben"))
     }
 
     @Test fun signingInAgainAsSomeoneElseDoesNotMixLibraries() = test {
         val s = server(anna, ben); val d = Device()
-        d.sync.signIn(s.url, "pw"); d.sync.useProfile(anna, keepLocal = true); d.watch("a"); d.sync.syncNow()
-        d.sync.signIn(s.url, "pw"); d.sync.useProfile(ben, keepLocal = true); d.sync.syncNow()
+        d.sync.signInWithCode(s.url, "x"); d.sync.useProfile(anna, keepLocal = true); d.watch("a"); d.sync.syncNow()
+        d.sync.signInWithCode(s.url, "x"); d.sync.useProfile(ben, keepLocal = true); d.sync.syncNow()
         assertEquals(emptySet(), s.live("ben"))
         assertEquals(setOf("watched a|a:1"), s.live("anna"))
     }
 
     @Test fun aChangeMadeDuringASyncIsKept() = test {
         val s = server(anna); val d = Device()
-        d.watch("a"); d.sync.signIn(s.url, "pw"); d.sync.syncNow()
+        d.watch("a"); d.sync.signInWithCode(s.url, "x"); d.sync.syncNow()
         s.watched("anna", "a|a:1", on = true, at = System.currentTimeMillis() + 5) // someone else's word on the same episode
         s.onSync = { if (it == "anna") { s.onSync = {}; runBlocking { d.library.setWatched("a", "a:1", false) } } }
         d.sync.syncNow()
@@ -308,7 +309,7 @@ class SyncManagerTest {
 
     @Test fun askingDuringASyncRunsAnotherInsteadOfStoppingIt() = test {
         val s = server(anna); val d = Device()
-        d.sync.signIn(s.url, "pw"); d.sync.syncNow()
+        d.sync.signInWithCode(s.url, "x"); d.sync.syncNow()
         s.settle()
         val before = s.syncs.get()
         s.delayMs = 200

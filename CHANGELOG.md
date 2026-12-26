@@ -3,6 +3,12 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.27.0: no more password
+
+- **Signing in:** the password is gone from the apps, the web page and the server. You sign in with a passkey, a recovery code, or a code from a device that's already signed in.
+- **Lost everything?** `sign-in-code.sh` on your server prints a code that signs you in once, within an hour. It replaces `password-on.sh`, and it's also how a new server gets its first sign-in.
+- **Server:** this needs version 1.17.0. Devices that are signed in stay signed in.
+
 ## 1.26.0: sign in your PC from your phone
 
 - **Windows:** your phone now shows the code and you type it on the PC. Open **Settings → Accounts → Sign in a device**.

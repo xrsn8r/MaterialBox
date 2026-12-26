@@ -46,7 +46,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.net.InetSocketAddress
 
-/** Asking to switch to a passkey, and signing in without the password. */
+/** Asking to switch to a passkey, and signing in. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-notnight-xxhdpi")
@@ -80,17 +80,18 @@ class PasskeyUiTest {
         assertEquals(1 to 1, later to setUp)
     }
 
-    /** Signed in a while ago: the server wants the password before the phone's passkey is added. */
+    /** Signed in a while ago: the server wants a code before the phone's passkey is added. */
     @Test fun addsAPasskeyAfterConfirming() {
         val done = mutableListOf<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/api/") { ex ->
                 val body = ex.requestBody.readBytes().decodeToString()
                 val (status, text) = when (ex.requestURI.path) {
-                    "/api/login" -> 200 to """{"token":"t","deviceId":"d","profiles":[{"id":"a","name":"Alex","color":1}]}"""
-                    "/api/auth" -> 200 to """{"passkeys":false,"password":true}"""
+                    "/api/pair/claim" -> 200 to """{"code":"x","secret":"s","expiresInSeconds":60,"intervalSeconds":0}"""
+                    "/api/pair/poll" -> 200 to """{"token":"t","deviceId":"d","profiles":[{"id":"a","name":"Alex","color":1}]}"""
+                    "/api/auth" -> 200 to """{"passkeys":false,"password":false}"""
                     "/api/passkeys/add/start" -> if ("confirmed" in done) 200 to """{"id":"x","publicKey":{"challenge":"c"}}""" else 428 to """{"error":"Confirm it's you first"}"""
-                    "/api/confirm" -> if ("right password" in body) { done += "confirmed"; 204 to "" } else 403 to """{"error":"That password isn't right"}"""
+                    "/api/confirm" -> if ("RIGHT-CODE" in body) { done += "confirmed"; 204 to "" } else 403 to """{"error":"That code isn't right"}"""
                     "/api/passkeys/add/finish" -> { done += body; 204 to "" }
                     else -> 200 to """{"seq":0,"changes":[],"more":false}"""
                 }
@@ -101,28 +102,29 @@ class PasskeyUiTest {
         }
         val sync = ApplicationProvider.getApplicationContext<MaterialBoxApp>().container.sync
         try {
-            runBlocking { sync.signIn("http://127.0.0.1:${server.address.port}", "x") }
+            runBlocking { sync.signInWithCode("http://127.0.0.1:${server.address.port}", "x") }
             val device = object : PasskeyDevice {
                 override suspend fun create(options: String) = """{"made":$options}"""
                 override suspend fun get(options: String) = error("not asked")
             }
             lateinit var setup: PasskeySetup
-            var password by mutableStateOf("")
+            var code by mutableStateOf("")
             // The dialog's contents without the dialog: a text field in one never settles in this test environment.
             show {
                 CompositionLocalProvider(LocalPasskeyDevice provides device) {
                     setup = rememberPasskeySetup()
-                    setup.confirming?.let { ConfirmFields(setup, it, password) { p -> password = p } } ?: PasskeySetupDialogs(setup)
+                    setup.confirming?.let { ConfirmFields(setup, it, code) { c -> code = c } } ?: PasskeySetupDialogs(setup)
                 }
             }
             fun wait(text: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
             compose.runOnIdle { setup.start() }
-            wait("Enter the account password")
-            compose.onNodeWithText("Account password").performTextInput("wrong")
-            compose.runOnIdle { setup.confirm(password) }
-            wait("That password isn't right")
-            compose.onNodeWithText("Account password").performTextReplacement("right password")
-            compose.runOnIdle { setup.confirm(password) }
+            wait("This is the first passkey")
+            compose.onNodeWithText("Code").performTextInput("wrong")
+            compose.runOnIdle { setup.confirm(code) }
+            wait("That code isn't right")
+            shot("confirm-code", compose.onRoot())
+            compose.onNodeWithText("Code").performTextReplacement("RIGHT-CODE")
+            compose.runOnIdle { setup.confirm(code) }
             wait("Passkey added")
             assertTrue(done.last(), """"credential":{"made":{"challenge":"c"}}""" in done.last())
             assertEquals(true, sync.hasPasskey.value)
@@ -137,7 +139,8 @@ class PasskeyUiTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/api/") { ex ->
                 val (status, text) = when (ex.requestURI.path) {
-                    "/api/login" -> 200 to """{"token":"t","deviceId":"d","profiles":[{"id":"a","name":"Alex","color":1}]}"""
+                    "/api/pair/claim" -> 200 to """{"code":"x","secret":"s","expiresInSeconds":60,"intervalSeconds":0}"""
+                    "/api/pair/poll" -> 200 to """{"token":"t","deviceId":"d","profiles":[{"id":"a","name":"Alex","color":1}]}"""
                     "/api/pair/offer" -> { offers++; 200 to """{"code":"${if (offers == 1) "ABCD-EFGH" else "JKMN-PQRS"}","secret":"s$offers","expiresInSeconds":300,"intervalSeconds":1}""" }
                     "/api/pair/offered" -> if (typed) 200 to """{"deviceName":"Desk PC"}""" else if (offers == 1) 410 to "{}" else 202 to "{}"
                     else -> 200 to """{"seq":0,"changes":[],"more":false}"""
@@ -148,7 +151,7 @@ class PasskeyUiTest {
         }
         val sync = ApplicationProvider.getApplicationContext<MaterialBoxApp>().container.sync
         try {
-            runBlocking { sync.signIn("http://127.0.0.1:${server.address.port}", "x") }
+            runBlocking { sync.signInWithCode("http://127.0.0.1:${server.address.port}", "x") }
             var signedIn = 0
             show { OfferCodeDialog({}, { signedIn++ }, {}) }
             fun wait(text: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
@@ -161,13 +164,12 @@ class PasskeyUiTest {
         } finally { runBlocking { sync.signOut() }; server.stop(0) }
     }
 
-    @Test fun signsInWithACodeUnlessThePasswordIsChosen() {
+    @Test fun signsInWithACode() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             fun answer(path: String, status: Int, text: String) = createContext(path) { ex ->
                 ex.sendResponseHeaders(status, text.toByteArray().size.toLong()); ex.responseBody.use { it.write(text.toByteArray()) }
             }
             answer("/api/pair/start", 200, """{"code":"ABCD-EFGH","secret":"s","expiresInSeconds":600,"intervalSeconds":30}""")
-            answer("/api/login", 403, """{"error":"The password is turned off."}""")
             start()
         }
         try {
@@ -177,11 +179,6 @@ class PasskeyUiTest {
             compose.onNodeWithText("Use a code").assertIsNotEnabled()
             shot("signin", compose.onRoot())
             compose.onNodeWithText("Server address").performTextReplacement(url)
-            compose.onNodeWithText("Use the password").performClick()
-            compose.onNodeWithText("Password").performTextInput("whatever12345")
-            compose.onNodeWithText("Sign in").performClick()
-            // Turned off on the server: says so and goes back to the code.
-            compose.waitUntil(10_000) { compose.onAllNodes(hasText("The password is turned off.")).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Use a code").performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(hasText("ABCD-EFGH")).fetchSemanticsNodes().isNotEmpty() }
             shot("signin-code", rootWith("ABCD-EFGH"))

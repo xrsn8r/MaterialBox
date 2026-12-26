@@ -34,7 +34,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MusicLiveTest {
-    private val password = "correct horse battery"
     private val file = File(Files.createTempDirectory("mbmusic").toFile(), "t.db")
     private var clock = 1_000L
 
@@ -54,9 +53,9 @@ class MusicLiveTest {
         val store = Store(file)
         try {
             testApplication {
-                application { module(store, password, music = MusicLive(store) { clock }) }
+                application { module(store, music = MusicLive(store) { clock }) }
                 val client = createClient { install(ContentNegotiation) { json() }; install(WebSockets) }
-                test(client) { name -> client.post("/api/login") { contentType(ContentType.Application.Json); setBody(LoginRequest(password, name)) }.body() }
+                test(client) { name -> client.post("/api/recovery") { contentType(ContentType.Application.Json); setBody(RecoveryLogin(store.newServerCode(), name)) }.body() }
             }
         } finally { store.close() }
     }

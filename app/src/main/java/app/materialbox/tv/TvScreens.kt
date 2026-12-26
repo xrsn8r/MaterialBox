@@ -3,7 +3,6 @@ package app.materialbox.tv
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
-import app.materialbox.data.sync.SyncException
 import app.materialbox.ui.PASSKEY_WHY
 import app.materialbox.ui.ProfilePickerTrigger
 import app.materialbox.data.attempt
@@ -61,7 +60,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.data.model.HomeRow
@@ -206,13 +204,9 @@ fun SignInForm(onDone: () -> Unit = {}) {
     val sync = LocalAppContainer.current.sync
     val state by sync.state.collectAsStateWithLifecycle()
     var server by rememberSaveable { mutableStateOf(state.server?.removePrefix("https://") ?: "") }
-    var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val passwordFocus = remember { FocusRequester() }
-    // Signing in with a code (approved on the phone) is the default: no password typing on a remote.
-    var usePassword by rememberSaveable { mutableStateOf(false) }
     var code by remember { mutableStateOf<SignInCode?>(null) }
     LaunchedEffect(code) {
         val c = code ?: return@LaunchedEffect
@@ -246,49 +240,18 @@ fun SignInForm(onDone: () -> Unit = {}) {
         }
         return
     }
-    fun submit() {
-        if (busy || server.isBlank() || password.isBlank()) return
-        busy = true
-        error = null
-        scope.launch {
-            attempt { sync.signIn(server, password) }
-                .onSuccess { password = ""; onDone() }
-                .onFailure { error = it.message ?: "Couldn't sign in"; if ((it as? SyncException)?.code == 403) usePassword = false }
-            busy = false
-        }
-    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             server, { server = it.trim() },
             label = { Text("Server") },
             placeholder = { Text("sync.example.com") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { if (usePassword) runCatching { passwordFocus.requestFocus() } else getCode() }),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { getCode() }),
             modifier = Modifier.width(460.dp),
         )
-        if (!usePassword) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvButton(if (busy) "Getting a code…" else "Sign in with a code", primary = true) { getCode() }
-                TvButton("Use password") { error = null; usePassword = true }
-            }
-            return@Column
-        }
-        OutlinedTextField(
-            password, { password = it },
-            label = { Text("Account password") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-            modifier = Modifier.width(460.dp).focusRequester(passwordFocus),
-        )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TvButton(if (busy) "Signing in…" else "Sign in", primary = true) { submit() }
-            TvButton("Use a code instead") { error = null; usePassword = false }
-        }
+        TvButton(if (busy) "Getting a code…" else "Sign in with a code", primary = true) { getCode() }
     }
 }
 
@@ -327,7 +290,7 @@ internal fun TvPasskeyDialog(server: String, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
         Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.width(520.dp).padding(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Switch to a passkey", style = MaterialTheme.typography.headlineSmall)
+                Text("Add a passkey", style = MaterialTheme.typography.headlineSmall)
                 Text(PASSKEY_WHY, style = MaterialTheme.typography.bodyLarge)
                 Text("On your phone or computer, open", style = MaterialTheme.typography.bodyLarge)
                 Text(server.removePrefix("https://"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)

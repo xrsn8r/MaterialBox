@@ -32,22 +32,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ServerTest {
-    private val password = "correct horse battery"
     private val dir: File = Files.createTempDirectory("mbserver").toFile()
 
     private fun withServer(block: suspend ApplicationTestBuilder.(HttpClient, Store) -> Unit) {
-        val store = Store(File(dir, "test.db"))
+        store = Store(File(dir, "test.db"))
         testApplication {
-            application { module(store, password) }
+            application { module(store) }
             val client = createClient { install(ContentNegotiation) { json() } }
             block(client, store)
         }
         store.close()
     }
 
-    private suspend fun HttpClient.login(pw: String = password) = post("/api/login") {
+    private lateinit var store: Store
+    /** With a code from the server, unless [code] says otherwise. */
+    private suspend fun HttpClient.login(code: String = store.newServerCode()) = post("/api/recovery") {
         contentType(ContentType.Application.Json)
-        setBody(LoginRequest(pw, "Pixel 9 Pro"))
+        setBody(RecoveryLogin(code, "Pixel 9 Pro"))
     }
 
     private suspend fun HttpClient.sync(token: String, req: SyncRequest) = post("/api/sync") {
@@ -83,20 +84,6 @@ class ServerTest {
             bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(AddonList(listOf("javascript:alert(1)")))
         }
         assertEquals(HttpStatusCode.BadRequest, bad.status)
-    }
-
-    @Test fun passwordCanBeChangedAndOtherDevicesAreSignedOut() = withServer { client, _ ->
-        val web = client.login().body<LoginResponse>()
-        val phone = client.login().body<LoginResponse>()
-        fun change(current: String, new: String) = kotlinx.coroutines.runBlocking {
-            client.post("/api/password") { bearerAuth(web.token); contentType(ContentType.Application.Json); setBody(PasswordChange(current, new)) }
-        }
-        assertEquals(HttpStatusCode.Forbidden, change("not it at all", "a brand new password").status)
-        assertEquals(HttpStatusCode.NoContent, change(password, "a brand new password").status)
-        assertEquals(HttpStatusCode.Unauthorized, client.get("/api/profiles") { bearerAuth(phone.token) }.status)
-        assertEquals(HttpStatusCode.OK, client.get("/api/profiles") { bearerAuth(web.token) }.status)
-        // (Password attempts share the 5-a-minute limit, so the old password isn't retried here.)
-        assertEquals(HttpStatusCode.OK, client.login("a brand new password").status)
     }
 
     @Test fun historyAndWatchlistCanBeBrowsedAndRemoved() = withServer { client, _ ->
@@ -160,8 +147,8 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, client.get("/api/health").status)
     }
 
-    @Test fun wrongPasswordIsRejectedAndEndpointsNeedAToken() = withServer { client, _ ->
-        assertEquals(HttpStatusCode.Unauthorized, client.login("nope").status)
+    @Test fun aWrongCodeIsRejectedAndEndpointsNeedAToken() = withServer { client, _ ->
+        assertEquals(HttpStatusCode.Forbidden, client.login("nope").status)
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/profiles").status)
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/profiles") { bearerAuth("made-up") }.status)
     }
@@ -172,7 +159,7 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, client.get("/api/profiles") { bearerAuth(res.token) }.status)
     }
 
-    @Test fun tooManyPasswordGuessesAreSlowedDown() = withServer { client, _ ->
+    @Test fun tooManyGuessesAreSlowedDown() = withServer { client, _ ->
         repeat(5) { client.login("guess$it") }
         assertEquals(HttpStatusCode.TooManyRequests, client.login().status)
     }

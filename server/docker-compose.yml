@@ -26,7 +26,6 @@ services:
     <<: *logs
     image: caddy:2
     restart: unless-stopped
-    # Only the domain: Caddy has no use for the password.
     environment:
       MB_DOMAIN: ${MB_DOMAIN:?Set MB_DOMAIN in .env}
     ports:

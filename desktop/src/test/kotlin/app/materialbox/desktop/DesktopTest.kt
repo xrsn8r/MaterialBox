@@ -108,14 +108,13 @@ class DesktopTest {
 
     /** Two desktop installs signed in to a real server (MB_E2E_SERVER) share progress. */
     @Test fun twoComputersShareProgressThroughTheServer(): Unit = runBlocking {
-        val server = System.getenv("MB_E2E_SERVER") ?: return@runBlocking
-        val password = System.getenv("MB_E2E_PASSWORD")!!
+        val server = RealServer.url ?: return@runBlocking
         withTimeout(60_000) {
             val a = AppContainer(tmp())
             a.addons.let { } // no addons needed
             a.library.record(WatchEntry(show, "tvdb:1:1:3", "S1 · E3", 300_000, 1_400_000, System.currentTimeMillis()))
             a.settings.setThemeMode(ThemeMode.DARK)
-            a.sync.signIn(server, password)
+            a.sync.signInWithCode(server, RealServer.code())
             a.sync.syncNow()
 
             // The second computer signs in with a code that the first shows. It works once.
@@ -499,14 +498,13 @@ class DesktopTest {
 
     /** API keys and suggestions reach other devices, and one still on 1.15.0 can't delete them for everyone. */
     @Test fun keysSyncAndSurviveAnOutdatedDevice() = runBlocking {
-        val server = System.getenv("MB_E2E_SERVER") ?: return@runBlocking
-        val password = System.getenv("MB_E2E_PASSWORD")!!
+        val server = RealServer.url ?: return@runBlocking
         withTimeout(60_000) {
             val a = AppContainer(tmp())
             a.prefs.edit { it["openrouter_key"] = "sk-a"; it["ai_suggestions"] = "{\"at\":7,\"modelName\":\"M\"}" }
-            a.sync.signIn(server, password); a.sync.syncNow()
+            a.sync.signInWithCode(server, RealServer.code()); a.sync.syncNow()
             val b = AppContainer(tmp())
-            b.sync.signIn(server, password); b.sync.syncNow()
+            b.sync.signInWithCode(server, RealServer.code()); b.sync.syncNow()
             assertEquals("sk-a", b.suggestions.key.first())
             assertEquals(7L, b.suggestions.saved.first { it != null && it.at > 0 }!!.at)
             // What 1.15.0 sends for a setting it doesn't know.
@@ -522,7 +520,7 @@ class DesktopTest {
             assertEquals("sk-a", b.suggestions.key.first(), "kept here")
             b.sync.syncNow()
             val c = AppContainer(tmp())
-            c.sync.signIn(server, password); c.sync.syncNow()
+            c.sync.signInWithCode(server, RealServer.code()); c.sync.syncNow()
             assertEquals("sk-a", c.suggestions.key.first(), "and put back for everyone")
             // A device that skipped the key before updating gets it once it knows the setting.
             // (It updates between syncs, so let the one that signing in started finish.)

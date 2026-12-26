@@ -30,7 +30,7 @@ import app.materialbox.player.PlayerSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal const val PASSKEY_WHY = "Sign in with your fingerprint, face or device PIN. The password will be removed in a future update."
+internal const val PASSKEY_WHY = "Sign in with your fingerprint, face or device PIN."
 
 /** On Home, once a week until the account has a passkey: asks to set one up. */
 @Composable
@@ -66,7 +66,7 @@ internal fun PasskeyPitch(onLater: () -> Unit, onSetUp: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(Icons.Rounded.Key, null, tint = MaterialTheme.colorScheme.primary)
-        Text("Switch to a passkey", style = MaterialTheme.typography.headlineSmall)
+        Text("Add a passkey", style = MaterialTheme.typography.headlineSmall)
         Text(PASSKEY_WHY, style = MaterialTheme.typography.bodyMedium)
         Text("This phone stays signed in.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {

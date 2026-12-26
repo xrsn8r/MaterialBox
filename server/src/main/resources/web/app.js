@@ -5,7 +5,7 @@
 
 import { CHARACTERS, character } from "./characters.js";
 import { TOKEN_KEY, Unauthorized, ago, api, confirmDialog, el, hex, icon, toast } from "./lib.js";
-import { owner, securityCard, signInForms, switchNotice } from "./security.js";
+import { owner, securityCard, signInForms, setUpNotice } from "./security.js";
 
 const COLORS = [0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF7C6F00];
 const app = document.getElementById("app");
@@ -92,7 +92,7 @@ function renderMain() {
       el("h1", { text: "MaterialBox" }),
       el("a", { class: "filled button", href: "watch/", text: "Watch" }),
       el("button", { class: "outlined", onclick: signOut, text: "Sign out" })),
-    switchNotice(state.security),
+    setUpNotice(state.security),
     el("h2", { class: "section-title", text: "Profiles" }),
     profilesGrid(),
     profile ? profileHeader(profile) : null,

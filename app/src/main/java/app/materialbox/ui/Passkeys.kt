@@ -22,8 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
@@ -130,7 +129,7 @@ internal class PasskeySetup(private val sync: SyncManager, private val device: P
     }
 
     fun start() = run(::add)
-    fun confirm(password: String) = run { sync.confirmOwner(password); add(it) }
+    fun confirm(code: String) = run { sync.confirmOwner(code); add(it) }
     fun confirmWithPasskey() = run { sync.confirmOwnerWithPasskey(it::get); add(it) }
 }
 
@@ -143,14 +142,16 @@ internal fun rememberPasskeySetup(): PasskeySetup {
 }
 
 @Composable
-internal fun ConfirmFields(setup: PasskeySetup, ways: SignInWays, password: String, onPassword: (String) -> Unit) {
+internal fun ConfirmFields(setup: PasskeySetup, ways: SignInWays, code: String, onCode: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (ways.password) "Enter the account password to add a passkey." else "Use a passkey you already have to add this one.")
-        if (ways.password) OutlinedTextField(
-            password, onPassword, Modifier.fillMaxWidth(), label = { Text("Account password") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        Text(
+            if (ways.passkeys) "Use a passkey you already have to add this one."
+            else "This is the first passkey, so enter a recovery code, or one from your server: run sign-in-code.sh in its server folder."
         )
-        if (ways.password && ways.passkeys) TextButton(onClick = setup::confirmWithPasskey, enabled = !setup.busy) { Text("Use a passkey instead") }
+        if (!ways.passkeys) OutlinedTextField(
+            code, onCode, Modifier.fillMaxWidth(), label = { Text("Code") }, placeholder = { Text("ABCD-EFGH-JKMN-PQRS") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+        )
         setup.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }
@@ -159,16 +160,16 @@ internal fun ConfirmFields(setup: PasskeySetup, ways: SignInWays, password: Stri
 internal fun PasskeySetupDialogs(setup: PasskeySetup) {
     val ways = setup.confirming
     if (ways != null) {
-        var password by remember { mutableStateOf("") }
+        var code by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { setup.confirming = null; setup.error = null },
             title = { Text("Confirm it's you") },
             text = {
-                ConfirmFields(setup, ways, password) { password = it }
+                ConfirmFields(setup, ways, code) { code = it }
             },
             confirmButton = {
-                if (ways.password) Button(onClick = { setup.confirm(password) }, enabled = !setup.busy && password.isNotEmpty()) { Text("Continue") }
-                else Button(onClick = setup::confirmWithPasskey, enabled = !setup.busy) { Text("Use a passkey") }
+                if (ways.passkeys) Button(onClick = setup::confirmWithPasskey, enabled = !setup.busy) { Text("Use a passkey") }
+                else Button(onClick = { setup.confirm(code) }, enabled = !setup.busy && code.isNotBlank()) { Text("Continue") }
             },
             dismissButton = { TextButton(onClick = { setup.confirming = null; setup.error = null }) { Text("Cancel") } },
         )

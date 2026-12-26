@@ -177,9 +177,10 @@ class Store(private val file: File) : AutoCloseable {
         conn.prepareStatement("UPDATE passkeys SET sign_count = ?, last_used = ? WHERE id = ?").use { it.setLong(1, signCount); it.setLong(2, now); it.setString(3, id); it.executeUpdate() }
     }
 
-    /** Removes a passkey, but never the last one while the password is off: that would lock everyone out. */
+    /** Removes a passkey, but never the last one that's known to work: that would lock everyone out. */
     fun removePasskey(id: String): Boolean = synchronized(lock) {
-        if (passwordOff && passkeys().none { it.id != id && it.lastUsed > 0 }) return false
+        val working = passkeys().filter { it.lastUsed > 0 }
+        if (working.size == 1 && working.single().id == id) return false
         conn.prepareStatement("DELETE FROM passkeys WHERE id = ?").use { it.setString(1, id); it.executeUpdate() > 0 }
     }
 
@@ -202,10 +203,21 @@ class Store(private val file: File) : AutoCloseable {
         conn.prepareStatement("DELETE FROM recovery_codes WHERE hash = ?").use { it.setString(1, hash(RecoveryCodes.normalize(input))); it.executeUpdate() > 0 }
     }
 
-    /** Whether signing in with the password has been turned off on the web page. */
-    var passwordOff: Boolean
-        get() = meta("password_off") == "1"
-        set(off) = setMeta("password_off", if (off) "1" else null)
+    /**
+     * A code that signs in once within [SERVER_CODE_MS]. Only someone on the server can ask for one (sign-in-code.sh):
+     * for the first sign-in, and for when every passkey and recovery code is lost. A new one replaces the last.
+     */
+    fun newServerCode(now: Long = System.currentTimeMillis()): String = RecoveryCodes.random().let {
+        setMeta(SERVER_CODE, "${now + SERVER_CODE_MS} ${hash(it)}"); RecoveryCodes.display(it)
+    }
+
+    private fun useServerCode(input: String, now: Long): Boolean = synchronized(lock) {
+        val (until, hash) = meta(SERVER_CODE)?.split(' ') ?: return false
+        (now < until.toLong() && hash == hash(RecoveryCodes.normalize(input))).also { if (it) setMeta(SERVER_CODE, null) }
+    }
+
+    /** True once per code, whether it's a recovery code or one from the server. */
+    fun useOwnersCode(input: String, now: Long = System.currentTimeMillis()): Boolean = useServerCode(input, now) || useRecoveryCode(input)
 
     // --- Profiles ---
 
@@ -381,11 +393,6 @@ class Store(private val file: File) : AutoCloseable {
         else conn.prepareStatement("INSERT OR REPLACE INTO meta VALUES (?, ?)").use { it.setString(1, key); it.setString(2, value); it.executeUpdate() }
     }
 
-    /** Signs out every device except [keep]. */
-    fun removeDevicesExcept(keep: String): Unit = synchronized(lock) {
-        conn.prepareStatement("DELETE FROM devices WHERE id <> ?").use { it.setString(1, keep); it.executeUpdate() }
-    }
-
     /** A consistent copy of the whole database, as bytes (for download). */
     fun export(): ByteArray = synchronized(lock) {
         val tmp = File.createTempFile("materialbox-export", ".db").also { it.delete() }
@@ -449,6 +456,8 @@ class Store(private val file: File) : AutoCloseable {
         const val PAGE = 2_000
         const val MAX_NAME = 40
         const val RECOVERY_CODES = 8
+        const val SERVER_CODE_MS = 60 * 60_000L
+        private const val SERVER_CODE = "server_code"
         /** A browser that hasn't been used for 30 days has to sign in again. */
         const val WEB_IDLE_MS = 30L * 24 * 60 * 60 * 1000
         const val DEFAULT_COLOR = 0xFF6B45E0

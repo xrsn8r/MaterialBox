@@ -59,8 +59,7 @@ cp .env.example .env
 nano .env
 ```
 
-In `.env`, set `MB_DOMAIN` to your subdomain (e.g. `sync.yourdomain.com`, no `https://`) and
-`MB_PASSWORD` to the password you'll sign in with (at least 12 characters). Save with Ctrl+O,
+In `.env`, set `MB_DOMAIN` to your subdomain (e.g. `sync.yourdomain.com`, no `https://`). Save with Ctrl+O,
 Enter, then Ctrl+X.
 
 ```bash
@@ -69,8 +68,16 @@ docker compose up -d
 
 It downloads the ready-made server and starts it. (To build it from this folder instead, which takes a few minutes,
 add `--build`.) Then open `https://sync.yourdomain.com/api/health` in a
-browser. It should show `{"ok":true,...}`. Sign in from MaterialBox → Settings → Accounts with
-that address and your password. Then switch to a passkey (see [Signing in](#signing-in)).
+browser. It should show `{"ok":true,...}`.
+
+For the first sign-in, get a code that works once:
+
+```bash
+~/materialbox/server/sign-in-code.sh
+```
+
+Enter it on `https://sync.yourdomain.com`, then follow the steps there: add a passkey, try it, save the recovery codes.
+After that, sign in from MaterialBox → Settings → Accounts with that address (see [Signing in](#signing-in)).
 
 ## Watching in the browser
 
@@ -109,12 +116,9 @@ deleted profile moves to another one by itself.
 
 ## Signing in
 
-Passkeys are replacing the password, which will be removed in a future update. A passkey is your fingerprint, face or
-device PIN instead of something to type. It only works on your own domain, so a look-alike page gets nothing.
-
-**Switch over:** on the web page, under **Sign-in & security**, follow the four steps: add a passkey, try it, save the
-recovery codes, turn off the password. On an Android phone the app can add the first one itself (Settings → Accounts).
-Add a passkey on each phone and computer you use, unless your password manager already shares them.
+There is no password. A passkey is your fingerprint, face or device PIN, and it only works on your own domain, so a
+look-alike page gets nothing. Add one on each phone and computer you use, unless your password manager already shares
+them: on the web page under **Sign-in & security**, or on an Android phone in the app (Settings → Accounts).
 
 - **Phone:** the app signs in with a passkey, or with a code.
 - **Windows:** the phone shows a code (Settings → Accounts → **Sign in a device**, or in MB Music Settings → Sync →
@@ -127,14 +131,14 @@ Add a passkey on each phone and computer you use, unless your password manager a
   confirmed within the last 10 minutes.
 
 **Lost every passkey?** Choose **Use a recovery code** when signing in; each code works once. Without codes either, run
-this on the server. It turns the password in `.env` back on, also when you've forgotten one you set on the web page:
+this on the server and enter the code it prints in the same place. It works once, within an hour:
 
 ```bash
-~/materialbox/server/password-on.sh
+~/materialbox/server/sign-in-code.sh
 ```
 
-**Changing the domain** makes the existing passkeys useless, because they belong to the old one. Run `password-on.sh`,
-sign in on the new address and add new ones.
+**Changing the domain** makes the existing passkeys useless, because they belong to the old one. Run
+`sign-in-code.sh`, sign in on the new address and add new ones.
 
 ## Everyday tasks
 
@@ -171,7 +175,7 @@ with the path of a file you copied to the server. What was there before is kept 
   changes. Logs are kept to 30 MB per container, and a crashed server restarts by itself.
 - Signing in gives a device a token; only a hash of each token is stored, and any device can be signed out
   individually. For passkeys the server stores only their public half. Recovery codes are stored as hashes.
-- Password, code and PIN guesses are limited for each visitor, so nobody can lock you out by guessing.
+- Code and PIN guesses are limited for each visitor, so nobody can lock you out by guessing.
 - `/.well-known/assetlinks.json` tells Android that MaterialBox and MB Music may use this server's passkeys.
 - Sync is per profile (plus an account-wide area for addons): each change carries the time it
   was made, the newest change wins, and devices fetch whatever changed since they last synced.
