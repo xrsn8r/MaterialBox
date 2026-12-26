@@ -6,6 +6,7 @@ import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.os.PowerManager
 import android.util.Rational
 import android.view.OrientationEventListener
 import android.view.WindowManager
@@ -123,21 +124,32 @@ internal fun PlayerWindow(activity: ComponentActivity, motion: PlayerMotion, kee
     }
 }
 
-/** Closing the picture-in-picture window pauses; the screen turning off does not. */
+/**
+ * Tells when the picture-in-picture window was closed. A busy phone also stops the app on the way in, before the window
+ * is there, and starts it again seconds later: only a window that has been seen can be closed.
+ */
+internal class PipWindow {
+    private var there = false
+
+    /** The app went into the window or out of it. True if that closed it: opened up to the whole screen, the app isn't stopped. */
+    fun changed(inWindow: Boolean, stopped: Boolean): Boolean { there = inWindow; return !inWindow && stopped }
+
+    /** The app stopped. Turning the screen off does that too, and leaves the window for later. */
+    fun stopped(screenOn: Boolean): Boolean = there && screenOn
+}
+
+/** Closing the picture-in-picture window pauses. Turning the screen off doesn't. */
 @Composable
 internal fun PauseWhenPipCloses(activity: ComponentActivity, controller: VideoController) {
     DisposableEffect(controller) {
-        var wasInPip = false
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> if (activity.isInPictureInPictureMode) wasInPip = true
-                Lifecycle.Event.ON_RESUME -> wasInPip = false
-                Lifecycle.Event.ON_STOP -> if (wasInPip || activity.isInPictureInPictureMode) controller.pause()
-                else -> Unit
-            }
-        }
+        val pip = PipWindow().apply { changed(activity.isInPictureInPictureMode, stopped = false) }
+        val power = activity.getSystemService(PowerManager::class.java)
+        fun closed() { controller.pause() }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && pip.stopped(power.isInteractive)) closed() }
         activity.lifecycle.addObserver(observer)
-        val pipListener = Consumer<PictureInPictureModeChangedInfo> { if (it.isInPictureInPictureMode) wasInPip = true }
+        val pipListener = Consumer<PictureInPictureModeChangedInfo> {
+            if (pip.changed(it.isInPictureInPictureMode, stopped = !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) && power.isInteractive) closed()
+        }
         activity.addOnPictureInPictureModeChangedListener(pipListener)
         onDispose {
             activity.lifecycle.removeObserver(observer)
