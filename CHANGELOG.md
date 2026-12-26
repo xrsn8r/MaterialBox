@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.25.4: a centred icon
+
+- **App icon:** the play symbol sat slightly to the right, and the shape around it leaned. Both are centred now, on the
+  phone, TV, Windows and the web.
+
 ## 1.25.3: the next episode really plays
 
 - **Next episode in mpv:** the player switched to the next episode, but its video never started loading. Every episode now
