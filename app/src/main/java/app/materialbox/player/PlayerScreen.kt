@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import androidx.compose.ui.unit.DpSize
 import app.materialbox.data.Downloads
 import app.materialbox.ui.glassTint
 import app.materialbox.ui.LocalPowerSave
@@ -20,15 +21,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.TransformOrigin
 import app.materialbox.data.model.MediaItem
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.foundation.layout.height
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -55,7 +52,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.only
@@ -112,8 +108,6 @@ fun PlayerScreen(
     miniSide: Dp = 12.dp,
     /** The app's content, blurred behind the mini-player card (Android 16+). */
     appHaze: HazeState? = null,
-    /** Opens in the portrait watch view; turning the phone (or the fullscreen button) goes landscape. */
-    startMode: PlayerMode = PlayerMode.WATCH,
 ) {
     // The space under the mini-player changes when the nav bar comes and goes: glide, don't jump.
     val miniBottomAnimated by animateDpAsState(miniBottom, spring(stiffness = Spring.StiffnessMediumLow), label = "miniBottom")
@@ -140,7 +134,7 @@ fun PlayerScreen(
     // The engine actually running (mpv may have fallen back to ExoPlayer).
     val activeEngine = controller.engine
 
-    val motion = rememberPlayerMotion(startMode, ui, inPip = activity.isInPictureInPictureMode)
+    val motion = rememberPlayerMotion(ui, inPip = activity.isInPictureInPictureMode)
 
     fun retry() {
         val pos = controller.state.value.positionMs
@@ -300,14 +294,14 @@ fun PlayerScreen(
     }
 
     val density = LocalDensity.current
-    // How far towards the mini-player (0 in fullscreen and the settled watch view).
+    // How far towards the mini-player (0 in settled fullscreen).
     val m = motion.miniProgress
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(if (motion.full) Color.Black else MaterialTheme.colorScheme.surface.copy(alpha = 1f - m))
-            // Fullscreen and the watch view cover the app: keep touches from reaching it. The
-            // mini-player leaves everything around it usable.
+            .background(Color.Black.copy(alpha = 1f - m))
+            // Fullscreen covers the app: keep touches from reaching it. The mini-player leaves
+            // everything around it usable.
             .then(if (motion.isMini) Modifier else Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -317,24 +311,17 @@ fun PlayerScreen(
     ) {
         val screenW = maxWidth
         val screenH = maxHeight
-        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        val basePlayerH = maxWidth * 9f / 16f
-        val expandRangePx = with(density) { (screenH - statusTop - basePlayerH).toPx() }.coerceAtLeast(1f)
-        SideEffect { motion.expandRangePx = expandRangePx }
-
-        // Geometry: fullscreen fills the screen; the watch view pins a 16:9 player under the status
-        // bar; the mini-player is a card above the nav bar. Between watch and mini it's interpolated
-        // with the drag, so the player follows the finger.
-        val watchH = basePlayerH + (screenH - statusTop - basePlayerH) * motion.expand.value
+        // Geometry: fullscreen fills the screen and the mini-player is a card above the nav bar. In between it's
+        // interpolated with the drag, so the player follows the finger.
         val miniH = 64.dp
         val miniY = screenH - miniBottomAnimated - miniH
         fun lerpDp(a: Dp, b: Dp): Dp = a + (b - a) * m
-        val boxX = if (motion.full) 0.dp else lerpDp(0.dp, miniSideAnimated)
-        val boxY = if (motion.full) 0.dp else lerpDp(statusTop, miniY)
-        val boxW = if (motion.full) screenW else lerpDp(screenW, screenW - miniSideAnimated * 2)
-        val boxH = if (motion.full) screenH else lerpDp(watchH, miniH)
-        val videoW = if (motion.full) boxW else lerpDp(boxW, miniH * 16f / 9f)
-        val miniRangePx = with(density) { (miniY - statusTop).toPx() }.coerceAtLeast(1f)
+        val boxX = lerpDp(0.dp, miniSideAnimated)
+        val boxY = lerpDp(0.dp, miniY)
+        val boxW = lerpDp(screenW, screenW - miniSideAnimated * 2)
+        val boxH = lerpDp(screenH, miniH)
+        val videoW = lerpDp(boxW, miniH * 16f / 9f)
+        val miniRangePx = with(density) { miniY.toPx() }.coerceAtLeast(1f)
         SideEffect { motion.miniRangePx = miniRangePx }
         val miniCard = MaterialTheme.colorScheme.surfaceContainerHigh
         // Frosted glass behind the mini-player card, like the nav bar.
@@ -342,9 +329,6 @@ fun PlayerScreen(
         val miniOutline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
 
         Box(Modifier.fillMaxSize()) {
-            // Black strip behind the status bar in the watch view (gone in fullscreen and mini).
-            Box(Modifier.fillMaxWidth().height(if (motion.full) 0.dp else statusTop * (1f - m)).background(Color.Black))
-            if (ambient && !powerSave && !motion.full) WatchGlow(glow, statusTop + basePlayerH, visible = (1f - m) * (1f - motion.expand.value))
             Box(
                 Modifier
                     .offset(boxX, boxY)
@@ -365,19 +349,6 @@ fun PlayerScreen(
                     )
                     .background(lerp(Color.Black, if (glass) Color.Transparent else miniCard, m))
                     .then(if (m > 0f) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(20.dp * m)) else Modifier)
-                    .graphicsLayer {
-                        // Swiping down in fullscreen: the picture shrinks and follows the finger.
-                        val c = motion.collapse.value
-                        if (c > 0f) {
-                            val scale = 1f - 0.4f * c
-                            scaleX = scale
-                            scaleY = scale
-                            transformOrigin = TransformOrigin(0.5f, 0f)
-                            translationY = size.height * 0.3f * c
-                            shape = RoundedCornerShape((32 * c).dp)
-                            clip = true
-                        }
-                    }
                     .background(lerp(Color.Black, Color.Transparent, m))
                     .clipToBounds()
             ) {
@@ -388,12 +359,11 @@ fun PlayerScreen(
                         .pictureInPictureSource(activity, settled = m == 0f || m == 1f)
                 ) {
                     if (ambient && !powerSave && m < 1f) AmbientGlow(glow, visible = 1f - m)
-                    // While the player is moving between the watch view and the mini-player (or growing),
-                    // the video keeps the watch view's size and is scaled to fit instead of resized: a
+                    // While the player moves, the video keeps one size and is scaled to fit instead of resized: a
                     // resize every frame makes mpv rebuild its output each time, which stutters badly
                     // while it's playing. The real size is applied once the player settles.
-                    val transitioning = !motion.full && ((m > 0f && m < 1f) || (motion.expand.value > 0f && motion.expand.value < 1f))
-                    Box(Modifier.fillMaxSize().scaledInsteadOfResized(transitioning, screenW, basePlayerH)) {
+                    val stillH = if (screenW > screenH) screenH else screenW * 9f / 16f
+                    Box(Modifier.fillMaxSize().scaledInsteadOfResized(m > 0f && m < 1f, screenW, stillH)) {
                         // A view of its own for every video: mpv only loads one once it gets a surface.
                         key(controller) {
                             VideoSurface(controller, subtitleStyle, ambient, videoAspect, { textureView = it }) { if (textureView === it) textureView = null }
@@ -402,13 +372,12 @@ fun PlayerScreen(
                 }
 
                 if (!motion.inPip) when {
-                    motion.full -> FullscreenGestures(activity, controller, motion, ui, videoAspect, info.hasEpisodes)
-                    motion.isMini -> MiniPlayerGestures(controller, motion, onExit)
-                    else -> WatchViewGestures(controller, motion, ui)
+                    motion.full -> FullscreenGestures(activity, controller, motion, ui, videoAspect, DpSize(screenW, screenH), info.hasEpisodes)
+                    else -> MiniPlayerGestures(controller, motion, onExit)
                 }
 
                 if (state.isBuffering && state.error == null && m == 0f) {
-                    LoadingIndicator(Modifier.align(Alignment.Center).size(if (motion.full) 64.dp else 48.dp))
+                    LoadingIndicator(Modifier.align(Alignment.Center).size(64.dp))
                 }
 
                 state.error?.takeIf { m == 0f }?.let { error ->
@@ -426,21 +395,18 @@ fun PlayerScreen(
                 if (m == 0f) RoomBubbles(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 56.dp).widthIn(max = 260.dp))
 
                 ui.toast?.takeIf { m == 0f }?.let {
-                    PlayerToast(it, Modifier.align(Alignment.TopCenter).padding(top = if (motion.full) 48.dp else 12.dp))
+                    PlayerToast(it, Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
                 }
 
                 val cornerPadding = Modifier
                     .align(Alignment.BottomEnd)
-                    .then(if (motion.full) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
-                    .padding(end = if (motion.full) 24.dp else 12.dp, bottom = if (motion.full) 112.dp else 16.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(end = 24.dp, bottom = 112.dp)
 
                 // Bottom right above the seek bar.
                 SkipButton(
                     segment = activeSegment,
-                    visible = activeSegment != null && skipMode == SkipMode.BUTTON && !motion.inPip && !upNextVisible && m == 0f &&
-                        // The small watch-view player has no room for both: the controls win while they show.
-                        (motion.full || !ui.controlsVisible),
-                    large = motion.full,
+                    visible = activeSegment != null && skipMode == SkipMode.BUTTON && !motion.inPip && !upNextVisible && m == 0f,
                     haze = haze,
                     onSkip = { activeSegment?.let { controller.seekTo(it.endMs) } },
                     onDismiss = { activeSegment?.let(skip::dismiss) },
@@ -448,11 +414,10 @@ fun PlayerScreen(
                 )
 
                 AnimatedVisibility(
-                    // The watch view shows Up Next in its list instead (there's no room on the small player).
-                    visible = upNextVisible && !motion.inPip && motion.full,
+                    visible = upNextVisible && !motion.inPip && m == 0f,
                     enter = fadeIn(),
                     exit = fadeOut(),
-                    modifier = if (motion.full) cornerPadding else Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
+                    modifier = cornerPadding,
                 ) {
                     UpNextCard(
                         episode = upNext.episode,
@@ -466,7 +431,7 @@ fun PlayerScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = ui.controlsVisible && !motion.inPip && state.error == null && ui.feedback == null && motion.collapse.value == 0f && motion.reveal.value == 0f && m == 0f,
+                    visible = ui.controlsVisible && !motion.inPip && state.error == null && ui.feedback == null && motion.reveal.value == 0f && m == 0f,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize(),
@@ -479,10 +444,10 @@ fun PlayerScreen(
                         speed = speed,
                         sleepActive = sleep.timer != null,
                         haze = haze,
-                        compact = !motion.full,
-                        // In fullscreen, back steps down to the watch view; from there it leaves.
-                        onBack = { motion.back() },
-                        onToggleFullscreen = { motion.toggleFullscreen() },
+                        onMinimise = motion::minimise,
+                        // Its page opens in the app, with this one playing on in the mini-player.
+                        onTitle = { motion.minimise(); onOpen(info.details?.item ?: request.item) },
+                        onEpisodes = if (info.hasEpisodes) motion::openEpisodes else null,
                         onTogglePlay = { controller.togglePlay(); ui.interactions++ },
                         onSeek = { controller.seekTo(it); ui.interactions++ },
                         onSeekBy = { controller.seekBy(it); ui.interactions++ },
@@ -490,44 +455,12 @@ fun PlayerScreen(
                     )
                 }
 
-                if (m > 0f && !motion.full) MiniPlayerBar(
+                if (m > 0f) MiniPlayerBar(
                     request, state, progress = m, videoWidth = videoW,
                     // Beside the compact nav bar there's only room for play/pause (swipe it away to close).
                     showClose = boxW >= 280.dp,
                     onTogglePlay = controller::togglePlay,
                     onClose = onExit,
-                )
-            }
-
-            if (!motion.full && m < 1f) {
-                WatchContent(
-                    item = info.details?.item ?: request.item,
-                    data = WatchData(info.details, info.suggestions),
-                    actions = rememberWatchActions(request, info, ui),
-                    upNext = if (upNextVisible) WatchUpNext(
-                        episode = upNext.episode,
-                        label = upNext.label,
-                        loading = upNext.loading,
-                        failed = upNext.failed,
-                        countdown = if (autoplay && upNext.request != null && !sleep.stopsAfterEpisode) countdown else null,
-                        onPlay = ::playNext,
-                        onDismiss = { upNext.dismissed = true },
-                    ) else null,
-                    currentVideoId = request.videoId,
-                    loadingVideoId = loadingEpisode,
-                    progress = info.progress,
-                    onPlayEpisode = ::playEpisode,
-                    onEpisodeActions = { episodeActions = it },
-                    // Leaving for another title keeps this one playing in the mini-player.
-                    onOpen = { item -> motion.toMini(); onOpen(item) },
-                    modifier = Modifier
-                        .offset(y = statusTop + watchH)
-                        .fillMaxWidth()
-                        .height((screenH - statusTop - watchH).coerceAtLeast(0.dp))
-                        .graphicsLayer {
-                            alpha = (1f - motion.expand.value) * (1f - motion.mini.value)
-                            translationY = motion.mini.value * 96.dp.toPx()
-                        },
                 )
             }
         }

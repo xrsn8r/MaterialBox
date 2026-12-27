@@ -5,8 +5,7 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
 ## Colour
 - **Canvas:** the plain theme background. No decorative gradients, glows or patterns. A fade is only for keeping
   text readable over artwork. ("Who's watching?" and the PIN page are always near-black, with a haze of the
-  profiles' colours: `ProfileHaze`. The app icon is the same idea: near-black, one haze, a white play mark. The
-  watch page has the video's own glow around the player, with see-through surfaces on it: `watchSurface()`.)
+  profiles' colours: `ProfileHaze`. The app icon is the same idea: near-black, one haze, a white play mark.)
 - **Accent:** `primary` is for the main action, switches, links and progress. Anything selected uses
   `secondaryContainer` (chips, tabs, navigation; `selectedColors()` for button groups).
 - **Cards and fields:** `surfaceContainerHigh`. No coloured cards.

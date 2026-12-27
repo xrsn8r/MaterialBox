@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 
 /** Skip opening/ending, with an X to hide it for this segment. */
 @Composable
-internal fun SkipButton(segment: SkipSegment?, visible: Boolean, large: Boolean, haze: HazeState, onSkip: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SkipButton(segment: SkipSegment?, visible: Boolean, haze: HazeState, onSkip: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     // Keeps its label while it fades out.
     var label by remember { mutableStateOf("Skip") }
     if (segment != null) label = segment.kind.label
@@ -72,20 +72,20 @@ internal fun SkipButton(segment: SkipSegment?, visible: Boolean, large: Boolean,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Not wanted this time: hide the button for this segment.
-            GlassIconButton(haze, onClick = onDismiss, size = if (large) 40.dp else 32.dp) {
-                Icon(Icons.Rounded.Close, "Hide skip button", tint = Color.White, modifier = Modifier.size(if (large) 20.dp else 16.dp))
+            GlassIconButton(haze, onClick = onDismiss, size = 40.dp) {
+                Icon(Icons.Rounded.Close, "Hide skip button", tint = Color.White, modifier = Modifier.size(20.dp))
             }
             Row(
                 Modifier
-                    .height(if (large) 48.dp else 32.dp)
+                    .height(48.dp)
                     .glass(haze, CircleShape)
                     .clickable(onClick = onSkip)
-                    .padding(horizontal = if (large) 18.dp else 12.dp),
+                    .padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (large) 24.dp else 18.dp))
-                Text(label, color = Color.White, style = if (large) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium)
+                Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -96,7 +96,7 @@ internal fun SkipButton(segment: SkipSegment?, visible: Boolean, large: Boolean,
 internal fun BoxScope.MiniPlayerBar(
     request: PlaybackRequest,
     state: PlaybackState,
-    /** 0 in the watch view, 1 when fully shrunk. */
+    /** 0 in fullscreen, 1 when fully shrunk. */
     progress: Float,
     videoWidth: Dp,
     showClose: Boolean,

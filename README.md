@@ -24,8 +24,8 @@ MaterialBox hosts no content. It shows what your installed addons provide and pl
 **Watching**
 - Two players: mpv for anime (styled ASS subtitles, broad codec support) and ExoPlayer for movies and TV, chosen per
   content type, with a one-tap switch when a stream won't play.
-- A YouTube-style player: fullscreen, a portrait watch view with episodes and details, and a mini-player you can
-  browse with. Swipe gestures for brightness, volume, seeking and switching views.
+- A player that's only the video: it opens over the whole screen, swiping up shows the episodes, and swiping down
+  shrinks it to a mini-player you can browse with. Swipes for brightness, volume and seeking too.
 - Skip opening, ending, recap and preview (anime-skip.com, then AniSkip), Up Next with autoplay, default audio and
   subtitle languages (Japanese with English subtitles for anime out of the box), and per-show memory of your picks.
 - Ambient glow around the video, subtitle styling, playback speed, a sleep timer, picture-in-picture and lock-screen

@@ -2,13 +2,12 @@
 
 package app.materialbox.player
 
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.CastConnected
 import app.materialbox.ui.rememberOtherDevices
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.layout.height
@@ -62,7 +61,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -120,10 +118,12 @@ internal fun Controls(
     speed: Float,
     sleepActive: Boolean,
     haze: HazeState,
-    /** The smaller 16:9 player of the watch view. */
-    compact: Boolean,
-    onBack: () -> Unit,
-    onToggleFullscreen: () -> Unit,
+    /** Shrinks to the mini-player. */
+    onMinimise: () -> Unit,
+    /** Opens the title's own page. */
+    onTitle: () -> Unit,
+    /** Null for films. */
+    onEpisodes: (() -> Unit)?,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -148,40 +148,34 @@ internal fun Controls(
                     1f to Color.Black.copy(alpha = 0.6f),
                 )
             )
-            .then(if (compact) Modifier else Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Vertical)).padding(horizontal = side))
+            .windowInsetsPadding(safe.only(WindowInsetsSides.Vertical)).padding(horizontal = side)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 6.dp else 12.dp).align(Alignment.TopStart),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).align(Alignment.TopStart),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GlassIconButton(haze, onBack, size = if (compact) 36.dp else 48.dp) {
-                // Watch view: minimise to the mini-player. Fullscreen: back to the watch view.
-                if (compact) Icon(Icons.Rounded.ExpandMore, "Minimise") else Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
-            }
-            // The watch view shows the title below the player instead.
-            if (compact) Spacer(Modifier.weight(1f)) else Column(Modifier.weight(1f)) {
+            GlassIconButton(haze, onMinimise) { Icon(Icons.Rounded.ExpandMore, "Minimise") }
+            Column(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Open its page", onClick = onTitle).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
             // One glass pill for the player switch and track pickers.
             Row(
-                Modifier.height(if (compact) 36.dp else 48.dp).glass(haze, CircleShape).padding(horizontal = if (compact) 2.dp else 4.dp),
+                Modifier.height(48.dp).glass(haze, CircleShape).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    Modifier.clip(CircleShape).clickable { onOpen(Sheet.ENGINE) }.padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 6.dp else 10.dp),
+                    Modifier.clip(CircleShape).clickable { onOpen(Sheet.ENGINE) }.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(Icons.Rounded.SwapHoriz, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Text(engine.label, color = Color.White, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
+                    Text(engine.label, color = Color.White, style = MaterialTheme.typography.labelLarge)
                 }
                 Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.2f)))
-                val pillButton = if (compact) Modifier.size(34.dp) else Modifier
-                val pillIcon = if (compact) Modifier.size(19.dp) else Modifier
-                IconButton(onClick = { onOpen(Sheet.AUDIO) }, modifier = pillButton) { Icon(Icons.Rounded.RecordVoiceOver, "Audio language", tint = Color.White, modifier = pillIcon) }
-                IconButton(onClick = { onOpen(Sheet.SUBTITLES) }, modifier = pillButton) { Icon(Icons.Rounded.ClosedCaption, "Subtitles", tint = Color.White, modifier = pillIcon) }
+                IconButton(onClick = { onOpen(Sheet.AUDIO) }) { Icon(Icons.Rounded.RecordVoiceOver, "Audio language", tint = Color.White) }
+                IconButton(onClick = { onOpen(Sheet.SUBTITLES) }) { Icon(Icons.Rounded.ClosedCaption, "Subtitles", tint = Color.White) }
                 if (speed != 1f) {
                     Text(
                         speedLabel(speed),
@@ -190,28 +184,26 @@ internal fun Controls(
                         modifier = Modifier.clip(CircleShape).clickable { onOpen(Sheet.SPEED) }.padding(horizontal = 10.dp, vertical = 12.dp),
                     )
                 } else {
-                    IconButton(onClick = { onOpen(Sheet.SPEED) }, modifier = pillButton) { Icon(Icons.Rounded.Speed, "Playback speed", tint = Color.White, modifier = pillIcon) }
+                    IconButton(onClick = { onOpen(Sheet.SPEED) }) { Icon(Icons.Rounded.Speed, "Playback speed", tint = Color.White) }
                 }
-                IconButton(onClick = { onOpen(Sheet.SLEEP) }, modifier = pillButton) {
+                IconButton(onClick = { onOpen(Sheet.SLEEP) }) {
                     Icon(
                         Icons.Rounded.Bedtime,
                         if (sleepActive) "Sleep timer on" else "Sleep timer",
                         tint = if (sleepActive) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = pillIcon,
                     )
                 }
                 val inRoom = LocalAppContainer.current.live.room.collectAsStateWithLifecycle().value != null
-                IconButton(onClick = { onOpen(Sheet.TOGETHER) }, modifier = pillButton) {
+                IconButton(onClick = { onOpen(Sheet.TOGETHER) }) {
                     Icon(
                         Icons.Rounded.Groups,
                         if (inRoom) "Watch Together (in a room)" else "Watch Together",
                         tint = if (inRoom) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = pillIcon,
                     )
                 }
                 if (rememberOtherDevices().isNotEmpty()) {
-                    IconButton(onClick = { onOpen(Sheet.PLAY_ON) }, modifier = pillButton) {
-                        Icon(Icons.Rounded.CastConnected, "Switch device", tint = Color.White, modifier = pillIcon)
+                    IconButton(onClick = { onOpen(Sheet.PLAY_ON) }) {
+                        Icon(Icons.Rounded.CastConnected, "Switch device", tint = Color.White)
                     }
                 }
             }
@@ -219,29 +211,29 @@ internal fun Controls(
 
         Row(
             Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 24.dp else 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(36.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(haze, { onSeekBy(-10_000) }, size = if (compact) 38.dp else 60.dp) {
-                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(if (compact) 20.dp else 30.dp))
+            GlassIconButton(haze, { onSeekBy(-10_000) }, size = 60.dp) {
+                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(30.dp))
             }
-            GlassIconButton(haze, onTogglePlay, size = if (compact) 50.dp else 84.dp) {
+            GlassIconButton(haze, onTogglePlay, size = 84.dp) {
                 AnimatedContent(state.isPlaying, label = "playPause") { playing ->
                     Icon(
                         if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (playing) "Pause" else "Play",
-                        modifier = Modifier.size(if (compact) 28.dp else 44.dp),
+                        modifier = Modifier.size(44.dp),
                     )
                 }
             }
-            GlassIconButton(haze, { onSeekBy(10_000) }, size = if (compact) 38.dp else 60.dp) {
-                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(if (compact) 20.dp else 30.dp))
+            GlassIconButton(haze, { onSeekBy(10_000) }, size = 60.dp) {
+                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(30.dp))
             }
         }
 
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(horizontal = if (compact) 12.dp else 24.dp, vertical = if (compact) 2.dp else 12.dp),
+                .padding(horizontal = 24.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -252,13 +244,7 @@ internal fun Controls(
                 onSeek = onSeek,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onToggleFullscreen) {
-                Icon(
-                    if (compact) Icons.Rounded.Fullscreen else Icons.Rounded.FullscreenExit,
-                    if (compact) "Fullscreen" else "Exit fullscreen",
-                    tint = Color.White,
-                )
-            }
+            if (onEpisodes != null) IconButton(onClick = onEpisodes) { Icon(Icons.Rounded.VideoLibrary, "Episodes", tint = Color.White) }
         }
     }
 }

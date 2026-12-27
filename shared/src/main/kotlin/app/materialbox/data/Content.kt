@@ -106,37 +106,6 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         addon.manifest.metaResource?.let { it.supportsType(type) && it.supportsPrefix(id) } == true
     }
 
-    /**
-     * "Watch next" titles for the player's watch view, from the installed addons only: their catalogs
-     * of the same type that accept a genre filter, queried with this title's genres. Empty (and the
-     * section hidden) when no catalog supports that.
-     */
-    suspend fun suggestions(details: Details, limit: Int = 20): List<MediaItem> = coroutineScope {
-        val all = attempt { installed() }.getOrElse { return@coroutineScope emptyList() }
-        val types = setOf(details.item.type, details.streamType)
-        val genres = (details.genres.ifEmpty { details.item.genres })
-        if (genres.isEmpty()) return@coroutineScope emptyList()
-        val queries = all.flatMap { addon ->
-            if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
-            addon.manifest.catalogs.filter { it.type in types }.mapNotNull { cat ->
-                val genreExtra = cat.genreFilter ?: return@mapNotNull null
-                // Prefer a genre the catalog lists, matched case-insensitively.
-                val options = genreExtra.options
-                val genre = if (options.isNullOrEmpty()) genres.first()
-                    else genres.firstNotNullOfOrNull { g -> options.firstOrNull { it.equals(g, ignoreCase = true) } } ?: return@mapNotNull null
-                addon to (cat to genre)
-            }
-        }.take(4)
-        queries.map { (addon, q) ->
-            async { attempt { client.catalog(addon.baseUrl, q.first.type, q.first.id, mapOf("genre" to q.second)) }.getOrDefault(emptyList()) }
-        }.awaitAll()
-            .flatten()
-            .map(ContentMapping::toMediaItem)
-            .filter { it.id != details.item.id }
-            .distinctBy { it.id }
-            .take(limit)
-    }
-
     /** Genres the addons' catalogs can be browsed by, the ones most catalogs share first. */
     fun genres(all: List<InstalledAddon>, limit: Int = 24): List<String> =
         all.flatMap { addon ->

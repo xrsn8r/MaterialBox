@@ -329,7 +329,7 @@ private fun RemotePage(device: LiveDevice?, tick: Long) {
                 }
             }
 
-            // Header, like the watch view's panel.
+            // Header, like the phone's own pages.
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Remote", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { RemoteSession.close() }) { Icon(Icons.Rounded.Close, "Close remote", tint = Color.White) }

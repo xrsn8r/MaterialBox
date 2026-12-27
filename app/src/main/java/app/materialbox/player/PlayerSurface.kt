@@ -2,15 +2,6 @@
 
 package app.materialbox.player
 
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -153,41 +144,6 @@ internal fun AmbientGlow(frame: ImageBitmap?, visible: Float = 1f) {
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = 0.6f * visible },
-    )
-}
-
-/**
- * The glow around the watch view's player: into the status bar above it and over the top of the page
- * below, fading out. Weaker than in fullscreen (and more so on a light page), as text sits on it.
- */
-@Composable
-internal fun WatchGlow(frame: ImageBitmap?, playerBottom: Dp, visible: Float, modifier: Modifier = Modifier) {
-    if (frame == null || visible <= 0f) return
-    val strength = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) 0.42f else 0.3f
-    val reach = 320.dp
-    // Stretched over a page of text, shapes would show: only the colours should.
-    val soft = remember(frame) { softened(frame.asAndroidBitmap(), radius = 7).asImageBitmap() }
-    Image(
-        bitmap = soft,
-        contentDescription = null,
-        contentScale = ContentScale.FillBounds,
-        filterQuality = FilterQuality.High,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(playerBottom + reach)
-            .graphicsLayer { alpha = strength * visible; compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val from = playerBottom.toPx()
-                // Eased, so there's no visible line where it ends.
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to Color.Black, 0.25f to Color.Black.copy(alpha = 0.75f), 0.6f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent,
-                        startY = from, endY = size.height,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
-            },
     )
 }
 

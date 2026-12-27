@@ -1,5 +1,8 @@
 package app.materialbox.player
 
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import org.junit.Assert.assertNotEquals
+import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
@@ -7,7 +10,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.onAllNodesWithText
 import app.materialbox.MaterialBoxApp
 import app.materialbox.data.PlayerEngine
 import app.materialbox.data.model.MediaItem
@@ -24,15 +26,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Drives the real player screen: swiping down in the centre leaves fullscreen for the watch view,
- * swiping up on the watch-view player returns, and side-zone swipes never collapse it.
+ * Drives the real player screen: it opens over the whole screen with nothing else, swiping down in the
+ * centre shrinks it to the mini-player, and swipes at the sides or from the top edge never do.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w412dp-h915dp-port")
+@Config(sdk = [36], qualifiers = "w915dp-h412dp-land")
 class PlayerModeTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val title = "Watch View Test Show"
+    private val title = "Player Test Show"
 
     @Before fun handoff() {
         PlaybackHandoff.current = PlaybackRequest(
@@ -49,17 +51,13 @@ class PlayerModeTest {
         compose.setContent {
             val container = (compose.activity.application as MaterialBoxApp).container
             CompositionLocalProvider(LocalAppContainer provides container) {
-                PlayerScreen(onExit = {}, startMode = PlayerMode.FULL)
+                PlayerScreen(onExit = {})
             }
         }
         compose.waitForIdle()
     }
 
-    /** The watch view shows the title below the player; fullscreen doesn't. */
-    private fun watchViewShown() = compose.onAllNodesWithText(title).fetchSemanticsNodes().any { node ->
-        // Fullscreen's controls also show the title; the watch view's copy is in the details section.
-        node.boundsInRoot.top > compose.onRoot().fetchSemanticsNode().size.height * 0.2f
-    }
+    private fun miniShown() = compose.onAllNodesWithContentDescription("Close player").fetchSemanticsNodes().isNotEmpty()
 
     private fun swipeFraction(from: Offset, to: Offset, durationMs: Long = 250) {
         compose.onRoot().performTouchInput {
@@ -69,28 +67,34 @@ class PlayerModeTest {
         compose.waitForIdle()
     }
 
-    @Test fun swipeDownInCentreOpensWatchViewAndSwipeUpReturns() {
-        assertEquals(false, watchViewShown())
+    @Test fun opensFullscreenAndSwipingDownShrinksIt() {
+        assertEquals(false, miniShown())
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
         swipeFraction(Offset(0.35f, 0.25f), Offset(0.35f, 0.95f))
-        assertEquals(true, watchViewShown())
+        assertEquals(true, miniShown())
+        assertNotEquals("The app turns as usual again", ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
+    }
 
-        // In the watch view, the player is the top 16:9 strip. Flick up from its open area (above
-        // the play buttons; the seek bar at its bottom keeps its own drags).
-        val root = compose.onRoot().fetchSemanticsNode().size
-        val playerBottom = root.width * 9f / 16f / root.height
-        swipeFraction(Offset(0.5f, playerBottom * 0.3f), Offset(0.5f, 0.0f), durationMs = 50)
-        assertEquals(false, watchViewShown())
+    @Test fun aShortDragSpringsBack() {
+        swipeFraction(Offset(0.35f, 0.25f), Offset(0.35f, 0.4f), durationMs = 600)
+        assertEquals(false, miniShown())
+    }
+
+    @Test fun backShrinksIt() {
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(1_500); compose.waitForIdle()
+        assertEquals(true, miniShown())
     }
 
     @Test fun swipeDownInSideZoneDoesNotCollapse() {
         // 10% from the left: inside the brightness zone (15%), past the 12dp edge inset.
         swipeFraction(Offset(0.1f, 0.25f), Offset(0.1f, 0.95f))
-        assertEquals(false, watchViewShown())
+        assertEquals(false, miniShown())
     }
 
     @Test fun swipeDownFromTopEdgeIsLeftToTheShade() {
         swipeFraction(Offset(0.35f, 0.02f), Offset(0.35f, 0.95f))
-        assertEquals(false, watchViewShown())
+        assertEquals(false, miniShown())
     }
 
     @Test fun tellsAClosedWindowFromABusyPhone() {

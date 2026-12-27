@@ -4,11 +4,9 @@ package app.materialbox.player
 
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
-import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.PowerManager
 import android.util.Rational
-import android.view.OrientationEventListener
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.height
@@ -23,8 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
@@ -40,7 +36,6 @@ import kotlinx.coroutines.flow.first
  */
 @Composable
 internal fun PlayerWindow(activity: ComponentActivity, motion: PlayerMotion, keepAwake: Boolean) {
-    val context = LocalContext.current
     // The app's own orientation and status bar icons, restored for the mini-player and on close.
     val windowBase = remember {
         activity.requestedOrientation to WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars
@@ -69,48 +64,17 @@ internal fun PlayerWindow(activity: ComponentActivity, motion: PlayerMotion, kee
         }
     }
 
-    // Per mode: fullscreen is landscape and immersive; the watch view is portrait with the status
-    // bar shown (light icons over the black strip above the player).
-    DisposableEffect(motion.mode) {
-        val window = activity.window
-        val insets = WindowCompat.getInsetsController(window, window.decorView)
+    // Fullscreen is landscape and immersive. The mini-player leaves the app its normal orientation and bars.
+    LaunchedEffect(motion.mode) {
+        val insets = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         if (motion.mode == PlayerMode.FULL) {
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insets.hide(WindowInsetsCompat.Type.systemBars())
-            onDispose { }
-        } else if (motion.mode == PlayerMode.MINI) {
-            // Browsing the app with the mini-player: the app's normal orientation and bars.
+        } else {
             activity.requestedOrientation = windowBase.first
             insets.show(WindowInsetsCompat.Type.systemBars())
             insets.isAppearanceLightStatusBars = windowBase.second
-            onDispose { }
-        } else {
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
-            insets.show(WindowInsetsCompat.Type.systemBars())
-            insets.isAppearanceLightStatusBars = false
-            val unlock = {
-                // Back to following the sensor (and the user's rotation lock).
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-                motion.rotationUnlocked = true
-            }
-            val listener = object : OrientationEventListener(context) {
-                override fun onOrientationChanged(degrees: Int) {
-                    if (degrees == ORIENTATION_UNKNOWN) return
-                    if (degrees <= 25 || degrees >= 335) { unlock(); disable() }
-                }
-            }
-            if (listener.canDetectOrientation()) listener.enable() else unlock()
-            onDispose { listener.disable() }
-        }
-    }
-    val configuration = LocalConfiguration.current
-    LaunchedEffect(configuration.orientation, motion.mode, motion.rotationUnlocked, motion.inPip) {
-        if (motion.mode != PlayerMode.WATCH || motion.inPip) return@LaunchedEffect
-        if (configuration.orientation == Configuration.ORIENTATION_PORTRAIT) motion.sawPortrait = true
-        else if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && motion.rotationUnlocked && motion.sawPortrait) {
-            // Turned sideways in the watch view: fullscreen.
-            motion.mode = PlayerMode.FULL
         }
     }
 
@@ -175,8 +139,7 @@ private fun pipParams(source: Rect? = null): PictureInPictureParams = PictureInP
     .build()
 
 /**
- * Picture-in-picture grows out of wherever the video is (fullscreen, the watch view or the
- * mini-player). Updated only once the player has [settled].
+ * Picture-in-picture grows out of wherever the video is (fullscreen or the mini-player). Updated only once the player has [settled].
  */
 @Composable
 internal fun Modifier.pictureInPictureSource(activity: ComponentActivity, settled: Boolean): Modifier {

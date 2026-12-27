@@ -12,12 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.data.model.Details
-import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalAppContainer
 
-/** What the watch view and the fullscreen episode list show, from the addons only (no TMDB/MDBList here). */
+/** The title that's playing and how far its episodes were watched, for the episode list. From the addons only. */
 @Stable
-internal class WatchInfo(val details: Details?, val suggestions: List<MediaItem>, val progress: EpisodeProgress) {
+internal class WatchInfo(val details: Details?, val progress: EpisodeProgress) {
     val hasEpisodes get() = details?.let { it.movie == null && it.orderedSeasons().isNotEmpty() } == true
 }
 
@@ -27,9 +26,6 @@ internal fun rememberWatchInfo(request: PlaybackRequest): WatchInfo {
     val itemId = request.item.id
     val details by produceState(request.details, itemId) {
         value = attempt { container.content.details(request.item) }.getOrNull() ?: request.details
-    }
-    val suggestions by produceState(emptyList<MediaItem>(), details?.item?.id) {
-        value = details?.let { d -> attempt { container.content.suggestions(d) }.getOrDefault(emptyList()) }.orEmpty()
     }
     val watched by container.library.watched.collectAsStateWithLifecycle(initialValue = emptySet())
     val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -41,5 +37,5 @@ internal fun rememberWatchInfo(request: PlaybackRequest): WatchInfo {
                 .associate { it.videoId to it.positionMs.toFloat() / it.durationMs },
         )
     }
-    return remember(details, suggestions, progress) { WatchInfo(details, suggestions, progress) }
+    return remember(details, progress) { WatchInfo(details, progress) }
 }

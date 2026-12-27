@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import androidx.compose.ui.unit.DpSize
 import android.media.AudioManager
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.Spring
@@ -39,7 +40,10 @@ private fun PlayerUi.skipBy(controller: VideoController, forward: Boolean) {
     toast = if (forward) "+10 s" else "−10 s"
 }
 
-/** Fullscreen: seek, collapse and episodes in the centre; brightness and volume at the sides. */
+/**
+ * Fullscreen: seek, shrink and episodes in the centre; brightness and volume at the sides. Measured against the
+ * [screen], as the player itself gets smaller under the finger.
+ */
 @Composable
 internal fun FullscreenGestures(
     activity: ComponentActivity,
@@ -47,6 +51,7 @@ internal fun FullscreenGestures(
     motion: PlayerMotion,
     ui: PlayerUi,
     videoAspect: Float?,
+    screen: DpSize,
     hasEpisodes: Boolean,
 ) {
     val drag = remember { DragHolder() }
@@ -54,16 +59,16 @@ internal fun FullscreenGestures(
     val density = LocalDensity.current
     val flingPx = with(density) { FLING_VELOCITY.toPx() }
     val episodesAvailable by rememberUpdatedState(hasEpisodes)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wPx = constraints.maxWidth.toFloat()
-        val hPx = constraints.maxHeight.toFloat()
+    Box(Modifier.fillMaxSize()) {
+        val wPx = with(density) { screen.width.toPx() }
+        val hPx = with(density) { screen.height.toPx() }
         val zone = with(density) { sideZoneWidthPx(wPx, hPx, videoAspect).toDp() }
         val inset = 12.dp
         val topEdgePx = with(density) { 48.dp.toPx() }
         // Restart the handlers when the size changes (rotation), so they never use stale bounds.
         val gestureKey = listOf(controller, wPx, hPx)
         val bottomEdgePx = with(density) { 32.dp.toPx() }
-        // Centre: seek (horizontal), collapse (down), episodes (up).
+        // Centre: seek (horizontal), mini-player (down), episodes (up).
         Box(
             Modifier
                 .fillMaxSize()
@@ -86,8 +91,8 @@ internal fun FullscreenGestures(
                         when (axis) {
                             DragAxis.HORIZONTAL -> ui.feedback = drag.seekFeedback(controller, total.x / wPx)
                             DragAxis.VERTICAL -> if (drag.down) {
-                                val c = (total.y / (hPx * 0.6f)).coerceIn(0f, 1f)
-                                motion.scope.launch { motion.collapse.snapTo(c) }
+                                ui.controlsVisible = false
+                                motion.scope.launch { motion.mini.snapTo((total.y / motion.miniRangePx).coerceIn(0f, 1f)) }
                             } else {
                                 val r = (-total.y / (hPx * 0.45f)).coerceIn(0f, 1f)
                                 motion.scope.launch { motion.reveal.snapTo(r) }
@@ -98,13 +103,8 @@ internal fun FullscreenGestures(
                         when (axis) {
                             DragAxis.HORIZONTAL -> { controller.seekTo(drag.seekTarget); ui.feedback = null }
                             DragAxis.VERTICAL -> if (drag.down) {
-                                val commit = velocity.y > flingPx || (motion.collapse.value > COMMIT_FRACTION && velocity.y > -flingPx)
-                                motion.scope.launch {
-                                    if (commit) {
-                                        motion.collapse.animateTo(1f, tween(140))
-                                        motion.toWatch()
-                                    } else motion.collapse.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
-                                }
+                                val commit = velocity.y > flingPx || (motion.mini.value > COMMIT_FRACTION && velocity.y > -flingPx)
+                                if (commit) motion.minimise() else motion.scope.launch { motion.mini.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
                             } else {
                                 val commit = velocity.y < -flingPx || (motion.reveal.value > COMMIT_FRACTION && velocity.y < flingPx)
                                 if (commit) ui.controlsVisible = false
@@ -114,7 +114,7 @@ internal fun FullscreenGestures(
                     },
                     onCancel = { axis ->
                         ui.feedback = null
-                        if (axis == DragAxis.VERTICAL) motion.scope.launch { motion.collapse.animateTo(0f); if (motion.reveal.value < 1f) motion.reveal.animateTo(0f) }
+                        if (axis == DragAxis.VERTICAL) motion.scope.launch { motion.mini.animateTo(0f); if (motion.reveal.value < 1f) motion.reveal.animateTo(0f) }
                     },
                 )
         )
@@ -148,7 +148,7 @@ internal fun MiniPlayerGestures(controller: VideoController, motion: PlayerMotio
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) { detectTapGestures(onTap = { motion.fromMini() }) }
+                .pointerInput(Unit) { detectTapGestures(onTap = { motion.expand() }) }
                 .axisLockedDrag(
                     key = controller,
                     accept = { _, axis, total -> true.also { drag.down = axis == DragAxis.VERTICAL && total.y < 0 } },
@@ -164,7 +164,7 @@ internal fun MiniPlayerGestures(controller: VideoController, motion: PlayerMotio
                     onEnd = { axis, total, velocity ->
                         if (drag.down) {
                             val commit = velocity.y < -flingPx || (motion.mini.value < 1f - COMMIT_FRACTION && velocity.y < flingPx)
-                            if (commit) motion.fromMini() else motion.scope.launch { motion.mini.animateTo(1f, spring(stiffness = Spring.StiffnessMedium)) }
+                            if (commit) motion.expand() else motion.scope.launch { motion.mini.animateTo(1f, spring(stiffness = Spring.StiffnessMedium)) }
                         } else {
                             val gone = if (axis == DragAxis.HORIZONTAL) abs(total.x) > wState.value * 0.35f || abs(velocity.x) > flingPx
                             else total.y > downPx || velocity.y > flingPx
@@ -180,57 +180,6 @@ internal fun MiniPlayerGestures(controller: VideoController, motion: PlayerMotio
                         }
                     },
                     onCancel = { motion.scope.launch { motion.dismissX.animateTo(0f); motion.dismissY.animateTo(0f); if (motion.mode == PlayerMode.MINI) motion.mini.animateTo(1f) } },
-                )
-        )
-    }
-}
-
-/** Watch view: seek sideways, swipe up for fullscreen, down for the mini-player. */
-@Composable
-internal fun WatchViewGestures(controller: VideoController, motion: PlayerMotion, ui: PlayerUi) {
-    val drag = remember { DragHolder() }
-    val flingPx = with(LocalDensity.current) { FLING_VELOCITY.toPx() }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The box resizes while the player moves with the finger: read its width live
-        // rather than restarting the gesture on it.
-        val wState = rememberUpdatedState(constraints.maxWidth.toFloat())
-        Box(
-            Modifier
-                .fillMaxSize()
-                .playerTaps(controller, ui::tap) { ui.skipBy(controller, it) }
-                .axisLockedDrag(
-                    key = controller,
-                    accept = { _, axis, total ->
-                        if (axis == DragAxis.HORIZONTAL) true.also { drag.seekBase = controller.state.value.positionMs }
-                        else true.also { drag.down = total.y > 0 }
-                    },
-                    onDrag = { axis, _, total ->
-                        if (axis == DragAxis.HORIZONTAL) ui.feedback = drag.seekFeedback(controller, total.x / wState.value)
-                        else if (drag.down) {
-                            // Down: shrink towards the mini-player with the finger.
-                            ui.controlsVisible = false
-                            motion.scope.launch { motion.mini.snapTo((total.y / motion.miniRangePx).coerceIn(0f, 1f)) }
-                        } else {
-                            val e = (-total.y / motion.expandRangePx).coerceIn(0f, 1f)
-                            motion.scope.launch { motion.expand.snapTo(e) }
-                        }
-                    },
-                    onEnd = { axis, _, velocity ->
-                        if (axis == DragAxis.HORIZONTAL) { controller.seekTo(drag.seekTarget); ui.feedback = null }
-                        else if (drag.down) {
-                            val commit = velocity.y > flingPx || (motion.mini.value > COMMIT_FRACTION && velocity.y > -flingPx)
-                            if (commit) motion.toMini() else motion.scope.launch { motion.mini.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
-                        } else {
-                            val commit = velocity.y < -flingPx || (motion.expand.value > COMMIT_FRACTION && velocity.y < flingPx)
-                            motion.scope.launch {
-                                if (commit) {
-                                    motion.expand.animateTo(1f, tween(140))
-                                    motion.toFull()
-                                } else motion.expand.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
-                            }
-                        }
-                    },
-                    onCancel = { ui.feedback = null; motion.scope.launch { motion.expand.animateTo(0f); if (motion.mode == PlayerMode.WATCH) motion.mini.animateTo(0f) } },
                 )
         )
     }

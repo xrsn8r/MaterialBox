@@ -3,6 +3,15 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.29.0: just the video
+
+- The phone's player is now only the video. It opens over the whole screen, and the page that used to sit underneath
+  it is gone.
+- Swipe down, or press back, and it shrinks straight into the mini-player, following your finger. Tap or swipe up the
+  mini-player to go back to fullscreen.
+- Swipe up for the episodes, or use the new button beside the seek bar.
+- Tap the title to open its page while the video keeps playing in the mini-player. Watchlist and downloads are there.
+
 ## 1.28.1: a cleaner "Who's watching?"
 
 - The background is now a soft haze of every profile's colour. On a PIN page it takes that profile's own colour.

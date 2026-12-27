@@ -10,7 +10,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -34,7 +33,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The mini-player: shrink from the watch view, the app stays usable around it, expand, close. */
+/** The mini-player: shrink from fullscreen, the app stays usable around it, expand, close. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-port")
 class PlayerMiniTest {
@@ -61,7 +60,7 @@ class PlayerMiniTest {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 // Stands in for the app under the player.
                 Box(Modifier.fillMaxSize().clickable { underClicks++ })
-                PlayerScreen(onExit = { exited = true }, miniBottom = 16.dp, startMode = PlayerMode.FULL)
+                PlayerScreen(onExit = { exited = true }, miniBottom = 16.dp)
             }
         }
         compose.waitForIdle()
@@ -86,31 +85,22 @@ class PlayerMiniTest {
 
     private fun miniShown() = compose.onAllNodesWithContentDescription("Close player").fetchSemanticsNodes().isNotEmpty()
 
-    private fun toMini() {
-        // Fullscreen -> watch view -> mini-player.
-        swipeFraction(Offset(0.35f, 0.25f), Offset(0.35f, 0.95f))
-        val root = compose.onRoot().fetchSemanticsNode().size
-        val playerBottom = root.width * 9f / 16f / root.height
-        swipeFraction(Offset(0.5f, playerBottom * 0.3f), Offset(0.5f, 0.9f))
-    }
+    private fun toMini() = swipeFraction(Offset(0.35f, 0.25f), Offset(0.35f, 0.95f))
 
-    @Test fun fullscreenAndWatchViewBlockTheAppBelow() {
+    @Test fun fullscreenBlocksTheAppBelow() {
         tapAt(0.5f, 0.3f)
-        swipeFraction(Offset(0.35f, 0.25f), Offset(0.35f, 0.95f))
         tapAt(0.5f, 0.6f)
         assertEquals(0, underClicks)
     }
 
-    @Test fun swipeDownInWatchViewShrinksToMiniAndAppStaysUsable() {
+    @Test fun theAppStaysUsableAroundTheMiniPlayer() {
         toMini()
         assertTrue(miniShown())
-        // The watch view's details are gone, and a tap above the mini-player reaches the app.
-        assertTrue(compose.onAllNodesWithText(title).fetchSemanticsNodes().size <= 1)
         tapAt(0.5f, 0.3f)
         assertEquals(1, underClicks)
     }
 
-    @Test fun tappingMiniExpandsToWatchView() {
+    @Test fun tappingMiniExpandsToFullscreen() {
         toMini()
         // The mini-player sits 16dp above the bottom, 64dp tall: tap its picture.
         val root = compose.onRoot().fetchSemanticsNode().size
@@ -119,6 +109,8 @@ class PlayerMiniTest {
         tapAt(0.1f, y)
         assertTrue(!miniShown())
         assertEquals(0, underClicks)
+        tapAt(0.5f, 0.3f)
+        assertEquals("It covers the app again", 0, underClicks)
     }
 
     @Test fun closeButtonExits() {
@@ -136,20 +128,18 @@ class PlayerMiniTest {
         return view.width to view.height
     }
 
+    @Config(qualifiers = "w915dp-h412dp-land")
     @Test fun videoIsNotResizedWhileDraggingToMini() {
-        swipeFraction(Offset(0.35f, 0.25f), Offset(0.35f, 0.95f))
-        val watchSize = videoViewSize()
-        val root = compose.onRoot().fetchSemanticsNode().size
-        val startY = root.width * 9f / 16f * 0.3f
-        compose.onRoot().performTouchInput { down(Offset(width * 0.5f, startY)); moveBy(Offset(0f, 60f)) }
+        val full = videoViewSize()
+        compose.onRoot().performTouchInput { down(Offset(width * 0.35f, height * 0.25f)); moveBy(Offset(0f, 60f)) }
         val sizes = (1..4).map {
-            compose.onRoot().performTouchInput { moveBy(Offset(0f, height * 0.08f)) }
+            compose.onRoot().performTouchInput { moveBy(Offset(0f, height * 0.12f)) }
             compose.waitForIdle()
             videoViewSize()
         }
         compose.onRoot().performTouchInput { up() }
         settle()
-        assertTrue(sizes.all { it == watchSize })
+        assertTrue("$full $sizes", sizes.all { it == full })
         assertTrue(miniShown())
     }
 }
