@@ -1,5 +1,10 @@
 package app.materialbox.tv
 
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import app.materialbox.data.ai.Pick
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -7,7 +12,6 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -70,17 +74,19 @@ val TvSideMargin = 32.dp
 val TvTopMargin = 27.dp
 
 /**
- * Focus look for anything selectable with the remote: grows slightly and gains a light outline.
- * Cheap on purpose (a scale and a border, no blur or shadows) for the onn's small GPU.
+ * Focus look for anything selectable with the remote: grows with a small bounce and gains a light outline, and with
+ * [glow] shines in the page's colour. Cheap on purpose (the shine is a few outlines, no blur) for the onn's small GPU.
  */
 @Composable
-private fun focusModifier(shape: Shape, scale: Float, onFocus: (Boolean) -> Unit, onClick: () -> Unit): Modifier {
+private fun focusModifier(shape: Shape, scale: Float, glow: Boolean, onFocus: (Boolean) -> Unit, onClick: () -> Unit): Modifier {
     var focused by remember { mutableStateOf(false) }
-    val s by animateFloatAsState(if (focused) scale else 1f, tween(120), label = "focus")
+    val on by animateFloatAsState(if (focused) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 700f), label = "focus")
+    val light = LocalTvLight.current.takeIf { glow }
     val outline = MaterialTheme.colorScheme.onSurface
     val source = remember { MutableInteractionSource() }
     return Modifier
-        .graphicsLayer { scaleX = s; scaleY = s }
+        .graphicsLayer { val s = 1f + (scale - 1f) * on; scaleX = s; scaleY = s }
+        .then(if (light != null) Modifier.drawBehind { if (on > 0.02f) shine(shape, light.now.glow, on.coerceAtMost(1f)) } else Modifier)
         .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
         .then(if (focused) Modifier.border(3.dp, outline, shape) else Modifier)
         .clip(shape)
@@ -102,9 +108,25 @@ private fun focusModifier(shape: Shape, scale: Float, onFocus: (Boolean) -> Unit
 fun Modifier.tvFocus(
     shape: Shape = MaterialTheme.shapes.large,
     scale: Float = 1.06f,
+    glow: Boolean = false,
     onFocus: (Boolean) -> Unit = {},
     onClick: () -> Unit,
-): Modifier = this.then(focusModifier(shape, scale, onFocus, onClick))
+): Modifier = this.then(focusModifier(shape, scale, glow, onFocus, onClick))
+
+/** Light around [shape]: outlines that get fainter further out. */
+private fun DrawScope.shine(shape: Shape, colour: Color, on: Float) {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    for (i in SHINE downTo 1) {
+        val near = 1f - (i - 1f) / SHINE
+        drawOutline(outline, colour, alpha = 0.13f * near * near * on, style = Stroke((i * 4).dp.toPx()))
+    }
+}
+
+private const val SHINE = 8
+
+/** What controls are filled with: a veil over a lit page, a solid grey elsewhere. */
+@Composable
+internal fun tvFill(): Color = if (LocalTvLight.current != null) Color.White.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surfaceContainerHighest
 
 /** A pill button for the remote: filled when [primary], softer when [selected] (a choice); inverts when focused. */
 @Composable
@@ -122,7 +144,7 @@ fun TvButton(
         focused -> cs.onSurface
         primary -> cs.primary
         selected -> cs.secondaryContainer
-        else -> cs.surfaceContainerHighest
+        else -> tvFill()
     }
     val fg = when {
         focused -> cs.surface
@@ -151,7 +173,7 @@ fun TvPosterCard(item: MediaItem, onFocus: () -> Unit, onClick: () -> Unit, widt
             Modifier
                 .width(width)
                 .height(width * 1.5f)
-                .tvFocus(onFocus = { if (it) onFocus() }, onClick = onClick)
+                .tvFocus(scale = 1.08f, glow = true, onFocus = { if (it) onFocus() }, onClick = onClick)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             if (item.poster != null) {
@@ -172,7 +194,7 @@ fun TvContinueCard(entry: WatchEntry, onFocus: () -> Unit, onClick: () -> Unit) 
             Modifier
                 .width(216.dp)
                 .height(122.dp)
-                .tvFocus(onFocus = { if (it) onFocus() }, onClick = onClick)
+                .tvFocus(scale = 1.08f, glow = true, onFocus = { if (it) onFocus() }, onClick = onClick)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             if (art != null) AsyncImage(art, entry.item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -193,8 +215,9 @@ fun TvContinueCard(entry: WatchEntry, onFocus: () -> Unit, onClick: () -> Unit) 
 
 @Composable
 fun ProgressLine(progress: Float, modifier: Modifier = Modifier, height: Dp = 4.dp) {
+    val light = LocalTvLight.current; val primary = MaterialTheme.colorScheme.primary
     Box(modifier.height(height).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(height).background(MaterialTheme.colorScheme.primary))
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(height).drawBehind { drawRect(light?.now?.glow ?: primary) })
     }
 }
 
@@ -218,7 +241,7 @@ fun <T> TvRow(
         CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScroll) {
             LazyRow(
                 Modifier.focusRestorer(),
-                contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 items(items, key = key) { content(it) }
@@ -260,7 +283,7 @@ fun TvPickCard(pick: Pick, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .tvFocus(scale = 1.02f, onFocus = { focused = it }, onClick = onClick)
-            .background(if (focused) cs.surfaceContainerHighest else cs.surfaceContainerHigh)
+            .background(if (focused) Color.White.copy(alpha = 0.18f) else tvFill())
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),

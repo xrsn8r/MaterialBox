@@ -1,24 +1,22 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,9 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,13 +44,11 @@ import app.materialbox.player.PlaybackRequest
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.UiState
 import app.materialbox.ui.screens.HomeViewModel
-import coil3.compose.AsyncImage
 import app.materialbox.ui.components.TitleLogo
 import app.materialbox.ui.components.rememberTmdbArt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.text.style.TextAlign
 
 /** What the hero shows: the focused title, with optional extra line (e.g. the episode) and a note in place of the description. */
@@ -63,6 +56,7 @@ data class TvFeature(val item: MediaItem, val subtitle: String? = null, val note
 
 @Composable
 fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
+    val light = LocalTvLight.current
     val container = LocalAppContainer.current
     val vm = viewModel { HomeViewModel(container) }
     val rows by vm.rows.collectAsStateWithLifecycle()
@@ -100,6 +94,7 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
     LaunchedEffect(focused) {
         delay(if (shown == null) 0 else 350)
         shown = focused
+        focused?.let { light?.item = it.item }
     }
     LaunchedEffect(continueWatching.firstOrNull(), catalogRows.firstOrNull()) {
         if (focused == null) {
@@ -109,7 +104,6 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        TvBackdrop(shown?.item, artHeight = HeroHeight)
         when {
             needsAddon && continueWatching.isEmpty() -> TvMessage(
                 "No addons yet",
@@ -173,7 +167,7 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
     }
 }
 
-private val HeroHeight = 196.dp
+internal val HeroHeight = 244.dp
 
 /** Lets the list ignore focus scroll requests; TvRow restores normal scrolling for its own row. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -181,63 +175,15 @@ private val NoVerticalNudge = object : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
-/**
- * Backdrop of the focused title across the top right, faded into the background on the left and
- * bottom. Uses TMDB's wide backdrop when there is one (addon backgrounds are sometimes posters).
- */
-@Composable
-fun TvBackdrop(item: MediaItem?, dim: Float = 0f, artHeight: Dp? = null) {
-    val bg = MaterialTheme.colorScheme.background
-    val art = item?.let { rememberTmdbArt(it) }
-    val url = art?.backdrop ?: item?.background ?: item?.poster
-    // With artHeight the artwork stays in that band (Home's hero) and fades out at its bottom edge,
-    // so none of it shows behind the rows below.
-    val area = if (artHeight != null) Modifier.fillMaxWidth(0.78f).height(artHeight) else Modifier.fillMaxWidth(0.78f).fillMaxHeight(0.8f)
-    Box(Modifier.fillMaxSize()) {
-        Crossfade(url, animationSpec = tween(400), label = "backdrop", modifier = Modifier.fillMaxSize()) { u ->
-            Box(Modifier.fillMaxSize()) {
-                if (u != null) {
-                    AsyncImage(
-                        u, null,
-                        contentScale = ContentScale.Crop,
-                        alignment = if (artHeight != null) BiasAlignment(0f, -0.3f) else Alignment.TopCenter,
-                        modifier = area.align(Alignment.TopEnd),
-                        alpha = 1f - dim,
-                    )
-                    if (artHeight != null) Box(
-                        area.align(Alignment.TopEnd)
-                            .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to bg)),
-                    )
-                    // Soft top edge: the artwork fades in under the tab bar instead of a hard line.
-                    Box(
-                        area.align(Alignment.TopEnd)
-                            .background(Brush.verticalGradient(0f to bg, 0.22f to bg.copy(alpha = 0.55f), 0.42f to Color.Transparent)),
-                    )
-                }
-            }
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(0f to bg, 0.22f to bg, 0.55f to bg.copy(alpha = 0.6f), 0.85f to Color.Transparent),
-            ),
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 0.8f to bg),
-            ),
-        )
-    }
-}
-
 @Composable
 private fun TvHeroText(feature: TvFeature?, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(start = TvSideMargin, top = 12.dp)) {
+    Column(modifier.fillMaxWidth().padding(start = TvSideMargin, top = TvTopMargin)) {
         val item = feature?.item ?: return@Column
         // Stylized title: the addon's logo, else TMDB's, else text.
         val art = rememberTmdbArt(item)
         TitleLogo(
             item, item.logo ?: art?.logo,
-            maxHeight = 92.dp,
+            maxHeight = 100.dp,
             textStyle = MaterialTheme.typography.displaySmall,
             textAlign = TextAlign.Start,
             alignment = Alignment.CenterStart,
@@ -246,11 +192,21 @@ private fun TvHeroText(feature: TvFeature?, modifier: Modifier = Modifier) {
         val meta = listOfNotNull(feature.subtitle, item.year, item.genres.take(3).joinToString(" · ").ifBlank { null })
         if (meta.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
-            Text(meta.joinToString("  •  "), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val glow = LocalTvLight.current?.tones?.glow ?: MaterialTheme.colorScheme.primary
+            Text(
+                buildAnnotatedString {
+                    meta.forEachIndexed { i, part ->
+                        if (i > 0) append("  •  ")
+                        // Where you are in the show stands out.
+                        if (part == feature.subtitle) withStyle(SpanStyle(glow)) { append(part) } else append(part)
+                    }
+                },
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+            )
         }
         (feature.note ?: item.description)?.let {
             Spacer(Modifier.height(10.dp))
-            Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(460.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(440.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f))
         }
     }
 }

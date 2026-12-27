@@ -10,8 +10,9 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
 - **Accent:** `primary` is for the main action, switches, links and progress. Anything selected uses
   `secondaryContainer` (chips, tabs, navigation; `selectedColors()` for button groups).
 - **Cards and fields:** `surfaceContainerHigh`. No coloured cards.
-- **Artwork colours** (`ArtworkTheme`) only inside a title: its details page, the player and the remote.
+- **Artwork colours** (`ArtworkTheme`) only inside a title: its details page, the player and the remote. On TV, the whole app.
 - **On top of artwork,** text and controls are white (or the theme's text colour in the Home banner).
+  Buttons on artwork are glass (`frosted`), like the navigation bar.
 
 ## Shape
 | Use | Shape |
@@ -33,8 +34,10 @@ Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a solid 
 
 ## TV and Windows
 The same rules, with these differences:
-- **TV:** no blur. The focused item gets a white outline, or inverts if it's a button; a choice that's on uses
-  `secondaryContainer`. Side margins are 32dp.
+- **TV:** the page wears the colour of the title you're on (`TvLight`): its artwork melts into it, and the side bar,
+  progress lines and glow follow. Colours are only read while drawing, so changing titles never rebuilds a page. No
+  blur: TV boxes are slow. The focused item gets a white outline and, if it's a picture, a glow; buttons invert.
+  Side margins are 32dp.
 - **Windows:** pages have 40dp margins (`PageMargin`). Use `ScreenTitle`, `Pill` and `SearchField` from `Components.kt`.
 
 ## Motion

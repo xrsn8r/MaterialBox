@@ -1,5 +1,16 @@
 package app.materialbox.ui.components
 
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.layout
+import app.materialbox.ui.LocalDarkTheme
+import app.materialbox.ui.frosted
+import coil3.BitmapImage
+import coil3.Image
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -81,9 +92,15 @@ fun TitleLogo(
 ) {
     var failed by remember(logo) { mutableStateOf(false) }
     if (logo != null && !failed) {
+        val dark = LocalDarkTheme.current
+        var ink by remember(logo) { mutableStateOf(false) }
         AsyncImage(
-            model = logo,
+            // Its pixels are read below, which hardware bitmaps don't allow.
+            model = ImageRequest.Builder(LocalContext.current).data(logo).allowHardware(false).build(),
             contentDescription = item.title,
+            onSuccess = { ink = isInk(it.result.image) },
+            // A black logo can't be seen on a dark page, so it's drawn in white there.
+            colorFilter = if (ink && dark) ColorFilter.tint(Color.White) else null,
             contentScale = ContentScale.Fit,
             alignment = alignment,
             onError = { failed = true },
@@ -103,9 +120,28 @@ fun TitleLogo(
     }
 }
 
+/** Whether a logo is only black or dark grey, judging by a grid of its pixels. */
+private fun isInk(image: Image): Boolean {
+    val b = (image as? BitmapImage)?.bitmap ?: return false
+    if (b.config == Bitmap.Config.HARDWARE || b.width < LOGO_GRID || b.height < LOGO_GRID) return false
+    return isInk(IntArray(LOGO_GRID * LOGO_GRID) { b.getPixel(it % LOGO_GRID * b.width / LOGO_GRID, it / LOGO_GRID * b.height / LOGO_GRID) })
+}
+
+private const val LOGO_GRID = 32
+
+internal fun isInk(pixels: IntArray): Boolean {
+    val drawn = pixels.filter { (it ushr 24) > 128 }
+    fun parts(p: Int) = intArrayOf(p shr 16 and 0xFF, p shr 8 and 0xFF, p and 0xFF)
+    return drawn.isNotEmpty() && drawn.count { val c = parts(it); c.max() < 80 && c.max() - c.min() < 40 } > drawn.size * 0.85
+}
+
 /**
  * Full-bleed hero (Nuvio-style): swipeable backdrops under the status bar with the
  * title logo, a details line, a View Details button and page dots. Auto-advances.
+ *
+ * The artwork runs on [HERO_OVERHANG] behind the first row, so there's still picture for the glass button to
+ * blur. [scrolled] says how much of the banner has scrolled away (0 to 1): the artwork fades with it, or its
+ * end would vanish at once when the list drops the banner.
  */
 @Composable
 fun HeroPager(
@@ -113,8 +149,11 @@ fun HeroPager(
     onOpen: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
     trailers: Boolean = false,
+    scrolled: () -> Float = { 0f },
 ) {
-    val height = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
+    val screen = LocalConfiguration.current.screenHeightDp
+    val height = (screen * 0.72f).dp
+    val overhang = (screen * HERO_OVERHANG).dp
     // While a trailer plays, the carousel waits longer before moving on.
     var trailerPlaying by remember { mutableStateOf(false) }
     // Endless: a very long run of pages starting in the middle, each showing items[page % size],
@@ -132,10 +171,15 @@ fun HeroPager(
         pager.animateScrollToPage(pager.settledPage + 1)
     }
 
-    Box(modifier.fillMaxWidth().height(height)) {
+    Box(
+        modifier.fillMaxWidth().height(height).layout { measurable, limits ->
+            val placed = measurable.measure(limits.copy(minHeight = limits.maxHeight + overhang.roundToPx(), maxHeight = limits.maxHeight + overhang.roundToPx()))
+            layout(placed.width, limits.maxHeight) { placed.place(0, 0) }
+        },
+    ) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             HeroPage(
-                items[page % size], onOpen,
+                items[page % size], onOpen, overhang, scrolled,
                 trailer = trailers && page == pager.settledPage,
                 onTrailerPlaying = { trailerPlaying = it },
                 // How far this page is from settled (0 = centred, 1 = a full page away); read while drawing.
@@ -143,7 +187,7 @@ fun HeroPager(
             )
         }
         Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = overhang + 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -155,7 +199,7 @@ fun HeroPager(
                         .height(8.dp)
                         .width(width)
                         .background(
-                            if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                            if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                             CircleShape,
                         )
                 )
@@ -166,6 +210,9 @@ fun HeroPager(
 
 private val HERO_MAX_BLUR = 28.dp
 
+/** How far the artwork goes on below the banner, as a part of the screen's height. */
+private const val HERO_OVERHANG = 0.083f
+
 /** Pages either side of the start; far more than anyone will swipe. */
 private const val LOOPS = 1000
 
@@ -173,6 +220,8 @@ private const val LOOPS = 1000
 private fun HeroPage(
     item: MediaItem,
     onOpen: (MediaItem) -> Unit,
+    overhang: Dp,
+    scrolled: () -> Float,
     trailer: Boolean = false,
     onTrailerPlaying: (Boolean) -> Unit = {},
     distance: () -> Float = { 0f },
@@ -194,9 +243,12 @@ private fun HeroPage(
     val backdrop = item.background ?: art?.backdrop ?: item.poster
     val logo = item.logo ?: art?.logo
     val surface = MaterialTheme.colorScheme.surface
+    val dark = LocalDarkTheme.current
+    val haze = rememberHazeState()
 
     // Clipped so the zoomed, blurred neighbours never spill into the current page or below the hero.
     Box(Modifier.fillMaxSize().clipToBounds()) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - ((scrolled() - 0.5f) / 0.45f).coerceIn(0f, 1f) }.hazeSource(haze)) {
         AsyncImage(
             model = backdrop,
             contentDescription = null,
@@ -227,16 +279,19 @@ private fun HeroPage(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = 0.45f),
-                    0.25f to Color.Transparent,
-                    0.45f to Color.Transparent,
-                    0.72f to surface.copy(alpha = 0.7f),
-                    0.85f to surface.copy(alpha = 0.92f),
+                    0.2f to Color.Transparent,
+                    0.42f to surface.copy(alpha = 0f),
+                    // Dark text needs more light behind it than light text needs shade.
+                    0.66f to surface.copy(alpha = if (dark) 0.42f else 0.62f),
+                    0.84f to surface.copy(alpha = if (dark) 0.58f else 0.8f),
+                    0.93f to surface.copy(alpha = if (dark) 0.84f else 0.93f),
                     1f to surface,
                 )
             )
         )
+        }
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = overhang + 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -269,9 +324,9 @@ private fun HeroPage(
             }
             Button(
                 onClick = { onOpen(item) },
-                // High contrast in both modes: white in dark mode, near-black in light mode.
-                colors = ButtonDefaults.buttonColors(containerColor = onSurface, contentColor = surface),
-                modifier = Modifier.padding(top = 4.dp).height(52.dp).width(200.dp),
+                // The same glass as the navigation bar.
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = onSurface),
+                modifier = Modifier.padding(top = 4.dp).height(52.dp).width(200.dp).frosted(haze),
             ) { Text("View Details", style = MaterialTheme.typography.titleMedium) }
         }
     }

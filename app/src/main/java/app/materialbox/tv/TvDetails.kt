@@ -1,5 +1,9 @@
 package app.materialbox.tv
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawBehind
+import app.materialbox.ui.ArtworkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.toShape
 import app.materialbox.ui.PersonShape
@@ -83,6 +87,15 @@ import app.materialbox.ui.components.rememberTmdbArt
 
 @Composable
 fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit, onBack: () -> Unit) {
+    val light = LocalTvLight.current ?: remember { TvLight() }
+    LaunchedEffect(item.id) { light.item = item }
+    CompositionLocalProvider(LocalTvLight provides light) {
+        ArtworkTheme(light.seed) { DetailsPage(item, light, onOpen, onPlay, onBack) }
+    }
+}
+
+@Composable
+private fun DetailsPage(item: MediaItem, light: TvLight, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit, onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val vm = viewModel(key = "tv-" + item.id) { DetailsViewModel(container, item) }
     val state by vm.details.collectAsStateWithLifecycle()
@@ -90,12 +103,15 @@ fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackReq
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+        // What's below the first screen is read over a darker picture.
+        TvBackdrop(light, height = 0.9f, dim = { scroll.value / 800f * 0.35f })
         when (val s = state) {
-            is UiState.Loading -> { TvBackdrop(item); TvMessage("Loading…") }
-            is UiState.Error -> { TvBackdrop(item); TvMessage("Couldn't load this title", s.message) }
+            is UiState.Loading -> TvMessage("Loading…")
+            is UiState.Error -> TvMessage("Couldn't load this title", s.message)
             is UiState.Ready -> DetailsBody(
-                s.data, vm,
+                s.data, vm, light, scroll,
                 onPickEpisode = { vm.openStreams(s.data, it) },
                 onRelated = { title ->
                     scope.launch {
@@ -132,6 +148,8 @@ fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackReq
 private fun DetailsBody(
     details: Details,
     vm: DetailsViewModel,
+    light: TvLight,
+    scroll: ScrollState,
     onPickEpisode: (EpisodeItem) -> Unit,
     onRelated: (RelatedTitle) -> Unit,
 ) {
@@ -164,8 +182,7 @@ private fun DetailsBody(
         mutableIntStateOf(seasons.indexOfFirst { s -> s.episodes.any { it.videoId == target?.first?.videoId } }.coerceAtLeast(0))
     }
 
-    TvBackdrop(details.item.copy(background = details.background ?: details.item.background))
-    val scroll = rememberScrollState()
+    LaunchedEffect(details) { light.item = details.item.copy(background = details.background ?: details.item.background) }
     val scrollScope = rememberCoroutineScope()
     Column(
         Modifier.fillMaxSize().verticalScroll(scroll).padding(top = TvTopMargin + 4.dp, bottom = 40.dp),
@@ -173,11 +190,11 @@ private fun DetailsBody(
       // The title, buttons and episodes form the first screen: while focus is anywhere in it the
       // page stays at the top, so the logo and artwork never scroll away.
       Column(Modifier.onFocusChanged { if (it.hasFocus && scroll.value > 0) scrollScope.launch { scroll.animateScrollTo(0) } }) {
-        Column(Modifier.padding(start = TvSideMargin).width(560.dp)) {
+        Column(Modifier.padding(start = TvSideMargin).width(480.dp)) {
             val art = rememberTmdbArt(details.item)
             TitleLogo(
                 details.item, details.logo ?: details.item.logo ?: art?.logo,
-                maxHeight = 80.dp,
+                maxHeight = 96.dp,
                 textStyle = MaterialTheme.typography.displaySmall,
                 textAlign = TextAlign.Start,
                 alignment = Alignment.CenterStart,
@@ -185,7 +202,7 @@ private fun DetailsBody(
             )
             Spacer(Modifier.height(10.dp))
             val meta = listOfNotNull(details.year, details.runtime, details.rating?.let { "★ $it" }, details.genres.take(3).joinToString(" · ").ifBlank { null })
-            Text(meta.joinToString("  •  "), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(meta.joinToString("  •  "), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
             val scores = buildList {
                 extra.certification?.let { add(it) }
                 extra.tmdbScore?.let { add("TMDB $it%") }
@@ -263,7 +280,7 @@ private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit) {
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier
             .tvFocus(CircleShape, scale = 1.05f, onFocus = { focused = it }, onClick = onClick)
-            .background(when { focused -> cs.onSurface; selected -> cs.secondaryContainer; else -> cs.surfaceContainerHigh }, CircleShape)
+            .background(when { focused -> cs.onSurface; selected -> cs.secondaryContainer; else -> tvFill() }, CircleShape)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -273,7 +290,7 @@ private fun EpisodeCard(details: Details, ep: EpisodeItem, isWatched: Boolean, p
     Column(Modifier.width(196.dp)) {
         Box(
             Modifier.width(196.dp).height(110.dp)
-                .tvFocus(onClick = onClick)
+                .tvFocus(glow = true, onClick = onClick)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             val art = ep.thumbnail ?: details.background
@@ -302,8 +319,11 @@ private fun StreamPanel(
     noAddons: Boolean,
     onPick: (StreamOption) -> Unit,
 ) {
-    val bg = MaterialTheme.colorScheme.background
-    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Transparent, 0.4f to bg.copy(alpha = 0.85f), 1f to bg))) {
+    val light = LocalTvLight.current
+    Box(Modifier.fillMaxSize().drawBehind {
+        val bg = light?.now?.page ?: Color.Black
+        drawRect(Brush.horizontalGradient(0f to bg.copy(alpha = 0.4f), 0.45f to bg.copy(alpha = 0.92f), 0.6f to bg))
+    }) {
         Column(
             Modifier.align(Alignment.CenterEnd).width(460.dp).fillMaxHeight()
                 .padding(top = TvTopMargin, end = TvSideMargin, bottom = TvTopMargin),
@@ -349,7 +369,7 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, modifier: Modifi
     Row(
         modifier.fillMaxWidth()
             .tvFocus(MaterialTheme.shapes.large, scale = 1.02f, onFocus = { focused = it }, onClick = onClick)
-            .background(if (focused) cs.surfaceContainerHighest else cs.surfaceContainerHigh, MaterialTheme.shapes.large)
+            .background(if (focused) Color.White.copy(alpha = 0.2f) else tvFill(), MaterialTheme.shapes.large)
             .heightIn(min = 64.dp)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -359,7 +379,7 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, modifier: Modifi
             info.quality ?: "—",
             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
             color = cs.onSurface,
-            modifier = Modifier.background(cs.surfaceContainerHighest, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.background(Color.White.copy(alpha = 0.12f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
         )
         Column(Modifier.weight(1f)) {
             Text(info.title ?: option.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

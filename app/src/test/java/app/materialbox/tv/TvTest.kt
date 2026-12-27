@@ -114,7 +114,7 @@ class TvTest {
         var opened: String? = null
         tv {
             Box(Modifier.fillMaxSize()) {
-                TvBackdrop(null)
+                TvBackdrop(TvLight())
                 Column {
                     Spacer(Modifier.height(150.dp))
                     TvRow("Continue watching", items.take(3), key = { it.id }) { m ->
@@ -310,8 +310,8 @@ class TvTest {
         compose.onNode(hasText("Row 4 title 3") and androidx.compose.ui.test.isFocusable()).assertIsFocused()
         val title = compose.onNodeWithText("Catalog 4").fetchSemanticsNode().boundsInRoot
         val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
-        // The list starts right below the 196dp hero; the focused row's title sits at its top.
-        assertTrue("title at ${title.top / density}dp", kotlin.math.abs(title.top / density - 196f) < 4f)
+        // The list starts right below the hero; the focused row's title sits at its top.
+        assertTrue("title at ${title.top / density}dp", kotlin.math.abs(title.top / density - HeroHeight.value) < 4f)
         // Nothing of the row above is left peeking out.
         compose.onNode(hasText("Row 3 title 3") and androidx.compose.ui.test.isFocusable()).assertIsNotDisplayed()
         shot("tv-home")
