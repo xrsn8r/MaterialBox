@@ -56,8 +56,8 @@ class AddonCallsTest {
         ))
 
         /** The app as it is after being opened again: only what's on disk is left. */
-        fun opened() = ContentRepository(
-            StremioClient(http, AddonCache(tmp.root)) { System.currentTimeMillis() + skew },
+        fun opened(now: () -> Long = { System.currentTimeMillis() + skew }) = ContentRepository(
+            StremioClient(http, AddonCache(tmp.root), now),
             object : AddonSource { override val addons = flowOf(listOf(addon)) },
         )
     }
@@ -90,6 +90,16 @@ class AddonCallsTest {
         assertEquals("opening the page finds it by itself", 3, count(w.opened().details(show, PAGE_AGE)))
         w.episodes = 4
         assertEquals("another device asks to play it", 4, count(w.opened().detailsWith(show, "tt1:1:4")))
+    }
+
+    @Test fun aRefreshIsNeverAnsweredFromBefore() = runBlocking {
+        val w = World()
+        val stopped = System.currentTimeMillis()
+        // Even when no time at all has passed since the last answer.
+        val app = w.opened { stopped }
+        app.details(show)
+        w.episodes = 2
+        assertEquals(2, app.details(show, maxAge = 0).seasons.single().episodes.size)
     }
 
     @Test fun theSameTitleIsAskedOnce() = runBlocking {

@@ -73,7 +73,7 @@ class StremioClient(private val http: OkHttpClient, private val cache: AddonCach
         return locks.getOrPut(url) { Mutex() }.withLock {
             val saved = withContext(Dispatchers.IO) { cache?.read(url) }
             fun last(): T? = saved?.let { runCatching { json.decodeFromString(strategy, it.body) }.getOrNull() }
-            if (saved != null && (saved.at >= started || now() - saved.at in 0 until maxAge)) last()?.let { return@withLock it }
+            if (saved != null && (saved.at > started || now() - saved.at in 0 until maxAge)) last()?.let { return@withLock it }
             var tries = 0
             while (true) {
                 try {
