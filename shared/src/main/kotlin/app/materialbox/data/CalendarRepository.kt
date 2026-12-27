@@ -34,7 +34,7 @@ class CalendarRepository(
         val shows = followedShows()
         val gate = Semaphore(4)
         val details = coroutineScope {
-            shows.map { item -> async { gate.withPermit { attempt { content.details(item) }.getOrNull() } } }.awaitAll()
+            shows.map { item -> async { gate.withPermit { attempt { content.details(item, maxAge = DETAILS_AGE) }.getOrNull() } } }.awaitAll()
         }.filterNotNull()
         val result = select(details, LocalDate.now(), ZoneId.systemDefault())
         cache = System.currentTimeMillis() to result
@@ -49,6 +49,8 @@ class CalendarRepository(
     }
 
     companion object {
+        /** Air dates rarely change, and this can ask for 40 titles. */
+        private const val DETAILS_AGE = 24 * 3_600_000L
         private const val TTL_MS = 30 * 60_000L
         private const val MAX_SHOWS = 40
         const val DAYS_BACK = 7L

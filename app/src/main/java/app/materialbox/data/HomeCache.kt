@@ -1,5 +1,6 @@
 package app.materialbox.data
 
+import app.materialbox.data.stremio.StremioClient
 import android.content.Context
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
@@ -26,7 +27,7 @@ class HomeCache(context: Context, private val json: Json) {
         runCatching {
             val snap = json.decodeFromString(Snapshot.serializer(), file.readText())
             if (snap.addons != addons) return@runCatching null
-            snap.rows.map { HomeRow(it.title, it.items, it.key) }.ifEmpty { null }
+            snap.rows.map { r -> HomeRow(r.title, r.items.filterNot { StremioClient.isRefusal(it.id) }, r.key) }.filter { it.items.isNotEmpty() }.ifEmpty { null }
         }.getOrNull()
     }
 

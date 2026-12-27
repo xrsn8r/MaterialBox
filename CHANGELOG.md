@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.29.2: fewer addon requests
+
+- Opening the app no longer asks your addons for everything again. Rows are kept for 3 hours and a title's details for 6. Pull down on Home (or use Refresh on TV) to get new rows right away.
+- Requests are spread out, and the same thing is never asked for twice at once.
+- When an addon is too busy, its error no longer shows up as if it were the title. You see the last saved details, or the app tries again and then says so plainly.
+- Posters and banners that are turned away are tried again, and the banner uses another picture when one doesn't load.
+
 ## 1.29.1: next episode button
 
 - The phone's player has a Next episode button beside the seek bar, so you don't have to wait for the credits.

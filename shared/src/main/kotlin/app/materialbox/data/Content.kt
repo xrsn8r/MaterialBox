@@ -1,5 +1,6 @@
 package app.materialbox.data
 
+import app.materialbox.data.stremio.AddonTroubleException
 import app.materialbox.data.ai.RawPick
 import app.materialbox.data.ai.TitleMatch
 import app.materialbox.data.model.Details
@@ -17,6 +18,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.IOException
+
+/** How long an addon's answer is used before it's asked again. New episodes and changed rows can take this long to show. */
+private const val HOUR = 3_600_000L
+private const val ROWS_AGE = 3 * HOUR
+private const val DETAILS_AGE = 6 * HOUR
+private const val SEARCH_AGE = HOUR
+private const val FIND_AGE = 24 * HOUR
 
 class NoAddonsException : IOException("No addons installed")
 
@@ -36,16 +44,18 @@ class ContentRepository(private val client: StremioClient, private val addons: A
     private suspend fun installed(): List<InstalledAddon> =
         addons.addons.first().ifEmpty { throw NoAddonsException() }
 
-    /** One row per browsable catalog, in the order the addons declare them. */
-    suspend fun home(): List<HomeRow> = coroutineScope {
+    /** One row per browsable catalog, in the order the addons declare them. [fresh] asks the addons for all of them again. */
+    suspend fun home(fresh: Boolean = false): List<HomeRow> = coroutineScope {
         val all = installed()
-        val rows = all.flatMap { addon ->
+        val answers = all.flatMap { addon ->
             if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
             addon.manifest.catalogs.filter { it.browsable }.map { cat ->
-                async { row(addon, cat, rowTitle(addon, cat, all.size), emptyMap()) }
+                async { attempt { row(addon, cat, rowTitle(addon, cat, all.size), emptyMap(), if (fresh) 0 else ROWS_AGE) } }
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll()
+        val rows = answers.mapNotNull { it.getOrNull() }
         if (rows.isEmpty() && all.any { it.manifest.catalogs.any { c -> c.browsable } }) {
+            answers.firstNotNullOfOrNull { it.exceptionOrNull() as? AddonTroubleException }?.let { throw it }
             throw IOException("Couldn't load any catalogs. Check your connection.")
         }
         rows
@@ -57,7 +67,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         all.flatMap { addon ->
             if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
             addon.manifest.catalogs.filter { it.searchable }.map { cat ->
-                async { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("search" to query)) }
+                async { attempt { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("search" to query), SEARCH_AGE) }.getOrNull() }
             }
         }.awaitAll().filterNotNull()
     }
@@ -71,7 +81,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         for (name in listOfNotNull(pick.title, pick.originalTitle).filter { it.isNotBlank() }.distinctBy(TitleMatch::normalize)) {
             val found = coroutineScope {
                 catalogs.map { (addon, cat) ->
-                    async { attempt { client.catalog(addon.baseUrl, cat.type, cat.id, mapOf("search" to name)) }.getOrDefault(emptyList()) }
+                    async { attempt { client.catalog(addon.baseUrl, cat.type, cat.id, mapOf("search" to name), FIND_AGE) }.getOrDefault(emptyList()) }
                 }.awaitAll()
             }.flatten().map(ContentMapping::toMediaItem)
             TitleMatch.best(pick, found)?.let { return it }
@@ -80,9 +90,9 @@ class ContentRepository(private val client: StremioClient, private val addons: A
     }
 
     private suspend fun row(
-        addon: InstalledAddon, cat: StremioCatalogDef, title: String, extra: Map<String, String>,
-    ): HomeRow? = attempt { client.catalog(addon.baseUrl, cat.type, cat.id, extra) }.getOrNull()
-        ?.takeIf { it.isNotEmpty() }
+        addon: InstalledAddon, cat: StremioCatalogDef, title: String, extra: Map<String, String>, maxAge: Long,
+    ): HomeRow? = client.catalog(addon.baseUrl, cat.type, cat.id, extra, maxAge)
+        .takeIf { it.isNotEmpty() }
         ?.let { HomeRow(title, it.map(ContentMapping::toMediaItem), catalogKey(addon, cat)) }
 
     /** The home catalogs the installed addons declare, as (key, title), for the hero picker. */
@@ -126,20 +136,22 @@ class ContentRepository(private val client: StremioClient, private val addons: A
             if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
             addon.manifest.catalogs.mapNotNull { cat ->
                 val option = cat.genreFilter?.options?.firstOrNull { it.trim().equals(genre, ignoreCase = true) } ?: return@mapNotNull null
-                async { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("genre" to option)) }
+                async { attempt { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("genre" to option), ROWS_AGE) }.getOrNull() }
             }
         }.awaitAll().filterNotNull()
     }
 
     /** Meta from the first addon that serves this type and ID; movies still play without one. */
-    suspend fun details(item: MediaItem): Details {
+    suspend fun details(item: MediaItem, maxAge: Long = DETAILS_AGE): Details {
+        var trouble: Throwable? = null
         for (addon in installed()) {
             val res = addon.manifest.metaResource ?: continue
             if (!res.supportsType(item.type) || !res.supportsPrefix(item.id)) continue
-            val meta = attempt { client.meta(addon.baseUrl, item.type, item.id) }.getOrNull() ?: continue
+            val meta = attempt { client.meta(addon.baseUrl, item.type, item.id, maxAge) }.onFailure { trouble = it }.getOrNull() ?: continue
             return ContentMapping.toDetails(item, meta)
         }
         if (item.kind == MediaKind.MOVIE) return ContentMapping.movieFromItem(item)
+        (trouble as? AddonTroubleException)?.let { throw it }
         throw IOException("None of your addons provide episode details for ${item.title}.")
     }
 }

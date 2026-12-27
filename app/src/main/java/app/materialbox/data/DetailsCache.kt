@@ -27,6 +27,8 @@ class DetailsCache(context: Context, private val json: Json) {
             if (!f.exists()) return@runCatching null
             f.setLastModified(System.currentTimeMillis())
             json.decodeFromString(Details.serializer(), f.readText())
+                // Up to 1.29.1 an addon's error could be saved as if it were the title.
+                .takeUnless { it.item.title.startsWith("[❌]") }
         }.getOrNull()
     }
 

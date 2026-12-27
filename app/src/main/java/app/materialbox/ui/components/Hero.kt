@@ -240,7 +240,10 @@ private fun HeroPage(
     }
     val trailerAlpha by animateFloatAsState(if (playing) 1f else 0f, tween(800), label = "trailer")
     val art = rememberTmdbArt(item)
-    val backdrop = item.background ?: art?.backdrop ?: item.poster
+    // The next best picture when one doesn't load.
+    var broken by remember(item.id) { mutableStateOf(emptySet<String>()) }
+    val pictures = listOfNotNull(item.background, art?.backdrop, item.poster)
+    val backdrop = pictures.firstOrNull { it !in broken }
     val logo = item.logo ?: art?.logo
     val surface = MaterialTheme.colorScheme.surface
     val dark = LocalDarkTheme.current
@@ -251,6 +254,7 @@ private fun HeroPage(
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - ((scrolled() - 0.5f) / 0.45f).coerceIn(0f, 1f) }.hazeSource(haze)) {
         AsyncImage(
             model = backdrop,
+            onError = { backdrop?.let { broken = broken + it } },
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier

@@ -1,5 +1,7 @@
 package app.materialbox
 
+import app.materialbox.data.RetryPictures
+import app.materialbox.data.stremio.AddonCache
 import app.materialbox.data.attempt
 import app.materialbox.player.ProgressRecorder
 import app.materialbox.data.PhoneSettings
@@ -72,7 +74,7 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.http })) }
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.http.newBuilder().addInterceptor(RetryPictures()).build() })) }
             .crossfade(true)
             .build()
 }
@@ -88,7 +90,7 @@ class AppContainer(app: Application) {
         .retryOnConnectionFailure(true)
         .build()
 
-    val stremio = StremioClient(http)
+    val stremio = StremioClient(http, AddonCache(File(app.cacheDir, "addons")))
     /** Everything saved in preferences goes through this one store, as on Windows. */
     private val prefs = DataStorePrefStore(app.dataStore)
     val addons = AddonRepository(prefs, stremio)

@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.stremio.AddonCache
 import app.materialbox.data.attempt
 import kotlinx.coroutines.flow.takeWhile
 import app.materialbox.data.CalendarRepository
@@ -70,7 +71,7 @@ class AppContainer(dir: File = dataDir()) {
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
-    val stremio = StremioClient(http)
+    val stremio = StremioClient(http, AddonCache(File(dir, "addon_cache")))
     val prefs = JsonPrefStore(File(dir, "prefs.json"))
     val addons = AddonRepository(prefs, stremio)
     val content = ContentRepository(stremio, addons)
