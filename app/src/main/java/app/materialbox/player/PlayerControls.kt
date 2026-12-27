@@ -2,6 +2,11 @@
 
 package app.materialbox.player
 
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.CastConnected
 import app.materialbox.ui.rememberOtherDevices
@@ -33,10 +38,8 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
-import android.view.Surface
 import androidx.compose.ui.draw.blur
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -91,9 +94,9 @@ import androidx.compose.ui.semantics.Role
 
 /** Frosted glass over the video (blurs what's underneath; tinted so it reads even when it can't blur). */
 @Composable
-internal fun Modifier.glass(haze: HazeState, shape: Shape): Modifier = this
+internal fun Modifier.glass(haze: HazeState, shape: Shape, style: HazeBlurStyle = HazeMaterials.ultraThin(Color.Black)): Modifier = this
     .clip(shape)
-    .hazeBlur(HazeInput.Sources(haze), HazeMaterials.ultraThin(Color.Black))
+    .hazeBlur(HazeInput.Sources(haze), style)
     .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
 
 @Composable
@@ -109,6 +112,7 @@ internal fun GlassIconButton(
     ) { CompositionLocalProvider(LocalContentColor provides Color.White) { content() } }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun Controls(
     title: String,
@@ -124,6 +128,10 @@ internal fun Controls(
     onTitle: () -> Unit,
     /** Null for films. */
     onEpisodes: (() -> Unit)?,
+    /** Null when there is no next episode. */
+    onNext: (() -> Unit)?,
+    /** Looking for a stream for the next episode. */
+    findingNext: Boolean,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -244,6 +252,10 @@ internal fun Controls(
                 onSeek = onSeek,
                 modifier = Modifier.weight(1f),
             )
+            if (onNext != null) IconButton(onClick = onNext, enabled = !findingNext) {
+                if (findingNext) LoadingIndicator(Modifier.size(28.dp), color = Color.White)
+                else Icon(Icons.Rounded.SkipNext, "Next episode", tint = Color.White)
+            }
             if (onEpisodes != null) IconButton(onClick = onEpisodes) { Icon(Icons.Rounded.VideoLibrary, "Episodes", tint = Color.White) }
         }
     }
@@ -339,8 +351,10 @@ internal fun formatTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+/** Offers the next episode from the credits on. Glass, tinted enough to read over a bright picture. */
 @Composable
 internal fun UpNextCard(
+    haze: HazeState,
     episode: EpisodeItem?,
     label: String?,
     loading: Boolean,
@@ -350,12 +364,8 @@ internal fun UpNextCard(
     onDismiss: () -> Unit,
 ) {
     if (episode == null) return
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-        modifier = Modifier.width(320.dp),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        Column(Modifier.width(320.dp).glass(haze, MaterialTheme.shapes.large, HazeMaterials.thin(Color.Black)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 episode.thumbnail?.let {
                     AsyncImage(
@@ -366,7 +376,7 @@ internal fun UpNextCard(
                     )
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("Up next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Up next", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
                     Text(label.orEmpty(), style = MaterialTheme.typography.labelLarge)
                     Text(episode.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -385,7 +395,7 @@ internal fun UpNextCard(
                         Text(if (countdown != null) "Play in $countdown" else "Play now")
                     }
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Cancel") }
             }
         }
     }

@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.29.1: next episode button
+
+- The phone's player has a Next episode button beside the seek bar, so you don't have to wait for the credits.
+- The "Up next" pop-up is now hazy glass, like the rest of the player's controls.
+
 ## 1.29.0: just the video
 
 - The phone's player is now only the video. It opens over the whole screen, and the page that used to sit underneath

@@ -206,6 +206,16 @@ fun PlayerScreen(
         onToast = { ui.toast = it },
     )
     var countdown by remember(request.videoId) { mutableIntStateOf(UpNextRules.COUNTDOWN_S) }
+    /** The button: looks for a stream first when none was found yet. */
+    fun skipToNext() {
+        val from = request.videoId
+        motion.scope.launch {
+            val next = upNext.find()
+            // Another episode may have been picked meanwhile.
+            if (request.videoId != from) return@launch
+            if (next != null) playNext() else ui.toast = "No stream found for the next episode"
+        }
+    }
     val sleep = rememberSleepState(controller, state.ended, onToast = { ui.toast = it }, onEpisodeStopped = { upNext.dismissed = true })
     LaunchedEffect(upNextVisible, autoplay, upNext.request, state.isPlaying, state.ended, sleep.timer) {
         if (!upNextVisible || !autoplay || upNext.request == null || sleep.stopsAfterEpisode) return@LaunchedEffect
@@ -420,6 +430,7 @@ fun PlayerScreen(
                     modifier = cornerPadding,
                 ) {
                     UpNextCard(
+                        haze = haze,
                         episode = upNext.episode,
                         label = upNext.label,
                         loading = upNext.loading,
@@ -448,6 +459,8 @@ fun PlayerScreen(
                         // Its page opens in the app, with this one playing on in the mini-player.
                         onTitle = { motion.minimise(); onOpen(info.details?.item ?: request.item) },
                         onEpisodes = if (info.hasEpisodes) motion::openEpisodes else null,
+                        onNext = if (upNext.episode != null) ::skipToNext else null,
+                        findingNext = upNext.loading,
                         onTogglePlay = { controller.togglePlay(); ui.interactions++ },
                         onSeek = { controller.seekTo(it); ui.interactions++ },
                         onSeekBy = { controller.seekBy(it); ui.interactions++ },

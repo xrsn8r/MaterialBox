@@ -90,18 +90,30 @@ class PlayerLookTest {
     }
 
     @Test fun theTitleAndEpisodeButtonsWork() {
-        var titles = 0; var lists = 0; var small = 0
+        var titles = 0; var lists = 0; var small = 0; var next = 0
         player { haze ->
             Controls(
                 "Saltwind", "S1 · E1", PlayerEngine.MPV, PlaybackState(isPlaying = true, positionMs = 400_000, durationMs = 1_500_000), 1f, false, haze,
-                onMinimise = { small++ }, onTitle = { titles++ }, onEpisodes = { lists++ }, onTogglePlay = {}, onSeek = {}, onSeekBy = {}, onOpen = {},
+                onMinimise = { small++ }, onTitle = { titles++ }, onEpisodes = { lists++ }, onNext = { next++ }, findingNext = false, onTogglePlay = {}, onSeek = {}, onSeekBy = {}, onOpen = {},
             )
         }
         shot("player-controls")
         compose.onNodeWithText("Saltwind").performClick()
         compose.onNodeWithContentDescription("Episodes").performClick()
         compose.onNodeWithContentDescription("Minimise").performClick()
-        assertEquals(listOf(1, 1, 1), listOf(titles, lists, small))
+        compose.onNodeWithContentDescription("Next episode").performClick()
+        assertEquals(listOf(1, 1, 1, 1), listOf(titles, lists, small, next))
+    }
+
+    @Test fun theUpNextCardIsGlass() {
+        var plays = 0; var cancels = 0
+        player { haze ->
+            Box(Modifier.align(Alignment.CenterEnd).padding(24.dp)) { UpNextCard(haze, episodes[1], "S1 · E2", loading = false, failed = false, countdown = 6, onPlay = { plays++ }, onDismiss = { cancels++ }) }
+        }
+        shot("player-upnext")
+        compose.onNodeWithText("Play in 6").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(1 to 1, plays to cancels)
     }
 
     @Test fun anEpisodePlaysFromTheList() {
