@@ -3,6 +3,12 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.29.3: new episodes right away
+
+- Opening a title shows what's saved at once, then checks for new episodes if that's more than 10 minutes old.
+- Pull down on a title's page to check right now. On TV and Windows there's a Refresh button.
+- Playing something from another device also finds an episode that has only just come out.
+
 ## 1.29.2: fewer addon requests
 
 - Opening the app no longer asks your addons for everything again. Rows are kept for 3 hours and a title's details for 6. Pull down on Home (or use Refresh on TV) to get new rows right away.

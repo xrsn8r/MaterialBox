@@ -78,7 +78,8 @@ class StremioClient(private val http: OkHttpClient, private val cache: AddonCach
             while (true) {
                 try {
                     pace.take()
-                    val body = get(url)
+                    // Straight from the addon: how old an answer may be was decided above.
+                    val body = get(url, fresh = true)
                     val answer = json.decodeFromString(strategy, body)
                     refusal(answer)?.let { why ->
                         throw if (BUSY.containsMatchIn(why)) busy(null) else AddonTroubleException("Your addon couldn't answer. ${why.take(120)}".trim(), busy = false)
@@ -101,8 +102,9 @@ class StremioClient(private val http: OkHttpClient, private val cache: AddonCach
     private fun busy(retryAfterMs: Long?) =
         AddonTroubleException("Your addon is getting too many requests right now. Try again in a minute.", busy = true, retryAfterMs)
 
-    private suspend fun get(url: String): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url).header("Accept", "application/json").build()
+    private suspend fun get(url: String, fresh: Boolean = false): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url).header("Accept", "application/json")
+            .apply { if (fresh) header("Cache-Control", "no-cache") }.build()
         http.newCall(request).execute().use { res ->
             if (res.code == 429) throw busy(res.header("Retry-After")?.toLongOrNull()?.let { (it * 1000).coerceIn(500, 10_000) })
             if (res.code >= 500) throw AddonTroubleException("Your addon isn't working right now (HTTP ${res.code}).", busy = false)

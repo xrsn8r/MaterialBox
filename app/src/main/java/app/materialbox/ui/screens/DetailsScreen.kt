@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.foundation.lazy.itemsIndexed
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
@@ -119,6 +120,7 @@ fun DetailsScreen(
     val watched by vm.watched.collectAsStateWithLifecycle()
     var episodeActions by remember { mutableStateOf<EpisodeItem?>(null) }
     val onWatchlist by vm.onWatchlist.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val savedCopy by vm.savedCopy.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -194,7 +196,7 @@ fun DetailsScreen(
                         LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp))
                     }
                     is UiState.Error -> ErrorBox(s, onRetry = vm::load)
-                    is UiState.Ready -> DetailsContent(
+                    is UiState.Ready -> PullToRefreshBox(refreshing, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) { DetailsContent(
                         details = s.data,
                         list = list,
                         extra = tmdb?.orElse(s.data.extra) ?: s.data.extra,
@@ -217,7 +219,7 @@ fun DetailsScreen(
                                 else Toast.makeText(context, "Couldn't find ${title.title} in your addons", Toast.LENGTH_SHORT).show()
                             }
                         },
-                    )
+                    ) }
                 }
                 }
                 DetailsHeader(

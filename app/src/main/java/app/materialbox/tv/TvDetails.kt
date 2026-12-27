@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.drawBehind
@@ -178,7 +179,8 @@ private fun DetailsBody(
             else -> (all.firstOrNull { it.videoId !in watched } ?: all.firstOrNull())?.let { it to "Play · ${Episodes.label(details, it)}" }
         }
     }
-    var seasonIndex by remember(details) {
+    // Kept when a refresh brings new episodes.
+    var seasonIndex by remember(details.item.id) {
         mutableIntStateOf(seasons.indexOfFirst { s -> s.episodes.any { it.videoId == target?.first?.videoId } }.coerceAtLeast(0))
     }
 
@@ -228,6 +230,10 @@ private fun DetailsBody(
                     if (onWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     modifier = if (target == null) Modifier.focusRequester(playFocus) else Modifier,
                 ) { vm.toggleWatchlist(details.item) }
+                if (details.movie == null) {
+                    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
+                    TvButton(if (refreshing) "Refreshing…" else "Refresh", Icons.Rounded.Refresh) { vm.refresh() }
+                }
             }
         }
 

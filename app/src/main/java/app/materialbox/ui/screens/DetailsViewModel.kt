@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.data.PAGE_AGE
+import app.materialbox.data.ANY_AGE
 import app.materialbox.data.attempt
 import app.materialbox.player.Episodes
 import androidx.compose.material.icons.automirrored.rounded.List
@@ -126,26 +128,41 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         viewModelScope.launch { ratings.value = container.mdblist.ratings(initial) }
     }
 
+    /** True while the user's own refresh is running. */
+    val refreshing = MutableStateFlow(false)
+
+    /** Shows what's saved at once, then checks the addon for new episodes. */
     fun load() {
         viewModelScope.launch {
             if (_details.value !is UiState.Ready) _details.value = UiState.Loading
-            attempt { container.content.details(initial) }
-                .onSuccess {
-                    _details.value = UiState.Ready(it)
-                    savedCopy.value = false
-                    container.detailsCache.write(it)
-                }
-                .onFailure { e ->
-                    if (_details.value is UiState.Ready) return@onFailure
-                    val saved = container.detailsCache.read(initial.id)
-                    if (saved != null) {
-                        _details.value = UiState.Ready(saved)
-                        savedCopy.value = true
-                    } else {
-                        _details.value = explain(e, container.network.online.value, "this title").toUi()
-                    }
-                }
+            attempt { container.content.details(initial, ANY_AGE) }.onSuccess { if (_details.value !is UiState.Ready) _details.value = UiState.Ready(it) }
+            update(PAGE_AGE)
         }
+    }
+
+    /** Asks the addon again now, however recent the page is. */
+    fun refresh() {
+        if (refreshing.value) return
+        refreshing.value = true
+        viewModelScope.launch { try { update(0) } finally { refreshing.value = false } }
+    }
+
+    private suspend fun update(maxAge: Long) {
+        attempt { container.content.details(initial, maxAge) }
+            .onSuccess {
+                _details.value = UiState.Ready(it)
+                savedCopy.value = false
+                container.detailsCache.write(it)
+            }
+            .onFailure { e ->
+                val saved = (_details.value as? UiState.Ready)?.data ?: container.detailsCache.read(initial.id)
+                if (saved != null) {
+                    _details.value = UiState.Ready(saved)
+                    savedCopy.value = !container.network.online.value
+                } else {
+                    _details.value = explain(e, container.network.online.value, "this title").toUi()
+                }
+            }
     }
 
     val downloads: StateFlow<List<DownloadRecord>> = container.downloads.records

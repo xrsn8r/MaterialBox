@@ -38,13 +38,14 @@ class AddonCallsTest {
         /** Refuses with an error code instead of a made-up title. */
         @Volatile var code = 200
         var skew = 0L
+        @Volatile var episodes = 1
         private val http = OkHttpClient.Builder().addInterceptor { chain ->
             val path = chain.request().url.encodedPath
             asked += path
             val refuse = synchronized(this) { (refusals > 0).also { if (it) refusals-- } }
             val body = when {
                 "/catalog/" in path -> if (refuse) """{"metas":[$refusal]}""" else """{"metas":[{"id":"tt1","type":"series","name":"Saltwind"}]}"""
-                else -> """{"meta":${if (refuse) refusal else """{"id":"tt1","type":"series","name":"Saltwind","videos":[{"id":"tt1:1:1","season":1,"episode":1}]}"""}}"""
+                else -> """{"meta":${if (refuse) refusal else """{"id":"tt1","type":"series","name":"Saltwind","videos":[${(1..episodes).joinToString { """{"id":"tt1:1:$it","season":1,"episode":$it}""" }}]}"""}}"""
             }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(if (refuse) code else 200).message("x")
                 .body(body.toResponseBody("application/json".toMediaType())).build()
@@ -74,6 +75,21 @@ class AddonCallsTest {
         w.skew = 4 * 3_600_000L
         w.opened().home()
         assertEquals("and so does an opening hours later", 36, w.asked.size)
+    }
+
+    @Test fun aNewEpisodeIsThereWhenAskedFor() = runBlocking {
+        val w = World()
+        fun count(d: app.materialbox.data.model.Details) = d.seasons.single().episodes.size
+        w.opened().details(show)
+        w.episodes = 2
+        assertEquals("a refresh shows it at once", 2, count(w.opened().details(show, maxAge = 0)))
+        w.episodes = 3
+        assertEquals("nothing is asked again right after", 2, count(w.opened().details(show, PAGE_AGE)))
+        w.skew = 11 * 60_000L
+        assertEquals("what's saved is shown first", 2, count(w.opened().details(show, ANY_AGE)))
+        assertEquals("opening the page finds it by itself", 3, count(w.opened().details(show, PAGE_AGE)))
+        w.episodes = 4
+        assertEquals("another device asks to play it", 4, count(w.opened().detailsWith(show, "tt1:1:4")))
     }
 
     @Test fun theSameTitleIsAskedOnce() = runBlocking {

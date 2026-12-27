@@ -23,6 +23,10 @@ import java.io.IOException
 private const val HOUR = 3_600_000L
 private const val ROWS_AGE = 3 * HOUR
 private const val DETAILS_AGE = 6 * HOUR
+/** A title's page checks for new episodes when what it shows is older than this. */
+const val PAGE_AGE = 10 * 60_000L
+/** Any saved answer will do, to have something to show at once. */
+const val ANY_AGE = Long.MAX_VALUE
 private const val SEARCH_AGE = HOUR
 private const val FIND_AGE = 24 * HOUR
 
@@ -142,6 +146,13 @@ class ContentRepository(private val client: StremioClient, private val addons: A
     }
 
     /** Meta from the first addon that serves this type and ID; movies still play without one. */
+    /** The title and its episode [videoId]; asks the addon again when that episode isn't known yet. */
+    suspend fun detailsWith(item: MediaItem, videoId: String): Details {
+        val known = details(item)
+        if (known.movie != null || known.seasons.any { s -> s.episodes.any { it.videoId == videoId } }) return known
+        return attempt { details(item, maxAge = 0) }.getOrDefault(known)
+    }
+
     suspend fun details(item: MediaItem, maxAge: Long = DETAILS_AGE): Details {
         var trouble: Throwable? = null
         for (addon in installed()) {

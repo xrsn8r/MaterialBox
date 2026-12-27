@@ -1,5 +1,7 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.material.icons.rounded.Refresh
+import app.materialbox.data.PAGE_AGE
 import app.materialbox.data.attempt
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -110,16 +112,22 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
         value = attempt { c.mdblist.ratings(item) }.getOrDefault(emptyList())
     }
 
+    var refreshing by remember(item.id) { mutableStateOf(false) }
+    fun show(d: Details) {
+        details = d; error = null
+        val eps = d.seasons.flatMap { it.episodes }
+        if (season == null) {
+            val resume = history.firstOrNull { it.item.id == item.id }
+            season = eps.firstOrNull { it.videoId == resume?.videoId }?.season ?: d.seasons.firstOrNull { it.number > 0 }?.number ?: d.seasons.firstOrNull()?.number
+        }
+        NextEpisodeRequest.value?.let { id -> eps.firstOrNull { it.videoId == id }?.let { ep -> season = ep.season; picking = ep; NextEpisodeRequest.value = null } }
+    }
+    suspend fun update(maxAge: Long) = c.details(item, maxAge).onSuccess(::show).onFailure { if (details == null) error = it.message ?: "Couldn't load details" }
+    // What's saved at once, then a check for new episodes.
     LaunchedEffect(item.id) {
-        c.details(item)
-            .onSuccess { d ->
-                details = d
-                val resume = history.firstOrNull { it.item.id == item.id }
-                val eps = d.seasons.flatMap { it.episodes }
-                season = eps.firstOrNull { it.videoId == resume?.videoId }?.season ?: d.seasons.firstOrNull { it.number > 0 }?.number ?: d.seasons.firstOrNull()?.number
-                NextEpisodeRequest.value?.let { id -> eps.firstOrNull { it.videoId == id }?.let { ep -> season = ep.season; picking = ep }; NextEpisodeRequest.value = null }
-            }
-            .onFailure { error = it.message ?: "Couldn't load details" }
+        c.details(item).onSuccess(::show)
+        update(PAGE_AGE)
+        NextEpisodeRequest.value = null
     }
 
     val d = details
@@ -162,6 +170,12 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                             } }) {
                                 Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null); Spacer(Modifier.width(6.dp))
                                 Text(if (saved) "On watchlist" else "Watchlist")
+                            }
+                            if (d == null || d.movie == null) FilledTonalButton(
+                                onClick = { refreshing = true; scope.launch { try { update(0) } finally { refreshing = false } } },
+                                enabled = !refreshing,
+                            ) {
+                                Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text(if (refreshing) "Refreshing…" else "Refresh")
                             }
                         }
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

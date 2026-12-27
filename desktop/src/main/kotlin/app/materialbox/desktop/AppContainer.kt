@@ -1,5 +1,6 @@
 package app.materialbox.desktop
 
+import app.materialbox.data.ANY_AGE
 import app.materialbox.data.stremio.AddonCache
 import app.materialbox.data.attempt
 import kotlinx.coroutines.flow.takeWhile
@@ -95,8 +96,8 @@ class AppContainer(dir: File = dataDir()) {
     val liveDesktop = LiveDesktop(this, live).also { it.start() }
 
     /** A title's details from its addon, or (offline) as they were when an episode was downloaded. */
-    suspend fun details(item: MediaItem): Result<Details> =
-        attempt { content.details(item) }.recoverCatching { downloads.details(item.id) ?: throw it }
+    suspend fun details(item: MediaItem, maxAge: Long = ANY_AGE): Result<Details> =
+        attempt { content.details(item, maxAge) }.recoverCatching { downloads.details(item.id) ?: throw it }
 
     private fun deviceName(): String {
         val host = runCatching { InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() && it != "localhost" }
@@ -269,7 +270,7 @@ class PlaybackController(private val c: AppContainer) {
 
     /** "Play here" from the phone: finds [item]'s episode, picks a stream and plays it. */
     suspend fun open(item: MediaItem, videoId: String, positionMs: Long, hint: StreamHabit?): String? {
-        val details = c.details(item).getOrNull() ?: return "Couldn't load ${item.title}"
+        val details = attempt { c.content.detailsWith(item, videoId) }.recoverCatching { c.downloads.details(item.id) ?: throw it }.getOrNull() ?: return "Couldn't load ${item.title}"
         val episode = details.movie?.takeIf { it.videoId == videoId }
             ?: details.seasons.flatMap { it.episodes }.firstOrNull { it.videoId == videoId }
             ?: details.movie

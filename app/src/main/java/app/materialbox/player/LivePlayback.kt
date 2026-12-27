@@ -62,7 +62,7 @@ object LiveOpener {
         fromRoom: Boolean,
     ): String? {
         val launch = PlaybackLauncher.launch ?: return "MaterialBox isn't open"
-        val details = attempt { container.content.details(item) }.getOrNull() ?: return "Couldn't load ${item.title}"
+        val details = attempt { container.content.detailsWith(item, videoId) }.getOrNull() ?: return "Couldn't load ${item.title}"
         val episode = details.movie?.takeIf { it.videoId == videoId }
             ?: details.seasons.flatMap { it.episodes }.firstOrNull { it.videoId == videoId }
             ?: details.movie
