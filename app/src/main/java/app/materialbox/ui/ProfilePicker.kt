@@ -1,20 +1,14 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.SideEffect
 import app.materialbox.data.attempt
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.EaseOutBack
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.material3.toShape
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -33,7 +27,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,10 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -82,22 +72,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.data.sync.SyncProfile
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import app.materialbox.data.ThemeMode
-import app.materialbox.data.featuredItems
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
-import coil3.request.ImageRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -170,11 +148,9 @@ fun ProfilePickerAtLaunch() {
           // Always dark, whatever the app's theme.
           MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             val pinProfile = profiles.firstOrNull { it.id == pinFor }
-            // On a TV the page follows the profile the remote is on.
-            var highlighted by remember { mutableStateOf<String?>(null) }
-            val shown = pinProfile ?: profiles.firstOrNull { it.id == (switching ?: highlighted ?: state.profileId) } ?: profiles.firstOrNull()
-            val tone = shown?.let { Color(it.color) } ?: MaterialTheme.colorScheme.primary
-            ProfileBackground(tone, rememberHomeArtwork())
+            // Everyone's colours together, until one of them is picked.
+            val chosen = pinProfile ?: profiles.firstOrNull { it.id == switching }
+            ProfileBackground(chosen?.let(::listOf) ?: profiles)
             val biometricOn by LocalAppContainer.current.settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
             AnimatedContent(
                 pinProfile,
@@ -183,7 +159,7 @@ fun ProfilePickerAtLaunch() {
                 modifier = Modifier.fillMaxSize(),
             ) { target ->
                 if (target == null) {
-                    ProfileGrid(profiles, state.profileId, switching, onHighlight = { highlighted = it.id }) { p ->
+                    ProfileGrid(profiles, state.profileId, switching) { p ->
                         if (p.locked) pinFor = p.id else open(p)
                     }
                 } else {
@@ -207,7 +183,6 @@ internal fun ProfileGrid(
     profiles: List<SyncProfile>,
     currentId: String?,
     switching: String?,
-    onHighlight: (SyncProfile) -> Unit = {},
     onPick: (SyncProfile) -> Unit,
 ) {
     // Fewer profiles get bigger pictures.
@@ -235,7 +210,6 @@ internal fun ProfileGrid(
                     val shown by animateFloatAsState(if (arrived) 1f else 0f, tween(420, delayMillis = i * 80, easing = EaseOutBack), label = "arrive")
                     ProfileChoice(
                         p, avatar, current = p.id == currentId, busy = switching == p.id, enabled = switching == null,
-                        onHighlight = { onHighlight(p) },
                         modifier = Modifier.graphicsLayer { alpha = shown.coerceIn(0f, 1f); scaleX = 0.5f + 0.5f * shown; scaleY = scaleX }
                             .then(if (p.id == startId) Modifier.focusRequester(start) else Modifier),
                     ) { onPick(p) }
@@ -247,7 +221,6 @@ internal fun ProfileGrid(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProfileChoice(
     p: SyncProfile,
@@ -255,30 +228,27 @@ private fun ProfileChoice(
     current: Boolean,
     busy: Boolean,
     enabled: Boolean,
-    onHighlight: () -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val press = remember { MutableInteractionSource() }
     val down by press.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
-    val grow by animateFloatAsState(if (focused) 1.1f else 1f, label = "focus")
-    // The profile in use has a slim edge around it; touching or focusing one makes it grow.
-    val open by animateFloatAsState(if (down || focused || busy) 1f else if (current) 0.5f else 0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "open")
-    val color = Color(p.color)
+    val grow by animateFloatAsState(if (down) 0.95f else if (focused) 1.1f else 1f, label = "focus")
+    // Everyone has a faint outline. It's clearer around the profile in use, and white on the one you touch or focus.
+    val outline by animateFloatAsState(if (down || focused || busy) 1f else if (current) 0.6f else 0.22f, label = "outline")
     Column(
         modifier.width(avatar * 1.45f)
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onHighlight() }
+            .onFocusChanged { focused = it.isFocused }
             .graphicsLayer { scaleX = grow; scaleY = grow }
-            // No ripple: the picture itself answers by changing shape.
+            // No ripple: the picture itself answers.
             .clickable(press, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = p.name + if (p.locked) ", locked" else "" },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(avatar * 1.45f), contentAlignment = Alignment.Center) {
-            Halo(color, avatar, { open }, Modifier.matchParentSize())
             Box {
-                ProfileAvatar(p, avatar, ring = focused, busy = busy, shape = rememberMorphShape(press, PersonShape, MaterialShapes.Circle))
+                ProfileAvatar(p, avatar, outline = { outline }, busy = busy)
                 if (p.locked) Box(
                     Modifier.align(Alignment.BottomEnd).size(34.dp)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
@@ -295,57 +265,18 @@ private fun ProfileChoice(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ProfileAvatar(p: SyncProfile, size: Dp, ring: Boolean = false, busy: Boolean = false, shape: Shape = PersonShape.toShape()) =
-    ProfilePicture(p.name, p.color, p.avatar, size, shape, ring = ring, busy = busy)
+internal fun ProfileAvatar(p: SyncProfile, size: Dp, outline: () -> Float = { 0f }, busy: Boolean = false) =
+    ProfilePicture(p.name, p.color, p.avatar, size, outline = outline, busy = busy)
 
-/**
- * Near-black with something from Home blurred into a haze behind it. Without artwork (first launch, or a TV,
- * where blur costs too much) the haze has the profile's colour. Never what a locked profile has been watching.
- */
+/** The haze in the colours of [profiles], with enough grain to stop it from showing bands. */
 @Composable
-internal fun ProfileBackground(color: Color, artwork: Painter? = null) {
-    val now by animateColorAsState(color, tween(500), label = "tone")
-    val art by animateFloatAsState(if (artwork != null) 1f else 0f, tween(900), label = "artwork")
+internal fun ProfileBackground(profiles: List<SyncProfile>) {
     val grain = remember { grainBrush() }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Canvas(Modifier.fillMaxSize()) {
-            fun haze(at: Offset, strength: Float) = drawRect(
-                Brush.radialGradient(
-                    0f to now.copy(alpha = strength), 0.5f to now.copy(alpha = strength * 0.4f), 1f to now.copy(alpha = 0f),
-                    center = at, radius = size.maxDimension * 0.6f,
-                ),
-                alpha = 1f - art,
-            )
-            haze(Offset(size.width * 0.15f, size.height * 0.05f), 0.3f)
-            haze(Offset(size.width, size.height * 0.75f), 0.16f)
-        }
-        if (artwork != null) Image(
-            artwork, null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = art * 0.62f; scaleX = 1.2f; scaleY = 1.2f }.blur(56.dp, BlurredEdgeTreatment.Rectangle),
-        )
-        Canvas(Modifier.fillMaxSize()) {
-            // Darker towards the keys, and enough grain to stop the haze from showing bands.
-            drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.45f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.85f)))
-            drawRect(grain, alpha = 0.06f, blendMode = BlendMode.Overlay)
-        }
-    }
-}
-
-/** A backdrop from the Home rows saved on this device, small since it's only ever seen blurred. Null until it's loaded. */
-@Composable
-private fun rememberHomeArtwork(): Painter? {
-    val container = LocalAppContainer.current
-    if (container.isTv) return null
-    val context = LocalContext.current
-    val url by produceState<String?>(null) {
-        val addons = container.addons.addons.first().map { it.manifestUrl }
-        value = container.homeCache.read(addons)?.let(::featuredItems)?.firstNotNullOfOrNull { it.background }
-    }
-    val painter = rememberAsyncImagePainter(remember(url) { ImageRequest.Builder(context).data(url).size(320).build() })
-    val state by painter.state.collectAsState()
-    return painter.takeIf { state is AsyncImagePainter.State.Success }
+    ProfileHaze(profiles.map { Color(it.color) }, Modifier.drawWithContent {
+        drawContent()
+        drawRect(grain, alpha = 0.06f, blendMode = BlendMode.Overlay)
+    })
 }
 
 /** Light clock and icons while the page is up, also when the app is in light mode. */

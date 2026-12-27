@@ -1,5 +1,7 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import app.materialbox.ui.ProfileHaze
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.OutlinedTextField
@@ -14,10 +16,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,58 +43,42 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.materialbox.data.ThemeMode
 import app.materialbox.data.sync.SyncManager.PinResult
 import app.materialbox.data.sync.SyncProfile
-import coil3.compose.AsyncImagePainter
-import coil3.compose.LocalPlatformContext
-import coil3.compose.rememberAsyncImagePainter
-import coil3.request.ImageRequest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val PIN_LENGTH = 4
 
-/** "Who's watching?" and the PIN page: always dark, over artwork from Home blurred into a haze, like the phone. */
+/** "Who's watching?" and the PIN page: always dark, over a haze of everyone's colours, like the phone. */
 @Composable
 fun ProfilePicker(profiles: List<SyncProfile>, current: String?, onDone: () -> Unit) {
     val sync = LocalContainer.current.sync
@@ -106,7 +89,7 @@ fun ProfilePicker(profiles: List<SyncProfile>, current: String?, onDone: () -> U
     MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {
-                ProfileBackground(Color((locked ?: profiles.firstOrNull { it.id == current } ?: profiles.first()).color), rememberHomeArtwork())
+                ProfileHaze((locked?.let(::listOf) ?: profiles).map { Color(it.color) })
                 AnimatedContent(locked, Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { l ->
                     Box(Modifier.fillMaxSize(), Alignment.Center) {
                         if (l != null) PinPage(l, isCurrent = l.id == current, check = { sync.checkPin(l.id, it) }, onCancel = { locked = null }) { choose(l) }
@@ -125,12 +108,14 @@ private fun People(profiles: List<SyncProfile>, current: String?, onPick: (SyncP
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             profiles.forEach { p ->
                 val interaction = remember { MutableInteractionSource() }
+                val over by interaction.collectIsHoveredAsState()
+                val outline by animateFloatAsState(if (over) 1f else if (p.id == current) 0.6f else 0.22f)
                 Column(
                     Modifier.width(130.dp).hoverGrow(interaction).clickable(interaction, null, role = Role.Button) { onPick(p) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box {
-                        Avatar(p, 112.dp, ring = p.id == current)
+                        Avatar(p, 112.dp) { outline }
                         if (p.locked) Box(Modifier.align(Alignment.BottomEnd).size(34.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape), Alignment.Center) {
                             Icon(Icons.Rounded.Lock, "Locked", Modifier.size(18.dp))
                         }
@@ -143,7 +128,7 @@ private fun People(profiles: List<SyncProfile>, current: String?, onPick: (SyncP
 }
 
 @Composable
-internal fun Avatar(p: SyncProfile, size: Dp, ring: Boolean = false) = ProfilePicture(p.name, p.color, p.avatar, size, PersonShape, ring = ring)
+internal fun Avatar(p: SyncProfile, size: Dp, outline: () -> Float = { 0f }) = ProfilePicture(p.name, p.color, p.avatar, size, outline = outline)
 
 /** Lets the side bar and Settings open "Who's watching?". */
 object ProfileSwitcher { var open by mutableStateOf(false) }
@@ -168,10 +153,10 @@ internal fun ProfileEditor(profile: SyncProfile, onDismiss: () -> Unit, save: su
         text = {
             Column(Modifier.width(400.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    ProfilePicture(name, color, avatar, 88.dp, PersonShape)
+                    ProfilePicture(name, color, avatar, 88.dp)
                     OutlinedTextField(name, { name = it.take(40) }, Modifier.weight(1f).onEnter(::submit), label = { Text("Name") }, singleLine = true)
                 }
-                ProfileLookPicker(name, color, avatar, PersonShape, onAvatar = { avatar = it }, onColor = { color = it })
+                ProfileLookPicker(name, color, avatar, onAvatar = { avatar = it }, onColor = { color = it })
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -222,7 +207,7 @@ internal fun PinPage(profile: SyncProfile, isCurrent: Boolean, check: suspend (S
         }.focusable(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Avatar(profile, 80.dp)
+        Avatar(profile, 80.dp) { 0.22f }
         Spacer(Modifier.height(16.dp))
         Text(profile.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1)
         Spacer(Modifier.height(28.dp))
@@ -274,38 +259,4 @@ private fun PinKey(modifier: Modifier = Modifier, plain: Boolean = false, onClic
             },
         Alignment.Center,
     ) { content() }
-}
-
-/** Near-black with [artwork] blurred into a haze; without any, the haze has the profile's colour. */
-@Composable
-internal fun ProfileBackground(color: Color, artwork: Painter?) {
-    val now by animateColorAsState(color, tween(500))
-    val art by animateFloatAsState(if (artwork != null) 1f else 0f, tween(900))
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Canvas(Modifier.fillMaxSize()) {
-            fun haze(at: Offset, strength: Float) = drawRect(
-                Brush.radialGradient(0f to now.copy(alpha = strength), 0.5f to now.copy(alpha = strength * 0.4f), 1f to now.copy(alpha = 0f), center = at, radius = size.maxDimension * 0.6f),
-                alpha = 1f - art,
-            )
-            haze(Offset(size.width * 0.15f, size.height * 0.05f), 0.3f)
-            haze(Offset(size.width, size.height * 0.75f), 0.16f)
-        }
-        if (artwork != null) Image(
-            artwork, null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = art * 0.62f; scaleX = 1.2f; scaleY = 1.2f }.blur(72.dp, BlurredEdgeTreatment.Rectangle),
-        )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.45f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.85f))))
-    }
-}
-
-/** The artwork Home last opened on. Small, since it's only ever seen blurred. */
-@Composable
-private fun rememberHomeArtwork(): Painter? {
-    val settings = LocalContainer.current.settings
-    val context = LocalPlatformContext.current
-    val url by produceState<String?>(null) { value = settings.homeArtwork.first().ifBlank { null } }
-    if (url == null) return null
-    val painter = rememberAsyncImagePainter(remember(url) { ImageRequest.Builder(context).data(url).size(320).build() })
-    val state by painter.state.collectAsState()
-    return painter.takeIf { state is AsyncImagePainter.State.Success }
 }

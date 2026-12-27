@@ -18,14 +18,12 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.toShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.mutableLongStateOf
 import app.materialbox.ui.GlassSheet
 import app.materialbox.ui.PROFILE_COLORS
-import app.materialbox.ui.PersonShape
 import app.materialbox.ui.ProfileAvatar
 import app.materialbox.ui.ProfileCharacters
 import app.materialbox.ui.ProfileLookPicker
@@ -275,11 +273,10 @@ internal fun ProfileEditor(profile: SyncProfile, busy: Boolean, error: String?, 
     var name by remember { mutableStateOf(profile.name) }
     var color by remember { mutableLongStateOf(profile.color) }
     var avatar by remember { mutableStateOf(profile.avatar) }
-    val shape = PersonShape.toShape()
     Column(verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ProfilePicture(name, color, avatar, 104.dp, shape)
+        ProfilePicture(name, color, avatar, 104.dp)
         OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
-        ProfileLookPicker(name, color, avatar, shape, onAvatar = { avatar = it }, onColor = { color = it })
+        ProfileLookPicker(name, color, avatar, onAvatar = { avatar = it }, onColor = { color = it })
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         Button(onClick = { onSave(name.trim(), color, avatar) }, Modifier.fillMaxWidth(), enabled = !busy && name.isNotBlank()) {
             Text(if (busy) "Saving…" else if (profile.id.isEmpty()) "Add profile" else "Save")

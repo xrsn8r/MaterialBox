@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import app.materialbox.data.attempt
@@ -262,7 +263,7 @@ private fun SideRail(nav: Nav) {
         }
         val profiles by c.sync.cachedProfiles.collectAsState(emptyList())
         profiles.firstOrNull { it.id == account.profileId }?.let { p ->
-            Box(Modifier.clip(PersonShape).clickable(onClickLabel = "Switch profile", role = Role.Button) { ProfileSwitcher.open = true }) { Avatar(p, 40.dp) }
+            Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Switch profile", role = Role.Button) { ProfileSwitcher.open = true }) { Avatar(p, 40.dp) }
             Text(p.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp).widthIn(max = 72.dp))
         }
         Spacer(Modifier.height(20.dp))

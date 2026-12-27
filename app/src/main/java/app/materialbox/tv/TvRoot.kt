@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.drawBehind
@@ -96,6 +98,9 @@ fun TvRoot(light: TvLight = remember { TvLight() }) {
     val addons by container.addons.addons.collectAsStateWithLifecycle(initialValue = null)
     var tab by rememberSaveable { mutableStateOf(TvTab.HOME) }
     val stack = remember { mutableStateListOf<TvPage>() }
+    val place = remember { TvPlace() }
+    val saved = rememberSaveableStateHolder()
+    LaunchedEffect(stack.isEmpty()) { if (stack.isNotEmpty()) place.comeBack() }
     var skippedWelcome by rememberSaveable { mutableStateOf(false) }
 
     val open: (MediaItem) -> Unit = { stack += TvPage.Details(it) }
@@ -122,9 +127,11 @@ fun TvRoot(light: TvLight = remember { TvLight() }) {
             else -> {
                 val top = stack.lastOrNull()
                 Box(Modifier.fillMaxSize()) {
-                    // Tabs stay composed under a details page so their scroll and focus come back.
                     if (top !is TvPage.Player) {
-                        CompositionLocalProvider(LocalTvLight provides light) { TvTabs(tab, onTab = { tab = it }, onOpen = open, onPlay = play, visible = top == null) }
+                        CompositionLocalProvider(LocalTvLight provides light, LocalTvPlace provides place) {
+                            // Closing a title comes back to the same rows; another tab starts at its top.
+                            if (top == null) TvTabs(tab, saved, onTab = { if (it != tab) { saved.removeState(tab); tab = it } }, onOpen = open, onPlay = play)
+                        }
                     }
                     stack.forEachIndexed { i, page ->
                         if (i == stack.lastIndex) {
@@ -147,13 +154,14 @@ fun TvRoot(light: TvLight = remember { TvLight() }) {
 @Composable
 private fun TvTabs(
     tab: TvTab,
+    saved: SaveableStateHolder,
     onTab: (TvTab) -> Unit,
     onOpen: (MediaItem) -> Unit,
     onPlay: (PlaybackRequest) -> Unit,
-    visible: Boolean,
 ) {
-    if (!visible) return
-    Box(Modifier.fillMaxSize()) {
+    val place = LocalTvPlace.current
+    place?.Settle()
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { place?.settled(); false }) {
         val container = LocalAppContainer.current
         val homeVm = viewModel { HomeViewModel(container) }
         val refreshScope = rememberCoroutineScope()
@@ -171,11 +179,13 @@ private fun TvTabs(
         }
         LocalTvLight.current?.let { TvBackdrop(it, art = tab == TvTab.HOME) }
         Box(Modifier.fillMaxSize().padding(start = TvRailWidth)) {
-            when (tab) {
-                TvTab.HOME -> TvHome(onOpen = onOpen, onPlay = onPlay)
-                TvTab.SEARCH -> TvSearch(onOpen = onOpen)
-                TvTab.LIBRARY -> TvLibrary(onOpen = onOpen)
-                TvTab.SETTINGS -> TvSettings()
+            saved.SaveableStateProvider(tab) {
+                when (tab) {
+                    TvTab.HOME -> TvHome(onOpen = onOpen, onPlay = onPlay)
+                    TvTab.SEARCH -> TvSearch(onOpen = onOpen)
+                    TvTab.LIBRARY -> TvLibrary(onOpen = onOpen)
+                    TvTab.SETTINGS -> TvSettings()
+                }
             }
         }
         TvSideRail(tab, onTab, refreshing = refreshing, onRefresh = onRefresh)
@@ -200,7 +210,9 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
     // Only pressing up/down along the rail switches tabs. Focus that lands here any other way
     // (for instance when a focused button disappears) must not pull you off the page.
     var stepping by remember { mutableStateOf(false) }
-    var railFocused by remember { mutableStateOf(false) }
+    var hasFocus by remember { mutableStateOf(false) }
+    // Android puts focus here for a moment when the app starts; the bar only opens when you go to it.
+    val railFocused = hasFocus && LocalTvPlace.current?.settling != true
     val width by animateDpAsState(if (railFocused) 220.dp else TvRailWidth, label = "rail")
     val open by animateFloatAsState(if (railFocused) 1f else 0f, label = "open")
     val light = LocalTvLight.current
@@ -215,7 +227,7 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
                 val tint = light?.now?.lit ?: cs.surfaceContainer
                 drawRoundRect(tint.copy(alpha = 0.6f + 0.4f * open), cornerRadius = CornerRadius(26.dp.toPx()))
             }
-            .onFocusChanged { railFocused = it.hasFocus }
+            .onFocusChanged { hasFocus = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
                     stepping = ev.key == Key.DirectionUp || ev.key == Key.DirectionDown

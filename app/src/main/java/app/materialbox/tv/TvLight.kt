@@ -1,5 +1,10 @@
 package app.materialbox.tv
 
+import androidx.compose.runtime.remember
+import app.materialbox.ui.LocalAppContainer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -29,7 +34,6 @@ import app.materialbox.data.attempt
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.ArtworkColors
 import app.materialbox.ui.LocalPureBlack
-import app.materialbox.ui.components.rememberTmdbArt
 import coil3.compose.AsyncImage
 import com.materialkolor.hct.Hct
 
@@ -77,7 +81,23 @@ class TvLight {
     }
 }
 
-private const val FADE_MS = 500
+private const val FADE_MS = 250
+/** How long the remote has to rest on a title before its artwork is fetched. */
+private const val SETTLE_MS = 200L
+
+/** The picture a title's colour comes from: its poster, which is already loaded when you get to it. */
+private val MediaItem.colourSource get() = poster ?: background
+
+/** Works out [item]'s colour while its card is on screen, one card at a time, so it's ready when you get there. */
+@Composable
+internal fun ReadyColour(item: MediaItem) {
+    if (LocalTvLight.current == null) return
+    val context = LocalContext.current
+    val url = item.colourSource ?: return
+    LaunchedEffect(url) { oneAtATime.withLock { attempt { ArtworkColors.seed(context, url) } } }
+}
+
+private val oneAtATime = Mutex()
 
 /** Null where nothing lights the page: the player, signing in. */
 val LocalTvLight = staticCompositionLocalOf<TvLight?> { null }
@@ -85,18 +105,27 @@ val LocalTvLight = staticCompositionLocalOf<TvLight?> { null }
 /**
  * The page behind everything: [light]'s title across the top right, melting into a page of its own colour.
  * Without [art] there's only the colour. [height] is how much of the page the picture covers; [dim] darkens it
- * while something is scrolled over it. TMDB's wide picture goes first, as addons sometimes send posters.
+ * while something is scrolled over it. The colour changes at once; the picture follows when you stay on a title.
+ * TMDB's wide picture goes first, as addons sometimes send posters.
  */
 @Composable
 fun TvBackdrop(light: TvLight, art: Boolean = true, height: Float = 0.74f, dim: () -> Float = { 0f }) {
     val context = LocalContext.current
     val black = LocalPureBlack.current
     val item = light.item
-    val url = item?.let { rememberTmdbArt(it)?.backdrop ?: it.background ?: it.poster }
-    LaunchedEffect(url, black) {
+    val source = item?.colourSource
+    // By title: its details can come with another poster, which shouldn't change the colour under you.
+    LaunchedEffect(item?.id, source != null, black) {
         // Without a picture yet, the last colours stay.
-        if (url == null && item != null) return@LaunchedEffect
-        light.shine(url?.let { attempt { ArtworkColors.seed(context, it) }.getOrNull() }, black)
+        if (source == null && item != null) return@LaunchedEffect
+        light.shine(source?.let { attempt { ArtworkColors.seed(context, it) }.getOrNull() }, black)
+    }
+    val tmdb = LocalAppContainer.current.tmdb
+    var url by remember { mutableStateOf<String?>(null) }
+    var shownId by remember { mutableStateOf(item?.id) }
+    if (art) LaunchedEffect(item) {
+        if (item?.id != shownId) { url = null; shownId = item?.id; delay(SETTLE_MS) }
+        url = item?.let { tmdb.art(it)?.backdrop ?: it.background ?: it.poster }
     }
     Box(
         Modifier.fillMaxSize().drawBehind {

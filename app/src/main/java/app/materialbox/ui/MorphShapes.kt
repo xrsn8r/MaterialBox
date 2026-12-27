@@ -49,5 +49,5 @@ fun rememberMorphShape(rest: RoundedPolygon, to: RoundedPolygon, progress: Float
     return remember(morph, progress) { MorphShape(morph, progress.coerceIn(0f, 1f)) }
 }
 
-/** The app's one decorative shape, for people: profile pictures and cast. It rounds out while held. */
+/** The app's one decorative shape, for the cast. */
 val PersonShape: RoundedPolygon = MaterialShapes.Cookie9Sided

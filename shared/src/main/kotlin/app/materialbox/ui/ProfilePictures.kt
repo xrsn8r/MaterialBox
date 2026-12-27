@@ -1,5 +1,11 @@
 package app.materialbox.ui
 
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -46,19 +51,25 @@ import androidx.compose.ui.unit.sp
 /** The colours a profile can have; the web page offers the same ones. */
 val PROFILE_COLORS = listOf(0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF7C6F00)
 
-/** A profile's picture: its character, or the first letter of its name, on its colour. */
+/**
+ * A profile's picture: a circle in its colour with its character, or the first letter of its name.
+ * [outline] (0 to 1) is how clearly the thin ring around it shows; it's drawn just outside [size].
+ */
 @Composable
 fun ProfilePicture(
-    name: String, color: Long, avatar: String?, size: Dp, shape: Shape,
-    modifier: Modifier = Modifier, ring: Boolean = false, busy: Boolean = false,
+    name: String, color: Long, avatar: String?, size: Dp,
+    modifier: Modifier = Modifier, outline: () -> Float = { 0f }, busy: Boolean = false,
 ) {
     val base = Color(color)
     Box(
         modifier.size(size)
-            .clip(shape)
+            .drawBehind {
+                val shown = outline()
+                if (shown > 0f) drawCircle(Color.White.copy(alpha = shown.coerceAtMost(1f)), this.size.minDimension / 2 + 6.dp.toPx(), style = Stroke(2.dp.toPx()))
+            }
+            .clip(CircleShape)
             // A soft top-left highlight gives the flat colour some depth.
-            .background(Brush.linearGradient(listOf(lerp(base, Color.White, 0.22f), base, lerp(base, Color.Black, 0.18f))))
-            .then(if (ring) Modifier.border(3.dp, MaterialTheme.colorScheme.onBackground, shape) else Modifier),
+            .background(Brush.linearGradient(listOf(lerp(base, Color.White, 0.22f), base, lerp(base, Color.Black, 0.18f)))),
         contentAlignment = Alignment.Center,
     ) {
         val character = ProfileCharacters.byId(avatar)
@@ -95,29 +106,50 @@ private const val TOP = -14.2f
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileLookPicker(
-    name: String, color: Long, avatar: String?, shape: Shape,
+    name: String, color: Long, avatar: String?,
     onAvatar: (String?) -> Unit, onColor: (Long) -> Unit, modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         val chosen = ProfileCharacters.byId(avatar)
         FlowRow(Modifier.fillMaxWidth().selectableGroup(), Arrangement.SpaceBetween, Arrangement.spacedBy(6.dp), maxItemsInEachRow = 5) {
-            for (c in listOf(null) + ProfileCharacters.all) Choice(chosen == c, c?.name ?: "First letter", shape, { onAvatar(c?.id) }) {
-                ProfilePicture(name.ifBlank { "A" }, color, c?.id, 48.dp, shape, Modifier.clearAndSetSemantics {})
+            for (c in listOf(null) + ProfileCharacters.all) Choice(chosen == c, c?.name ?: "First letter", { onAvatar(c?.id) }) {
+                ProfilePicture(name.ifBlank { "A" }, color, c?.id, 48.dp, Modifier.clearAndSetSemantics {})
             }
         }
         FlowRow(Modifier.fillMaxWidth().selectableGroup(), Arrangement.SpaceBetween) {
             PROFILE_COLORS.forEachIndexed { i, c ->
-                Choice(c == color, "Colour ${i + 1}", CircleShape, { onColor(c) }) { Box(Modifier.size(36.dp).background(Color(c), CircleShape)) }
+                Choice(c == color, "Colour ${i + 1}", { onColor(c) }) { Box(Modifier.size(36.dp).background(Color(c), CircleShape)) }
             }
         }
     }
 }
 
 @Composable
-private fun Choice(selected: Boolean, label: String, shape: Shape, onClick: () -> Unit, content: @Composable () -> Unit) = Box(
-    Modifier.border(2.dp, if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent, shape)
-        .clip(shape)
+private fun Choice(selected: Boolean, label: String, onClick: () -> Unit, content: @Composable () -> Unit) = Box(
+    Modifier.border(2.dp, if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
+        .clip(CircleShape)
         .selectable(selected, role = Role.RadioButton, onClick = onClick)
         .semantics { contentDescription = label }
         .padding(5.dp),
 ) { content() }
+
+/** Near-black with a soft light from each of [colors] melting into the next: every profile's on "Who's watching?", one's own on its PIN page. */
+@Composable
+fun ProfileHaze(colors: List<Color>, modifier: Modifier = Modifier) {
+    if (colors.isEmpty()) return
+    // Always as many lights as there can be profiles, so they only change colour when the page does.
+    val lights = List(LIGHTS) { animateColorAsState(colors[it * colors.size / LIGHTS], tween(700)) }
+    Canvas(modifier.fillMaxSize().background(Color.Black)) {
+        // On an oval around the middle, going round from the lower left, so two people get a side each.
+        lights.forEachIndexed { i, light ->
+            val a = (i + 0.5) / LIGHTS * 2 * PI + PI * 0.6
+            val at = Offset(size.width * (0.5f + 0.55f * cos(a).toFloat()), size.height * (0.45f + 0.45f * sin(a).toFloat()))
+            val c = light.value
+            drawRect(Brush.radialGradient(0f to c.copy(alpha = 0.3f), 0.5f to c.copy(alpha = 0.12f), 1f to c.copy(alpha = 0f), center = at, radius = size.maxDimension * 0.52f))
+        }
+        // Darker towards the bottom, where the names and keys are.
+        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.1f), 1f to Color.Black.copy(alpha = 0.6f)))
+    }
+}
+
+private const val LIGHTS = 8

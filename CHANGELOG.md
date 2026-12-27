@@ -3,6 +3,16 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.28.1: a cleaner "Who's watching?"
+
+- The background is now a soft haze of every profile's colour. On a PIN page it takes that profile's own colour.
+- Profile pictures are plain circles with a thin outline, on every screen.
+- **TV:** the colours now change as soon as you move to a title, instead of waiting for its artwork to load.
+- **TV:** Settings opens on Appearance, at the top of the list, instead of jumping to Subtitles.
+- **TV:** the app starts on your first title in Continue watching with the side bar closed. Closing a title takes you
+  back to where you were.
+- Fixed a rare crash when opening a title that loads instantly.
+
 ## 1.28.0: living colour on TV
 
 - **TV:** the page now takes on the colours of the title you're on. Its artwork melts into the page, the title you pick

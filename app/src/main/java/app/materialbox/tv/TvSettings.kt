@@ -96,7 +96,8 @@ enum class TvSettingsCategory(val title: String, val summary: String, val icon: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TvSettings() {
-    var selected by rememberSaveable { mutableStateOf(TvSettingsCategory.ACCOUNTS) }
+    var selected by rememberSaveable { mutableStateOf(TvSettingsCategory.APPEARANCE) }
+    val categories = remember { TvSettingsCategory.entries.associateWith { FocusRequester() } }
     val content = remember { FocusRequester() }
     // The phone controls show focus with their ripple; make it bold enough to see across a room.
     val focusRipple = RippleConfiguration(
@@ -105,13 +106,14 @@ fun TvSettings() {
     )
     Row(Modifier.fillMaxSize().padding(start = TvSideMargin, end = TvSideMargin, top = 16.dp)) {
         Column(
-            Modifier.width(300.dp).fillMaxHeight().focusRestorer().focusGroup().verticalScroll(rememberScrollState())
+            // Coming from the side bar lands on the open category, not on whichever is level with it.
+            Modifier.width(300.dp).fillMaxHeight().focusRestorer(categories.getValue(selected)).focusGroup().verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 10.dp))
             TvSettingsCategory.entries.forEach { c ->
-                CategoryItem(c, selected == c, onFocus = { selected = c }) { runCatching { content.requestFocus() } }
+                CategoryItem(c, selected == c, Modifier.focusRequester(categories.getValue(c)), onFocus = { selected = c }) { runCatching { content.requestFocus() } }
             }
         }
         Box(Modifier.weight(1f).fillMaxHeight().padding(start = 32.dp)) {
@@ -143,7 +145,7 @@ fun TvSettings() {
 }
 
 @Composable
-private fun CategoryItem(c: TvSettingsCategory, selected: Boolean, onFocus: () -> Unit, onClick: () -> Unit) {
+private fun CategoryItem(c: TvSettingsCategory, selected: Boolean, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     val bg = when {
@@ -156,7 +158,7 @@ private fun CategoryItem(c: TvSettingsCategory, selected: Boolean, onFocus: () -
         else -> cs.onSurface
     }
     Row(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .tvFocus(MaterialTheme.shapes.large, scale = 1.03f, onFocus = { focused = it; if (it) onFocus() }, onClick = onClick)
             .background(bg, MaterialTheme.shapes.large)
             .padding(horizontal = 14.dp, vertical = 8.dp),

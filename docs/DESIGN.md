@@ -4,8 +4,8 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
 
 ## Colour
 - **Canvas:** the plain theme background. No decorative gradients, glows or patterns. A fade is only for keeping
-  text readable over artwork. ("Who's watching?" and the PIN page are always near-black, with artwork from Home blurred into a
-  haze: `ProfileBackground`. The app icon is the same idea: near-black, one haze, a white play mark. The
+  text readable over artwork. ("Who's watching?" and the PIN page are always near-black, with a haze of the
+  profiles' colours: `ProfileHaze`. The app icon is the same idea: near-black, one haze, a white play mark. The
   watch page has the video's own glow around the player, with see-through surfaces on it: `watchSurface()`.)
 - **Accent:** `primary` is for the main action, switches, links and progress. Anything selected uses
   `secondaryContainer` (chips, tabs, navigation; `selectedColors()` for button groups).
@@ -21,7 +21,8 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
 | Thumbnails inside a card | 12dp (`shapes.medium`) |
 | Cards, posters, tiles | 20dp (`shapes.large`) |
 | Sheets and dialogs | 28dp (`shapes.extraLarge`) |
-| People: profiles and cast | `PersonShape`, and nothing else uses it. Profiles use `ProfilePicture` |
+| Profiles | A circle with a thin outline: `ProfilePicture` |
+| Cast | `PersonShape`, and nothing else uses it |
 
 ## Glass
 Only for things that float over content: navigation, sheets, headers, the mini-player and player controls.
@@ -34,9 +35,10 @@ Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a solid 
 
 ## TV and Windows
 The same rules, with these differences:
-- **TV:** the page wears the colour of the title you're on (`TvLight`): its artwork melts into it, and the side bar,
+- **TV:** the page wears the colour of the title you're on (`TvLight`): taken from its poster so it changes at once. The artwork melts into it, and the side bar,
   progress lines and glow follow. Colours are only read while drawing, so changing titles never rebuilds a page. No
   blur: TV boxes are slow. The focused item gets a white outline and, if it's a picture, a glow; buttons invert.
+  Focus never lands on the side bar by itself: `TvPlace` starts it on a card and brings it back after a title.
   Side margins are 32dp.
 - **Windows:** pages have 40dp margins (`PageMargin`). Use `ScreenTitle`, `Pill` and `SearchField` from `Components.kt`.
 

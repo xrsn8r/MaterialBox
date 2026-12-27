@@ -1,5 +1,11 @@
 package app.materialbox.tv
 
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsFocused
+import org.junit.Assert.assertEquals
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -87,6 +93,7 @@ class TvLightTest {
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(app).components {
             add(coil3.intercept.Interceptor { chain ->
                 val name = chain.request.data.toString().substringAfter("//")
+                if (slow && "background" in name) kotlinx.coroutines.awaitCancellation()
                 val bmp = folder?.let { BitmapFactory.decodeFile(File(it, name).path) } ?: Bitmap.createBitmap(320, 200, Bitmap.Config.ARGB_8888).also {
                     val hue = (name.substringBefore('-').toIntOrNull() ?: 0) * 47f
                     fun c(d: Float) = Color.hsv((hue + d) % 360, 0.7f, 0.8f).toArgb()
@@ -134,6 +141,8 @@ class TvLightTest {
         throw AssertionError("No \"$text\" on screen: $seen", e)
     }
 
+    /** Wide pictures never arrive. */
+    @Volatile private var slow = false
     private val light = TvLight()
     private lateinit var back: androidx.activity.OnBackPressedDispatcher
 
@@ -146,7 +155,10 @@ class TvLightTest {
                 MaterialBoxTheme(ThemeMode.DARK, pureBlack = black) { TvRoot(light) }
             }
         }
-        until("Popular"); pass()
+        until("Popular")
+        // The app puts focus on a card by itself first.
+        compose.waitUntil(15_000) { compose.onAllNodes(isFocused() and hasText("·", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        pass()
     }
 
     @Test fun thePageWearsTheColourOfTheTitle() {
@@ -165,6 +177,38 @@ class TvLightTest {
         val other = compose.runOnIdle { light.also { it.item = items[7] } }; pass()
         compose.runOnIdle { back.onBackPressed() }; until("Popular"); pass(3_000); shot("lit-back")
         compose.runOnIdle { assertTrue("Home shows ${other.item?.title}", other.item?.title in listOf("Saltwind", "The Long Orchard", "Paper Crown")) }
+    }
+
+    /** It used to wait for the artwork, about a second on a TV box. */
+    @Test fun theColourDoesNotWaitForTheArtwork() {
+        slow = true
+        show(black = false)
+        compose.onNode(hasText("S1 · E3", substring = true) and isFocusable()).requestFocus(); pass()
+        val before = compose.runOnIdle { light.now.page }
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasText("S2 · E1", substring = true) and isFocusable()).requestFocus()
+        repeat(20) { compose.mainClock.advanceTimeByFrame() } // about a third of a second
+        assertNotEquals(before, light.now.page)
+        assertEquals("It has got there", light.tones.page, light.now.page)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun theAppStartsOnTheTitleToContinueAndComesBackToWhereYouWere() {
+        show(black = false)
+        // The first one, with the side bar closed.
+        compose.onNode(hasText("S2 · E1", substring = true) and isFocusable()).assertIsFocused()
+        compose.onAllNodesWithText("Library").assertCountEquals(0)
+        shot("lit-start")
+        press(Key.DirectionDown); press(Key.DirectionDown); press(Key.DirectionRight)
+        val there = compose.runOnIdle { light.item!!.title }
+        press(Key.DirectionCenter); until("Part 1"); pass()
+        compose.runOnIdle { back.onBackPressed() }; until("New this week"); pass(3_000); shot("lit-return")
+        assertEquals(there, compose.runOnIdle { light.item!!.title })
+        compose.onAllNodesWithText("Library").assertCountEquals(0)
+        assertEquals("A card has focus", 1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("Home").assertIsNotFocused()
+        press(Key.DirectionRight)
+        assertNotEquals(there, compose.runOnIdle { light.item!!.title })
     }
 
     @Test fun pureBlackStaysBlackAtTheFoot() {

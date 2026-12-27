@@ -111,6 +111,9 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         viewModelScope.launch { container.settings.rememberStreamChoice(option) }
     }
 
+    /** True while the page shows the saved copy because the addon couldn't be reached. */
+    val savedCopy = MutableStateFlow(false)
+
     init {
         load()
         // Refresh a saved copy or a failed load once the connection comes back.
@@ -122,9 +125,6 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         viewModelScope.launch { tmdb.value = container.tmdb.info(initial) }
         viewModelScope.launch { ratings.value = container.mdblist.ratings(initial) }
     }
-
-    /** True while the page shows the saved copy because the addon couldn't be reached. */
-    val savedCopy = MutableStateFlow(false)
 
     fun load() {
         viewModelScope.launch {

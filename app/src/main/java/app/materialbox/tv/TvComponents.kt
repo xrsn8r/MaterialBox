@@ -168,6 +168,7 @@ fun TvButton(
 /** Poster card (2:3). Reports focus so Home can show the title in its hero. */
 @Composable
 fun TvPosterCard(item: MediaItem, onFocus: () -> Unit, onClick: () -> Unit, width: Dp = 116.dp) {
+    ReadyColour(item)
     Column(Modifier.width(width)) {
         Box(
             Modifier
@@ -188,6 +189,7 @@ fun TvPosterCard(item: MediaItem, onFocus: () -> Unit, onClick: () -> Unit, widt
 /** Landscape card for Continue watching: artwork, episode, and a progress bar. */
 @Composable
 fun TvContinueCard(entry: WatchEntry, onFocus: () -> Unit, onClick: () -> Unit) {
+    ReadyColour(entry.item)
     val art = entry.item.background ?: entry.item.poster
     Column(Modifier.width(216.dp)) {
         Box(
@@ -232,6 +234,7 @@ fun <T> TvRow(
     onRowFocus: () -> Unit = {},
     content: @Composable (T) -> Unit,
 ) {
+    val place = LocalTvPlace.current
     Column(modifier.onFocusChanged { if (it.hasFocus) onRowFocus() }) {
         Text(
             title,
@@ -244,7 +247,7 @@ fun <T> TvRow(
                 contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(items, key = key) { content(it) }
+                items(items, key = key) { Box(place?.card(TvPlace.id(title, key(it))) ?: Modifier) { content(it) } }
             }
         }
     }

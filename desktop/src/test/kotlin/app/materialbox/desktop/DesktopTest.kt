@@ -191,7 +191,7 @@ class DesktopTest {
         val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
             app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface {
-                    app.materialbox.desktop.ui.ProfileBackground(androidx.compose.ui.graphics.Color(profile.color), null)
+                    app.materialbox.ui.ProfileHaze(listOf(androidx.compose.ui.graphics.Color(profile.color)))
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), androidx.compose.ui.Alignment.Center) {
                         app.materialbox.desktop.ui.PinPage(profile, isCurrent = true, check = {
                             tried += it
@@ -472,7 +472,7 @@ class DesktopTest {
         val scene = androidx.compose.ui.ImageComposeScene(460, 560) {
             app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface {
-                    app.materialbox.ui.ProfileLookPicker("Alex", 0xFF2563EB, "ninja", app.materialbox.desktop.ui.PersonShape, {}, {}, androidx.compose.ui.Modifier.padding(30.dp))
+                    app.materialbox.ui.ProfileLookPicker("Alex", 0xFF2563EB, "ninja", {}, {}, androidx.compose.ui.Modifier.padding(30.dp))
                 }
             }
         }

@@ -153,13 +153,16 @@ async function whoIsWatching(live) {
   people(profiles.find((p) => p.id === last) || profiles[0]);
 }
 
-/** "Who's watching?" and the PIN page: always dark, over artwork from Home blurred into a haze. */
-const haze = (p, cls, ...content) => page.replaceChildren(el('section', { class: 'gate who ' + cls, '--person': argb(p.color) },
-  el('div', { class: 'haze', 'aria-hidden': 'true' }, img(local.get('art'), '')), content));
+/** "Who's watching?" and the PIN page: always dark, over a haze of [who]'s colours: eight lights on an oval around the middle. */
+const haze = (who, cls, ...content) => page.replaceChildren(el('section', { class: 'gate who ' + cls },
+  el('div', { class: 'haze', 'aria-hidden': 'true' }, [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+    const a = ((i + .5) / 8) * 2 * Math.PI + Math.PI * .6;
+    return el('i', { '--person': argb(who[Math.floor((i * who.length) / 8)].color), '--x': 50 + 55 * Math.cos(a) + '%', '--y': 45 + 45 * Math.sin(a) + '%' });
+  })), content));
 
 function people(current) {
-  haze(current, '', el('h1', { text: "Who's watching?" }),
-    el('div', { class: 'people' }, profiles.map((p) => el('button', { onclick: () => (p.locked ? pinPage(p) : enter(p)) }, el('span', { class: 'face' }, person(p), p.locked && el('span', { class: 'locked', role: 'img', 'aria-label': 'Locked' }, icon('lock'))), el('span', { text: p.name })))));
+  haze(profiles, '', el('h1', { text: "Who's watching?" }),
+    el('div', { class: 'people' }, profiles.map((p) => el('button', { onclick: () => (p.locked ? pinPage(p) : enter(p)) }, el('span', { class: p === current ? 'face current' : 'face' }, person(p), p.locked && el('span', { class: 'locked', role: 'img', 'aria-label': 'Locked' }, icon('lock'))), el('span', { text: p.name })))));
 }
 
 /** Four dots and the keys; a keyboard works too, and Esc goes back. */
@@ -195,7 +198,7 @@ function pinPage(p) {
   };
   const stop = () => document.removeEventListener('keydown', typed);
   document.addEventListener('keydown', typed);
-  haze(p, 'pin', person(p), el('h1', { text: p.name }), dots, err, el('div', { class: 'keys' }, [...'123456789'].map(key), el('span'), key('0'), del),
+  haze([p], 'pin', person(p), el('h1', { text: p.name }), dots, err, el('div', { class: 'keys' }, [...'123456789'].map(key), el('span'), key('0'), del),
     el('button', { class: 'other', onclick: back, text: 'Choose another profile' }));
   draw();
 }
@@ -267,7 +270,7 @@ async function homePage(live) {
   const some = (await Promise.all(forHero.map(([, i]) => fetched[i].p))).filter(Boolean).flatMap((r) => r.items.slice(0, 3));
   if (!live()) return;
   const seen = new Set(), featured = some.filter((i) => i.background && !seen.has(i.id) && seen.add(i.id)).slice(0, 8);
-  if (featured.length) { hero(top, featured); local.set('art', featured[0].background); } // the haze behind "Who's watching?" next time
+  if (featured.length) hero(top, featured);
 }
 
 function hero(into, items) {

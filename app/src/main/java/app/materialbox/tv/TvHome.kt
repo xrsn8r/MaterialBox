@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -88,18 +89,29 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
         else -> emptyList()
     }
 
-    // The hero follows focus, but waits a moment so scrolling quickly doesn't load every backdrop.
+    // The colour follows focus at once. The text waits a moment, so scrolling quickly doesn't load every logo.
     var focused by remember { mutableStateOf<TvFeature?>(null) }
     var shown by remember { mutableStateOf<TvFeature?>(null) }
     LaunchedEffect(focused) {
-        delay(if (shown == null) 0 else 350)
-        shown = focused
         focused?.let { light?.item = it.item }
+        delay(if (shown == null) 0 else 150)
+        shown = focused
     }
     LaunchedEffect(continueWatching.firstOrNull(), catalogRows.firstOrNull()) {
         if (focused == null) {
             focused = continueWatching.firstOrNull()?.let { TvFeature(it.item, it.episodeLabel) }
                 ?: catalogRows.firstOrNull()?.items?.firstOrNull()?.let { TvFeature(it) }
+        }
+    }
+
+    // The app opens on the first title to continue, or the first of the catalogs when there's none.
+    val place = LocalTvPlace.current
+    LaunchedEffect(place, continueWatching.firstOrNull()?.item?.id, catalogRows.firstOrNull()?.key) {
+        if (place?.settling != true) return@LaunchedEffect
+        val first = continueWatching.firstOrNull()
+        if (first != null) place.startAt(TvPlace.id(CONTINUE, first.item.id))
+        else if (container.library.history.first().none { it.progress <= 0.95f && it.item.id !in container.library.continueHidden.first() }) {
+            catalogRows.firstOrNull()?.let { place.startAt(TvPlace.id(it.title, it.items.first().id)) }
         }
     }
 
@@ -135,7 +147,7 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
                 ) {
                     if (continueWatching.isNotEmpty()) {
                         item(key = "continue") {
-                            TvRow("Continue watching", continueWatching, key = { it.item.id },
+                            TvRow(CONTINUE, continueWatching, key = { it.item.id },
                                 onRowFocus = { scope.launch { listState.animateScrollToItem(0) } }) { entry ->
                                 // Opens the title, whose first button is Resume.
                                 TvContinueCard(entry, onFocus = { focused = TvFeature(entry.item, entry.episodeLabel) }) { onOpen(entry.item) }
@@ -167,6 +179,7 @@ fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
     }
 }
 
+private const val CONTINUE = "Continue watching"
 internal val HeroHeight = 244.dp
 
 /** Lets the list ignore focus scroll requests; TvRow restores normal scrolling for its own row. */

@@ -9,7 +9,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,14 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.DrawStyle
-import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
@@ -74,8 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.graphics.shapes.Morph
-import androidx.graphics.shapes.RoundedPolygon
 import app.materialbox.data.sync.SyncManager.PinResult
 import app.materialbox.data.sync.SyncProfile
 import kotlinx.coroutines.launch
@@ -83,7 +71,7 @@ import kotlin.math.roundToInt
 
 private const val PIN_LENGTH = 4
 
-/** Asks for a locked profile's PIN: who it is, four dots and the keys, over [ProfileBackground]'s haze. */
+/** Asks for a locked profile's PIN: who it is, four dots and the keys, over its colour's haze. */
 @Composable
 internal fun PinEntry(
     profile: SyncProfile,
@@ -167,7 +155,7 @@ internal fun PinEntry(
         contentAlignment = Alignment.Center,
     ) {
         val header = @Composable {
-            ProfileAvatar(profile, if (keySize < 76.dp) 64.dp else 80.dp)
+            ProfileAvatar(profile, if (keySize < 76.dp) 64.dp else 80.dp, outline = { 0.22f })
             Spacer(Modifier.height(16.dp))
             Text(profile.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(28.dp))
@@ -204,16 +192,6 @@ internal fun PinEntry(
             other()
             Spacer(Modifier.height(8.dp))
         }
-    }
-}
-
-/** A soft edge around a profile picture [size] wide. Invisible at rest; [open] (0 to 1) grows it. */
-@Composable
-internal fun Halo(color: Color, size: Dp, open: () -> Float, modifier: Modifier = Modifier) {
-    val path = remember { PersonShape.asPath() }
-    Canvas(modifier) {
-        val o = open()
-        if (o > 0.01f) shape(path, center, size.toPx() * (1f + 0.28f * o), o * 40f, color.copy(alpha = (0.28f * o).coerceIn(0f, 1f)))
     }
 }
 
@@ -272,17 +250,4 @@ private fun PinKey(size: Dp, modifier: Modifier = Modifier, plain: Boolean = fal
             },
         contentAlignment = Alignment.Center,
     ) { content() }
-}
-
-/** (Material's own polygon toPath is only for composables.) */
-private fun RoundedPolygon.asPath(): Path = Morph(this, this).toPath(0f)
-
-/** Draws a unit-sized Material shape [size] pixels wide around [at]. */
-private fun DrawScope.shape(path: Path, at: Offset, size: Float, degrees: Float, color: Color, style: DrawStyle = Fill) {
-    withTransform({
-        translate(at.x, at.y)
-        rotate(degrees, Offset.Zero)
-        scale(size, size, Offset.Zero)
-        translate(-0.5f, -0.5f)
-    }) { drawPath(path, color, style = if (style is Stroke) Stroke(style.width / size) else style) }
 }

@@ -213,12 +213,24 @@ class TvTest {
         // Move down the side rail to Settings (the rail widens and shows labels while focused), then Right into the page.
         compose.onNodeWithContentDescription("Home").requestFocus()
         compose.waitForIdle()
+        // It stays closed until the remote is used.
+        compose.onNodeWithText("Library").assertDoesNotExist()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.waitForIdle()
         compose.onNodeWithText("Library").assertExists()
         compose.onRoot().performKeyInput { repeat(3) { pressKey(Key.DirectionDown) } }
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Server").assertExists() }.isSuccess }
+        compose.waitUntil(5_000) { runCatching { cat("Accounts").assertExists() }.isSuccess }
         shot("tv-rail")
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
+        cat("Appearance").assertIsFocused()
+        // Left and Right again comes back to the category you were in.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown); pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Settings").assertIsFocused()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        cat("Home screen").assertIsFocused()
         cat("Accounts").requestFocus()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
@@ -235,7 +247,7 @@ class TvTest {
         val tried = mutableListOf<String>()
         tv {
             app.materialbox.ui.MaterialBoxTheme(app.materialbox.data.ThemeMode.DARK, pureBlack = true) { androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                app.materialbox.ui.ProfileBackground(androidx.compose.ui.graphics.Color(0xFF3B82F6))
+                app.materialbox.ui.ProfileBackground(listOf(app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFF3B82F6)))
                 app.materialbox.ui.PinEntry(
                     app.materialbox.data.sync.SyncProfile("a", "Alex", 0xFF3B82F6, locked = true), isCurrent = false,
                     check = { pin -> tried += pin; app.materialbox.data.sync.SyncManager.PinResult.WRONG },
@@ -259,18 +271,18 @@ class TvTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun profilePickerFollowsTheRemote() {
         val people = listOf("Alex" to 0xFF3B82F6, "Kids" to 0xFFC2410C).mapIndexed { i, (n, c) -> app.materialbox.data.sync.SyncProfile("$i", n, c) }
-        var highlighted: String? = null
         var picked: String? = null
         tv {
-            Box(Modifier.fillMaxSize()) {
-                app.materialbox.ui.ProfileGrid(people, "0", null, onHighlight = { highlighted = it.name }) { picked = it.name }
+            androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                app.materialbox.ui.ProfileBackground(people)
+                app.materialbox.ui.ProfileGrid(people, "0", null) { picked = it.name }
             }
         }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Alex").requestFocus()
         compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
-        assertEquals("Kids", highlighted)
+        compose.onNodeWithContentDescription("Kids").assertIsFocused()
         shot("tv-picker")
         compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitForIdle()
@@ -407,6 +419,7 @@ class TvTest {
 
         page = 2
         compose.waitForIdle()
+        cat("Appearance").requestFocus()
         cat("Suggestions").requestFocus()
         compose.waitForIdle()
         compose.onNodeWithText("Show on Home").assertExists()

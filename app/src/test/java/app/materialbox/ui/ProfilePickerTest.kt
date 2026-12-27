@@ -8,9 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,16 +38,6 @@ class ProfilePickerTest {
         SyncProfile("a", "Alex", 0xFF0B8A6B, avatar = "bunny"),
         SyncProfile("b", "Kids", 0xFFC2410C, locked = true, avatar = "ninja"),
     )
-
-    /** Stands in for a backdrop from Home. */
-    private val artwork = androidx.compose.ui.graphics.painter.BitmapPainter(Bitmap.createBitmap(48, 27, Bitmap.Config.ARGB_8888).also { b ->
-        for (y in 0 until 27) for (x in 0 until 48) b.setPixel(x, y, when {
-            x < 21 && y < 12 -> 0xFFE0A070.toInt()
-            x > 25 && y in 8..17 -> 0xFFC04A90.toInt()
-            y > 19 -> 0xFF3E6E8E.toInt()
-            else -> 0xFF26305A.toInt()
-        })
-    }.asImageBitmap())
 
     /** Saves a screenshot when MB_SHOTS names a folder (for checking the design by eye). */
     private fun shot(name: String) {
@@ -87,7 +75,7 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    ProfileBackground(Color(profiles[0].color), artwork)
+                    ProfileBackground(profiles)
                     ProfileGrid(profiles, currentId = "a", switching = null) { picked = it }
                 }
             }
@@ -103,7 +91,7 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    ProfileBackground(Color(profiles[1].color), artwork)
+                    ProfileBackground(listOf(profiles[1]))
                     PinEntry(profile = profiles[1], isCurrent = false, check = { pin ->
                         tried += pin
                         if (pin == "1234") PinResult.OK else PinResult.WRONG
@@ -130,7 +118,7 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    ProfileBackground(Color(profiles[0].color), artwork)
+                    ProfileBackground(listOf(profiles[0]))
                     PinEntry(profile = profiles[0], isCurrent = true, check = { PinResult.WRONG }, onUnlocked = {}, onCancel = {})
                 }
             }
@@ -148,7 +136,7 @@ class ProfilePickerTest {
         compose.setContent {
             MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                    ProfileBackground(Color(many[0].color))
+                    ProfileBackground(many)
                     ProfileGrid(many, currentId = "0", switching = null) { picked = it.name }
                 }
             }

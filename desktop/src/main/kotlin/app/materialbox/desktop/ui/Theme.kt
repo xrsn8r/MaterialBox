@@ -1,19 +1,13 @@
 package app.materialbox.desktop.ui
 
-import kotlin.math.sin
-import kotlin.math.cos
-import kotlin.math.PI
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -111,17 +105,4 @@ private val AppTypography: Typography = Typography().let { b ->
         headlineLarge = b.headlineLarge.header(), headlineMedium = b.headlineMedium.header(), headlineSmall = b.headlineSmall.header(),
         titleLarge = b.titleLarge.header(),
     )
-}
-
-/** The soft nine-lobed shape the phone uses for people; nothing else uses it. */
-val PersonShape: Shape = GenericShape { size, _ ->
-    val c = Offset(size.width / 2, size.height / 2)
-    val r = size.minDimension / 2
-    for (i in 0..180) {
-        val a = i / 180.0 * 2 * PI - PI / 2
-        val d = r * (0.95 + 0.05 * cos(9 * (a + PI / 2)))
-        val x = (c.x + d * cos(a)).toFloat(); val y = (c.y + d * sin(a)).toFloat()
-        if (i == 0) moveTo(x, y) else lineTo(x, y)
-    }
-    close()
 }
