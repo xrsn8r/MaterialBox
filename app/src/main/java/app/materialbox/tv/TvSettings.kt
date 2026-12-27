@@ -46,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -147,12 +148,11 @@ private fun CategoryItem(c: TvSettingsCategory, selected: Boolean, onFocus: () -
     val cs = MaterialTheme.colorScheme
     val bg = when {
         focused -> cs.onSurface
-        selected -> cs.secondaryContainer
+        selected -> Color.White.copy(alpha = 0.16f)
         else -> cs.surface.copy(alpha = 0f)
     }
     val fg = when {
         focused -> cs.surface
-        selected -> cs.onSecondaryContainer
         else -> cs.onSurface
     }
     Row(

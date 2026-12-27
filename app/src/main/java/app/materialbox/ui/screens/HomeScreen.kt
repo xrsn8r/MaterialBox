@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.rememberLazyListState
 import app.materialbox.ui.PasskeyTip
 import app.materialbox.data.attempt
 import kotlinx.coroutines.delay
@@ -184,13 +187,21 @@ fun HomeScreen(
             onRefresh = { vm.load(pullToRefresh = true) },
             modifier = Modifier.fillMaxSize(),
         ) {
+            val list = rememberLazyListState()
             LazyColumn(
+                state = list,
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 val featured = featuredItems(s.data.filter { it.key !in heroHidden })
                 if (featured.isNotEmpty()) {
-                    item(key = "hero") { HeroPager(featured, onOpen, trailers = heroTrailers && !powerSave && !PlayerSession.active) }
+                    item(key = "hero") {
+                        val tall = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() * 0.72f }
+                        HeroPager(
+                            featured, onOpen, trailers = heroTrailers && !powerSave && !PlayerSession.active,
+                            scrolled = { if (list.firstVisibleItemIndex > 0) 1f else list.firstVisibleItemScrollOffset / tall },
+                        )
+                    }
                 } else {
                     item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 }

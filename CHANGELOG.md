@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.28.0: living colour on TV
+
+- **TV:** the page now takes on the colours of the title you're on. Its artwork melts into the page, the title you pick
+  glows, and the side bar is a floating pill in the same colour. The details page, Library, Search and Settings match.
+- **TV:** logos that are all black are now drawn in white, so you can read them.
+- **Phone:** "View Details" on Home is now dark glass like the nav bar, and the artwork runs on behind it.
+
 ## 1.27.1: the small window plays on
 
 - **Leaving the app:** on a busy phone, a video could pause by itself on its way into the small window. It now plays on.

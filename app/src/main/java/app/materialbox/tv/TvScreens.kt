@@ -77,6 +77,7 @@ import app.materialbox.player.PlaybackLauncher
 
 @Composable
 fun TvSearch(onOpen: (MediaItem) -> Unit) {
+    val light = LocalTvLight.current
     val container = LocalAppContainer.current
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<HomeRow>?>(null) }
@@ -120,8 +121,8 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
                 singleLine = true,
                 shape = CircleShape,
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedContainerColor = Color.White.copy(alpha = 0.2f),
+                    unfocusedContainerColor = tvFill(),
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                 ),
@@ -160,7 +161,7 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
         results?.let { rows ->
             if (rows.all { it.items.isEmpty() }) item { Text("Nothing found for \"$query\"", modifier = Modifier.padding(horizontal = TvSideMargin)) }
             items(rows.filter { it.items.isNotEmpty() }, key = { it.key }) { row ->
-                TvRow(row.title, row.items, key = { it.id }) { item -> TvPosterCard(item, onFocus = {}, onClick = { onOpen(item) }) }
+                TvRow(row.title, row.items, key = { it.id }) { item -> TvPosterCard(item, onFocus = { light?.item = item }, onClick = { onOpen(item) }) }
                 Spacer(Modifier.height(20.dp))
             }
         }
@@ -171,6 +172,7 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
 
 @Composable
 fun TvLibrary(onOpen: (MediaItem) -> Unit) {
+    val light = LocalTvLight.current
     val container = LocalAppContainer.current
     val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val hidden by container.library.continueHidden.collectAsStateWithLifecycle(initialValue = emptySet())
@@ -182,7 +184,7 @@ fun TvLibrary(onOpen: (MediaItem) -> Unit) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp)) {
         if (continueWatching.isNotEmpty()) item {
-            TvRow("Continue watching", continueWatching, key = { it.item.id }) { e -> TvContinueCard(e, onFocus = {}, onClick = { onOpen(e.item) }) }
+            TvRow("Continue watching", continueWatching, key = { it.item.id }) { e -> TvContinueCard(e, onFocus = { light?.item = e.item }, onClick = { onOpen(e.item) }) }
             Spacer(Modifier.height(24.dp))
         }
         for (kind in listOf(MediaKind.ANIME, MediaKind.SERIES, MediaKind.MOVIE)) {
@@ -190,7 +192,7 @@ fun TvLibrary(onOpen: (MediaItem) -> Unit) {
             if (list.isEmpty()) continue
             val title = when (kind) { MediaKind.ANIME -> "Watchlist · Anime"; MediaKind.SERIES -> "Watchlist · Shows"; MediaKind.MOVIE -> "Watchlist · Movies" }
             item(key = kind.name) {
-                TvRow(title, list, key = { it.id }) { item -> TvPosterCard(item, onFocus = {}, onClick = { onOpen(item) }) }
+                TvRow(title, list, key = { it.id }) { item -> TvPosterCard(item, onFocus = { light?.item = item }, onClick = { onOpen(item) }) }
                 Spacer(Modifier.height(24.dp))
             }
         }

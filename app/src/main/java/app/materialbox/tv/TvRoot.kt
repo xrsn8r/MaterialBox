@@ -1,15 +1,17 @@
 package app.materialbox.tv
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import app.materialbox.data.attempt
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.input.key.type
@@ -88,7 +90,7 @@ sealed interface TvPage {
 }
 
 @Composable
-fun TvRoot() {
+fun TvRoot(light: TvLight = remember { TvLight() }) {
     val container = LocalAppContainer.current
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val addons by container.addons.addons.collectAsStateWithLifecycle(initialValue = null)
@@ -122,12 +124,12 @@ fun TvRoot() {
                 Box(Modifier.fillMaxSize()) {
                     // Tabs stay composed under a details page so their scroll and focus come back.
                     if (top !is TvPage.Player) {
-                        TvTabs(tab, onTab = { tab = it }, onOpen = open, onPlay = play, visible = top == null)
+                        CompositionLocalProvider(LocalTvLight provides light) { TvTabs(tab, onTab = { tab = it }, onOpen = open, onPlay = play, visible = top == null) }
                     }
                     stack.forEachIndexed { i, page ->
                         if (i == stack.lastIndex) {
                             when (page) {
-                                is TvPage.Details -> TvDetails(page.item, onOpen = open, onPlay = play, onBack = { stack.removeAt(stack.lastIndex) })
+                                is TvPage.Details -> CompositionLocalProvider(LocalTvLight provides light) { TvDetails(page.item, onOpen = open, onPlay = play, onBack = { stack.removeAt(stack.lastIndex) }) }
                                 is TvPage.Player -> TvPlayer(page.request, onExit = { stack.removeAll { it is TvPage.Player } })
                             }
                         }
@@ -167,6 +169,7 @@ private fun TvTabs(
             }
             Unit
         }
+        LocalTvLight.current?.let { TvBackdrop(it, art = tab == TvTab.HOME) }
         Box(Modifier.fillMaxSize().padding(start = TvRailWidth)) {
             when (tab) {
                 TvTab.HOME -> TvHome(onOpen = onOpen, onPlay = onPlay)
@@ -186,7 +189,7 @@ private fun TvTabs(
 internal val TvRailWidth = 76.dp
 
 /**
- * Navigation rail down the left side (like Google TV's): icons only, and while it has focus it
+ * Navigation down the left side: a floating pill of icons in the page's colour, and while it has focus it
  * widens over the page to show the labels. Moving up/down along it switches tabs; pressing Left
  * at the edge of a page comes back to the current tab, Right goes back into the page.
  */
@@ -199,12 +202,19 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
     var stepping by remember { mutableStateOf(false) }
     var railFocused by remember { mutableStateOf(false) }
     val width by animateDpAsState(if (railFocused) 220.dp else TvRailWidth, label = "rail")
+    val open by animateFloatAsState(if (railFocused) 1f else 0f, label = "open")
+    val light = LocalTvLight.current
     val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxHeight().width(width), contentAlignment = Alignment.CenterStart) {
     Column(
         Modifier
-            .fillMaxHeight()
-            .width(width)
-            .background(if (railFocused) cs.surfaceContainer else cs.background)
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp)
+            // Lets the page through until it's open over it.
+            .drawBehind {
+                val tint = light?.now?.lit ?: cs.surfaceContainer
+                drawRoundRect(tint.copy(alpha = 0.6f + 0.4f * open), cornerRadius = CornerRadius(26.dp.toPx()))
+            }
             .onFocusChanged { railFocused = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
@@ -214,16 +224,16 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
             }
             .focusRestorer(requesters.getValue(tab))
             .focusGroup()
-            .padding(horizontal = 14.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         TvTab.entries.forEach { t ->
             var focused by remember { mutableStateOf(false) }
             val selected = t == tab
             val tint = when {
                 focused -> cs.surface
-                selected -> cs.onSecondaryContainer
-                else -> cs.onSurfaceVariant
+                selected -> cs.onSurface
+                else -> cs.onSurface.copy(alpha = 0.72f)
             }
             Row(
                 Modifier
@@ -233,39 +243,39 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
                     .background(
                         when {
                             focused -> cs.onSurface
-                            selected -> cs.secondaryContainer
+                            selected -> Color.White.copy(alpha = 0.18f)
                             else -> Color.Transparent
                         },
                         CircleShape,
                     )
-                    .padding(horizontal = 15.dp, vertical = 12.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(t.icon, t.label, tint = tint, modifier = Modifier.size(20.dp))
                 if (railFocused) Text(t.label, color = tint, maxLines = 1, modifier = Modifier.padding(start = 14.dp), style = MaterialTheme.typography.labelLarge)
             }
         }
-        Spacer(Modifier.height(16.dp))
         // Refresh: syncs with the account and reloads Home.
         var refreshFocused by remember { mutableStateOf(false) }
         Box(
             Modifier
-                .padding(start = 5.dp)
                 .size(40.dp)
                 .tvFocus(CircleShape, scale = 1f, onFocus = { refreshFocused = it }, onClick = onRefresh)
                 .background(if (refreshFocused) cs.onSurface else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            val spin by rememberInfiniteTransition(label = "refresh").animateFloat(
+            // Only while refreshing: an endless animation keeps the box drawing even when nothing moves.
+            val spin = if (refreshing) rememberInfiniteTransition(label = "refresh").animateFloat(
                 0f, 360f,
                 infiniteRepeatable(tween(900, easing = LinearEasing)),
                 label = "spin",
-            )
+            ) else null
             Icon(
                 Icons.Rounded.Refresh, "Refresh",
                 tint = if (refreshFocused) cs.surface else cs.onSurfaceVariant,
-                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = if (refreshing) spin else 0f },
+                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = spin?.value ?: 0f },
             )
         }
+    }
     }
 }
