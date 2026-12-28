@@ -41,6 +41,17 @@ class GlowBlenderTest {
         assertEquals(180, red(blender.add(solid(Color.rgb(180, 0, 0)), elapsedMs = 250)!!))
     }
 
+    /** From night to snow in a cut: the glow follows in steps too small to see, and then it rests. */
+    @Test
+    fun glidesTowardsTheLastSampleBetweenSamples() {
+        val blender = GlowBlender().apply { add(solid(Color.rgb(20, 20, 30))) }
+        val snow = solid(Color.rgb(160, 200, 240))
+        val seen = List(1_000) { red(blender.add(snow, elapsedMs = 40)!!).also { if (blender.settled) assertTrue(it >= 159) } }
+        assertTrue("Largest step ${seen.zipWithNext { a, b -> b - a }.max()}", seen.zipWithNext { a, b -> b - a }.all { it in 0..2 })
+        assertTrue("Still slow: ${seen[24]}", seen[24] in 35..60)
+        assertTrue(blender.settled)
+    }
+
     @Test
     fun blendSpeedFollowsTimeNotSampleCount() {
         val slow = GlowBlender(weight = 0.1f).apply { add(solid(Color.rgb(0, 0, 200))) }

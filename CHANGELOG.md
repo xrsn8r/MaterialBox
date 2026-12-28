@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 1.29.4: a smooth ambient glow
+
+- Ambient mode: the glow beside the video glides from colour to colour. It used to change about 4 times a second, which looked like stutter after a cut to a brighter or darker scene.
+- The player does less work each time the glow changes.
+
 ## 1.29.3: new episodes right away
 
 - Opening a title shows what's saved at once, then checks for new episodes if that's more than 10 minutes old.

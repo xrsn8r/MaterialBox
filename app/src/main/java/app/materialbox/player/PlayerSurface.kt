@@ -2,6 +2,14 @@
 
 package app.materialbox.player
 
+import android.os.SystemClock
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -18,7 +26,6 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,8 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
@@ -134,18 +139,13 @@ internal fun VideoSurface(
 
 /** Soft, heavily blurred copy of the current frame behind the video. Already blurred by [rememberAmbientGlow]. */
 @Composable
-internal fun AmbientGlow(frame: ImageBitmap?, visible: Float = 1f) {
-    if (frame == null) return
-    Image(
-        bitmap = frame,
-        contentDescription = null,
-        contentScale = ContentScale.FillBounds,
-        filterQuality = FilterQuality.High,
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = 0.6f * visible },
-    )
-}
+internal fun AmbientGlow(frame: State<ImageBitmap?>, visible: Float = 1f) = Spacer(
+    // It changes many times a second, so it's only read while drawing: nothing is rebuilt for it.
+    Modifier.fillMaxSize().drawBehind {
+        val glow = frame.value ?: return@drawBehind
+        drawImage(glow, dstSize = IntSize(ceil(size.width).toInt(), ceil(size.height).toInt()), alpha = 0.6f * visible, filterQuality = FilterQuality.High)
+    },
+)
 
 /**
  * Smooths the glow over time: the running image moves 2% of the way per 100 ms (however often it's
@@ -159,6 +159,10 @@ internal class GlowBlender(private val weight: Float = 0.02f) {
     private var h = 0
     private var darkStreak = 0
 
+    /** Whether the glow has reached the colours of the last frame. */
+    var settled = false
+        private set
+
     fun add(frame: Bitmap, elapsedMs: Long = 100): Bitmap? {
         val fw = frame.width
         val fh = frame.height
@@ -170,22 +174,27 @@ internal class GlowBlender(private val weight: Float = 0.02f) {
             darkStreak = 0
             w = fw; h = fh
             acc = FloatArray(px.size * 3).also { a -> px.forEachIndexed { i, c -> a.set(i, c) } }
+            settled = true
             return render()
         }
         if (luma(px) < 0.02f * lumaOf(current)) {
             // Suddenly almost black: wait about half a second to see if it's a real fade.
             darkStreak += elapsedMs.toInt()
+            settled = false
             if (darkStreak < DARK_MS_TO_ACCEPT) return null
         } else darkStreak = 0
         val step = if (elapsedMs == 100L) weight
             else 1f - Math.pow((1f - weight).toDouble(), elapsedMs.coerceIn(1, 2_000) / 100.0).toFloat()
+        var far = 0f
         for (i in px.indices) {
-            val c = px[i]
-            val j = i * 3
-            current[j] += (((c shr 16) and 0xFF) - current[j]) * step
-            current[j + 1] += (((c shr 8) and 0xFF) - current[j + 1]) * step
-            current[j + 2] += ((c and 0xFF) - current[j + 2]) * step
+            for (k in 0..2) {
+                val j = i * 3 + k
+                val away = ((px[i] shr (16 - 8 * k)) and 0xFF) - current[j]
+                current[j] += away * step
+                far = maxOf(far, abs(away))
+            }
         }
+        settled = far < 0.5f
         return render()
     }
 
@@ -199,7 +208,7 @@ internal class GlowBlender(private val weight: Float = 0.02f) {
         val a = acc!!
         val out = IntArray(w * h) { i ->
             val j = i * 3
-            (0xFF shl 24) or (a[j].toInt().coerceIn(0, 255) shl 16) or (a[j + 1].toInt().coerceIn(0, 255) shl 8) or a[j + 2].toInt().coerceIn(0, 255)
+            (0xFF shl 24) or (a[j].roundToInt().coerceIn(0, 255) shl 16) or (a[j + 1].roundToInt().coerceIn(0, 255) shl 8) or a[j + 2].roundToInt().coerceIn(0, 255)
         }
         return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
@@ -247,26 +256,43 @@ internal fun applySubtitleStyle(view: SubtitleView, style: SubtitleStyle) {
     view.setApplyEmbeddedFontSizes(false)
 }
 
-/** Ambient mode: samples the picture a few times a second and blends it into the glow for the black bars. */
+/**
+ * Ambient mode: samples the picture a few times a second, and lets the glow for the black bars glide
+ * towards that in between. Moving only with each sample showed as stutter.
+ */
 @Composable
-internal fun rememberAmbientGlow(controller: VideoController, view: TextureView?, active: Boolean): ImageBitmap? {
-    var glow by remember { mutableStateOf<ImageBitmap?>(null) }
+internal fun rememberAmbientGlow(controller: VideoController, view: TextureView?, active: Boolean): State<ImageBitmap?> {
+    val glow = remember { mutableStateOf<ImageBitmap?>(null) }
     val blender = remember(controller) { GlowBlender() }
     LaunchedEffect(view, controller, active) {
         if (view == null || !active) return@LaunchedEffect
-        var last = System.currentTimeMillis()
+        var last = SystemClock.elapsedRealtime()
+        var sampled = 0L
+        var frame: Bitmap? = null
         while (true) {
-            val now = System.currentTimeMillis()
-            sampleFrame(view)?.let { frame ->
-                withContext(Dispatchers.Default) { blender.add(frame, elapsedMs = now - last)?.let(::softened) }?.let { glow = it.asImageBitmap() }
+            val now = SystemClock.elapsedRealtime()
+            // Each sample is a GPU read-back, so there are only a few of them.
+            if (frame == null || now - sampled >= if (controller.state.value.isPlaying) SAMPLE_MS else PAUSED_SAMPLE_MS) {
+                sampleFrame(view)?.let { frame = it }
+                sampled = now
+            }
+            frame?.let { f ->
+                withContext(Dispatchers.Default) { blender.add(f, elapsedMs = (now - last).coerceAtMost(LONGEST_STEP_MS))?.let(::softened) }?.let { glow.value = it.asImageBitmap() }
             }
             last = now
-            // Each sample is a GPU read-back. The blend takes seconds, so 4 a second is plenty.
-            delay(if (controller.state.value.isPlaying) 250 else 2_000)
+            if (controller.state.value.isPlaying || frame != null && !blender.settled) delay(GLIDE_MS)
+            // Nothing moves until the video goes on, or jumps to another place.
+            else withTimeoutOrNull(PAUSED_SAMPLE_MS) { controller.state.first { it.isPlaying } }
         }
     }
     return glow
 }
+private const val SAMPLE_MS = 250L
+private const val PAUSED_SAMPLE_MS = 2_000L
+/** About as often as the video itself draws. */
+private const val GLIDE_MS = 40L
+/** After a pause it goes on gliding, rather than catching up at once. */
+private const val LONGEST_STEP_MS = 100L
 
 /** While [active], keeps the content laid out at [width] x [height] and scales it to fit the space. */
 @Composable
