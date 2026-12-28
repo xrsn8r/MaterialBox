@@ -3,6 +3,23 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.0.0: a new look
+
+- The phone app has a new look on every page, to match the TV: the whole page takes the colour of the show you're on, and its picture melts into it.
+- Home: swipe through cards of what you're watching and what's featured, and the page changes with them.
+- Title pages: the picture fills the top, with a taller episode list underneath.
+- Choosing a file is now a quality dial: 720p, 1080p, 4K and so on. The full list is one tap away.
+- Search: the search field sits by your thumb, genres have colours of their own, and the best match fills the page.
+- Library: wide banners that show how much is left, with Play on each.
+- For you: one suggestion at a time, with why it was picked. Swipe for the next.
+- Player: the controls match the TV's, and opening the episodes slides the picture aside instead of covering it.
+- Ambient mode is gone from the app's player, so video goes straight to the screen and uses less battery. The web player still has it.
+- Who's watching: one person at a time, with the PIN on the same page.
+- Settings: plain rows that show what each is set to, and live previews for themes and subtitles.
+- A font of our own, MB Round, in the phone, TV, Windows and web versions.
+- A new app icon.
+- Search no longer opens part-way down the page.
+
 ## 1.29.4: a smooth ambient glow
 
 - Ambient mode: the glow beside the video glides from colour to colour. It used to change about 4 times a second, which looked like stutter after a cut to a brighter or darker scene.

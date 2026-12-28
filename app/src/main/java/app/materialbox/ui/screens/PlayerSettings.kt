@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.focusRing
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.semantics
@@ -78,7 +79,7 @@ internal fun SubtitlePage(contentPadding: PaddingValues, onBack: () -> Unit) {
         // Stays in sight while the rest scrolls.
         Box(Modifier.fillMaxWidth().height(300.dp)) {
             SubtitleStill(draft.style)
-            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.statusBarsPadding().padding(start = 16.dp, top = 16.dp), size = 48.dp)
+            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.statusBarsPadding().padding(start = 16.dp, top = 16.dp).background(MaterialTheme.colorScheme.background.copy(alpha = 0.7f), CircleShape), size = 48.dp)
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = contentPadding.calculateBottomPadding() + 24.dp),
@@ -140,7 +141,7 @@ private fun SubtitleControls(draft: SubtitleDraft) {
             SubColor.entries.forEach { c ->
                 val on = style.color == c
                 Box(
-                    Modifier.size(50.dp).clip(CircleShape).clickable(role = Role.RadioButton) { draft.save(style.copy(color = c)) }.semantics { contentDescription = c.label; selected = on }
+                    Modifier.focusRing(100.dp).size(50.dp).clip(CircleShape).clickable(role = Role.RadioButton) { draft.save(style.copy(color = c)) }.semantics { contentDescription = c.label; selected = on }
                         .then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
                         .padding(if (on) 6.dp else 0.dp).background(Color(c.argb), CircleShape).border(1.dp, veil(0.2f), CircleShape),
                 )

@@ -24,7 +24,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -90,10 +89,11 @@ internal fun SuggestionSettings() {
                 Text(if (model == null) "Choose" else "Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
             if (model != null) {
-                SwitchRow("Show on Home", "For you rows under Continue watching.", onHome) { scope.launch { suggestions.setOnHome(it) } }
-                SwitchRow(
+                SettingSwitch("Show on Home", "For you rows under Continue watching.", onHome, { scope.launch { suggestions.setOnHome(it) } })
+                SettingSwitch(
                     "Refresh automatically", "At most once a day, when you open Home and have watched or saved something new.", auto,
-                ) { scope.launch { suggestions.setAutoRefresh(it) } }
+                    { scope.launch { suggestions.setAutoRefresh(it) } },
+                )
                 saved?.let { RefreshLine(it, status, suggestions::refresh) }
             }
         }
@@ -148,17 +148,6 @@ private fun KeyRow(hasKey: Boolean) {
             )
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

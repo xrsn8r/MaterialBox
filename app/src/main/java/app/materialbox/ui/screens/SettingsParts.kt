@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,14 +40,14 @@ import app.materialbox.ui.veil
 @Composable
 internal fun SettingSwitch(title: String, about: String?, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(role = Role.Switch) { onChange(!on) }.padding(vertical = 8.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).toggleable(on, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (about != null) SettingNote(about, Modifier.padding(top = 2.dp))
         }
-        Switch(checked = on, onCheckedChange = onChange)
+        Switch(checked = on, onCheckedChange = null)
     }
 }
 
@@ -95,12 +96,12 @@ internal fun ThemeTiles(chosen: ThemeMode, pureBlack: Boolean, onPick: (ThemeMod
 private fun SmallPage(tones: Tones, ink: Color, modifier: Modifier) = Column(
     modifier.height(168.dp).background(Brush.verticalGradient(listOf(tones.page, tones.foot))),
 ) {
-    Box(Modifier.fillMaxWidth().height(76.dp).background(Brush.verticalGradient(listOf(tones.glow, tones.glow.copy(alpha = 0f)))))
+    Box(Modifier.fillMaxWidth().height(76.dp).background(Brush.verticalGradient(listOf(tones.glow.copy(alpha = 0.55f), tones.glow.copy(alpha = 0f)))))
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Spacer(Modifier.fillMaxWidth(0.75f).height(9.dp).background(ink, CircleShape))
         Spacer(Modifier.fillMaxWidth(0.5f).height(5.dp).background(ink.copy(alpha = 0.4f), CircleShape))
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Spacer(Modifier.size(26.dp, 13.dp).background(ink, CircleShape))
+            Spacer(Modifier.size(22.dp, 13.dp).background(ink, CircleShape))
             Spacer(Modifier.size(13.dp).background(tones.lit, CircleShape))
         }
     }

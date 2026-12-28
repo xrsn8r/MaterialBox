@@ -152,13 +152,7 @@ fun AccountSettings() {
             }) { Text("Add profile") }
             if (profiles.size > 1) {
                 val ask by sync.askAtLaunch.collectAsStateWithLifecycle(initialValue = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Ask who's watching", style = MaterialTheme.typography.bodyLarge)
-                        Text("Choose a profile each time the app starts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = ask, onCheckedChange = { on -> scope.launch { sync.setAskAtLaunch(on) } })
-                }
+                SettingSwitch("Ask who's watching", "Choose a profile each time the app starts.", ask, { on -> scope.launch { sync.setAskAtLaunch(on) } })
             }
 
             if (devices.isNotEmpty()) {
@@ -468,20 +462,8 @@ private fun FingerprintUnlockSetting() {
     val settings = LocalAppContainer.current.settings
     val scope = rememberCoroutineScope()
     val on by settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Unlock profiles with fingerprint", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Locked profiles open with this phone's fingerprint instead of the PIN. Only affects this phone.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = on, onCheckedChange = { want ->
-            if (!want) scope.launch { settings.setBiometricUnlock(false) }
-            else Biometrics.prompt(context, title = "Turn on fingerprint unlock", cancelLabel = "Cancel") {
-                scope.launch { settings.setBiometricUnlock(true) }
-            }
-        })
-    }
+    SettingSwitch("Unlock profiles with fingerprint", "Locked profiles open with this phone's fingerprint instead of the PIN. Only affects this phone.", on, { want ->
+        if (!want) scope.launch { settings.setBiometricUnlock(false) }
+        else Biometrics.prompt(context, title = "Turn on fingerprint unlock", cancelLabel = "Cancel") { scope.launch { settings.setBiometricUnlock(true) } }
+    })
 }

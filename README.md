@@ -15,8 +15,8 @@ MaterialBox hosts no content. It shows what your installed addons provide and pl
 ## Features
 
 **Browsing**
-- Home, search, catalogs and details all come from your addons. A full-screen hero with title logos, catalog rows
-  you can reorder or hide, and colours taken from the artwork.
+- Home, search, catalogs and details all come from your addons. Every page takes the colour of the title you're
+  on, with its artwork melting into it, and catalog rows can be reordered or hidden.
 - Details pages with seasons, episodes, cast, collections, "More like this" and extra ratings (TMDB and MDBList,
   each optional with your own key).
 - Anime IDs: TVDB-keyed anime is shown with all its seasons; Kitsu, MAL and AniList-style IDs work too.
@@ -28,7 +28,7 @@ MaterialBox hosts no content. It shows what your installed addons provide and pl
   shrinks it to a mini-player you can browse with. Swipes for brightness, volume and seeking too.
 - Skip opening, ending, recap and preview (anime-skip.com, then AniSkip), Up Next with autoplay, default audio and
   subtitle languages (Japanese with English subtitles for anime out of the box), and per-show memory of your picks.
-- Ambient glow around the video, subtitle styling, playback speed, a sleep timer, picture-in-picture and lock-screen
+- A quality dial for choosing a file, episodes beside the picture, subtitle styling, playback speed, a sleep timer, picture-in-picture and lock-screen
   controls.
 - Downloads for offline viewing. Direct links only: there is no torrent engine, so use a debrid service or another
   direct source in your addon.

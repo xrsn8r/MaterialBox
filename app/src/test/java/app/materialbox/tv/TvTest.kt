@@ -362,6 +362,10 @@ class TvTest {
         compose.onNodeWithText("Simkl").assertExists()
         compose.onNodeWithText("TMDB enrichment").assertExists()
         shot("tv-settings-accounts")
+        // A chosen option is white: the ring shows which one the remote is on.
+        cat("Subtitles").requestFocus(); compose.waitForIdle()
+        compose.onNodeWithText("Outline").requestFocus(); compose.waitForIdle(); shot("tv-settings-focus")
+        compose.onNodeWithText("Outline").assertIsFocused()
     }
 
     @OptIn(ExperimentalTestApi::class)

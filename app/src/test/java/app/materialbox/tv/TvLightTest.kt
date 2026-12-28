@@ -166,7 +166,10 @@ class TvLightTest {
         show(black = false)
         compose.onNode(hasText("S1 · E3", substring = true) and isFocusable()).requestFocus(); pass()
         val first = shot("lit-home")
+        val old = compose.runOnIdle { light.now.page }
         compose.onNode(hasText("S2 · E1", substring = true) and isFocusable()).requestFocus(); pass()
+        // The colour is read from the poster on another thread, which can take a while on a busy machine.
+        compose.waitUntil(20_000) { compose.mainClock.advanceTimeByFrame(); light.now.page != old && light.now.page == light.tones.page }
         val second = shot("lit-home-2")
         // Beside the text, where there's only the page.
         assertNotEquals(first.getPixel(150, 40), second.getPixel(150, 40))

@@ -98,7 +98,7 @@ import java.io.File
 import java.net.URI
 import kotlinx.coroutines.delay
 
-/** Settings → categories, matching the phone (without ambient mode, which is phone-only). */
+/** Settings → categories, matching the phone. */
 internal enum class SettingsCategory(val title: String, val hint: String) {
     APPEARANCE("Appearance", "Theme, colour, pure black"),
     HOME("Home screen", "Rows and banner"),

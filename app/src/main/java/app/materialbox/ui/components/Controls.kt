@@ -1,5 +1,14 @@
 package app.materialbox.ui.components
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -85,6 +94,22 @@ fun RoundButton(
     ) { Icon(icon, label, Modifier.size(24.dp), tint = ink.copy(alpha = if (enabled) 1f else 0.4f)) }
 }
 
+/**
+ * A ring around whatever a remote or keyboard is on. A filled choice is as light as the usual highlight, which
+ * can't be seen on it. Goes before the clip.
+ */
+@Composable
+fun Modifier.focusRing(corner: Dp): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val ink = MaterialTheme.colorScheme.onSurface
+    return onFocusChanged { focused = it.isFocused }.drawWithContent {
+        drawContent()
+        if (!focused) return@drawWithContent
+        val gap = 4.dp.toPx(); val r = minOf(corner.toPx(), size.minDimension / 2) + gap
+        drawRoundRect(ink, Offset(-gap, -gap), Size(size.width + 2 * gap, size.height + 2 * gap), CornerRadius(r), Stroke(2.5.dp.toPx()))
+    }
+}
+
 /** One of a few to choose from: white when it's the one. */
 @Composable
 fun Pick(label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
@@ -92,6 +117,7 @@ fun Pick(label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = M
     val ink by animateColorAsState(if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface, label = "ink")
     Row(
         modifier
+            .focusRing(100.dp)
             .heightIn(min = 42.dp)
             .clip(CircleShape)
             .background(fill)

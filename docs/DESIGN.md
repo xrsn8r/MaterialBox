@@ -3,22 +3,24 @@
 Minimal and quiet, so the artwork is what you notice. When adding a screen, use these before inventing anything.
 
 ## Colour
-- **Canvas:** the plain theme background. No decorative gradients, glows or patterns. A fade is only for keeping
-  text readable over artwork. ("Who's watching?" and the PIN page are always near-black, with a haze of the
-  profiles' colours: `ProfileHaze`. The app icon is the same idea: near-black, one haze, a white play mark.)
-- **Accent:** `primary` is for the main action, switches, links and progress. Anything selected uses
-  `secondaryContainer` (chips, tabs, navigation; `selectedColors()` for button groups).
-- **Cards and fields:** `surfaceContainerHigh`. No coloured cards.
-- **Artwork colours** (`ArtworkTheme`) only inside a title: its details page, the player and the remote. On TV, the whole app.
-- **On top of artwork,** text and controls are white (or the theme's text colour in the Home banner).
-  Buttons on artwork are glass (`frosted`), like the navigation bar.
+- **The page wears the title's colour.** On the phone and the TV, one title lights the whole app (`PageLight`, `Tones`;
+  `TvLight` on the TV): the one Home is on, the one whose page is open, or the last one. Its artwork melts into the page
+  (`Modifier.melt`), and the navigation pill, progress lines and glow follow. A page says what lights it with `LitBy(item)`,
+  or keeps what's there with `KeepLight()`. Colours are read while drawing, so a change never rebuilds a page.
+- **Pure black stays black:** the page has no colour then, only the artwork, buttons and pill do. Light mode uses pale
+  versions of the same tones.
+- **White is the main action** (black in light mode): Play, the chosen chip, the chosen card's outline. One per screen
+  for `MainButton`. Everything else is a see-through `RoundButton` or `Pick` (`veil()`).
+- "Who's watching?" and the PIN are near-black with a haze of the profile's colour. No other decoration.
+- **On top of video,** text and controls are white.
 
 ## Shape
 | Use | Shape |
 |---|---|
 | Buttons, chips, badges, search | Pill (`CircleShape`) |
 | Thumbnails inside a card | 12dp (`shapes.medium`) |
-| Cards, posters, tiles | 20dp (`shapes.large`) |
+| Posters and small cards | 20dp (`shapes.large`) |
+| Banners, genre tiles, quality steps | 28dp |
 | Sheets and dialogs | 28dp (`shapes.extraLarge`) |
 | Profiles | A circle with a thin outline: `ProfilePicture` |
 | Cast | `PersonShape`, and nothing else uses it |
@@ -29,13 +31,27 @@ Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a solid 
 
 ## Layout and type
 - 16dp page margins (the navigation bar too), 12dp between cards, 20dp between rows.
-- Every page starts with `ScreenTitle`; rows and sections use `RowTitle` or `titleLarge`. Headings are DM Sans Bold
+- Every page starts with `ScreenTitle`; rows and sections use `RowTitle` or `titleLarge`. Headings are bold
   and come from the theme, without their own weights.
+- **The font is MB Round** (`AppFont`), Outfit with rounded corners, made by `scripts/make-font.py`. Clocks use
+  `TextStyle.clock()` so digits don't jump.
+
+## The phone's pages
+- **Home:** `Deck`: a row of cards, and the picture, words and colour of the one it's on.
+- **Title:** artwork, words, Play, then seasons as chips and a tall list of episodes.
+- **Files:** a quality dial (`QualityDial`), with the full list one tap away.
+- **Search:** the field sits above the navigation pill, by your thumb. The best match fills the page.
+- **Library:** wide banners. **For you:** one pick at a time. **Profiles:** one person at a time, PIN included.
+- **Settings:** plain rows that say what they're set to. Use `SettingSwitch`, `SettingChoice` and `SettingNote`.
+- **Player:** controls at the bottom like the TV's. Opening the episodes moves the picture aside instead of covering it.
+
+## The app icon
+White, with one simple shape filled with a soft haze and a white symbol in it. MaterialBox is a green square,
+MB Music a violet circle and MB Tube a red screen.
 
 ## TV and Windows
 The same rules, with these differences:
-- **TV:** the page wears the colour of the title you're on (`TvLight`): taken from its poster so it changes at once. The artwork melts into it, and the side bar,
-  progress lines and glow follow. Colours are only read while drawing, so changing titles never rebuilds a page. No
+- **TV:** the colour comes from the poster, so it changes at once (`TvLight`). No
   blur: TV boxes are slow. The focused item gets a white outline and, if it's a picture, a glow; buttons invert.
   Focus never lands on the side bar by itself: `TvPlace` starts it on a card and brings it back after a title.
   Side margins are 32dp.

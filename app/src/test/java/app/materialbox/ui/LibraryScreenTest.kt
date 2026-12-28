@@ -58,7 +58,7 @@ class LibraryScreenTest {
         compose.onNodeWithText("Oshi no Ko").assertIsDisplayed()
         compose.onNodeWithContentDescription("Continue Oshi no Ko").assertIsDisplayed()
         shot("library-saved")
-        compose.onNodeWithContentDescription("History").performClick()
+        compose.onNodeWithText("History").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("History").assertIsDisplayed()
         shot("library-history")

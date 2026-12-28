@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.FlowRow
 import app.materialbox.ui.ProfilePickerTrigger
 
-/** The same categories as the phone's settings, minus what a TV doesn't use (ambient mode, battery, backup files). */
+/** The same categories as the phone's settings, minus what a TV doesn't use (battery, backup files). */
 enum class TvSettingsCategory(val title: String, val summary: String, val icon: ImageVector) {
     APPEARANCE("Appearance", "Pure black", Icons.Rounded.Palette),
     HOME("Home screen", "Rows and banner", Icons.Rounded.Home),

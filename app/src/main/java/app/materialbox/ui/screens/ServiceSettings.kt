@@ -10,7 +10,6 @@ import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,17 +71,7 @@ internal fun TmdbSettings() {
     val uriHandler = LocalUriHandler.current
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Use TMDB for title logos, cast, studios, trailers and more",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(
-                checked = current.enabled,
-                onCheckedChange = { on -> scope.launch { tmdb.save(current.key, on) } },
-            )
-        }
+        SettingSwitch("Use TMDB", "For title logos, cast, studios, trailers and more.", current.enabled, { on -> scope.launch { tmdb.save(current.key, on) } })
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedSecureTextField(
                 state = keyField,

@@ -61,12 +61,16 @@ def shape(rings):
 
 def soften(part, radius, inner):
     """Rounds the outer corners of one piece by [radius], or by less where that would lose something thin."""
+    # The holes are set aside, or the thin places beside them (the waist of a B) would be nibbled away.
+    holes = [Polygon(h) for h in part.interiors]
+    part = Polygon(part.exterior)
     r = radius
     while r > 4:
         out = part.buffer(-r).buffer(r, quad_segs=24)
         if out.area > 0 and out.geom_type == part.geom_type and part.difference(out.buffer(r * 0.55)).area < 0.004 * part.area: break
         r *= 0.85
     else: out = part
+    out = out.difference(unary_union(holes)) if holes else out
     return out.buffer(inner, quad_segs=12).buffer(-inner, quad_segs=12)
 
 
