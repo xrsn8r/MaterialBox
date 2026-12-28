@@ -86,7 +86,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class RecoveryCodeList(val codes: List<String>)
 @Serializable data class ConfirmCode(val code: String)
 
-const val SERVER_VERSION = "1.18.1"
+const val SERVER_VERSION = "1.19.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -450,13 +450,23 @@ fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = 
                     call.respond(SyncResponse(result.seq, result.changes, result.more))
                 }
 
-                // The same for the MB Music app, in a space of its own (see musicScope).
-                post("/music/sync") {
-                    val req = call.receive<SyncRequest>()
-                    if (store.profile(req.profile) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@post }
-                    validate(req, jsonFormat)
-                    val result = store.sync(musicScope(req.profile), req.since, req.changes)
-                    call.respond(SyncResponse(result.seq, result.changes, result.more))
+                // The same for MB Music and MB Tube, each in a space of its own (see musicScope).
+                for ((app, scope) in mapOf("music" to ::musicScope, "tube" to ::tubeScope)) {
+                    post("/$app/sync") {
+                        val req = call.receive<SyncRequest>()
+                        if (store.profile(req.profile) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@post }
+                        validate(req, jsonFormat)
+                        val result = store.sync(scope(req.profile), req.since, req.changes)
+                        call.respond(SyncResponse(result.seq, result.changes, result.more))
+                    }
+                    // Starting over, when the key to what's there is lost.
+                    delete("/$app/{profile}") {
+                        val id = call.parameters["profile"]!!
+                        if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@delete }
+                        store.clear(scope(id))
+                        if (app == "music") music.clear(id)
+                        call.respond(HttpStatusCode.NoContent)
+                    }
                 }
                 // An album's moving cover, when the cover finder runs here (see Covers).
                 get("/music/cover") {
@@ -469,14 +479,6 @@ fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = 
                     } catch (_: IOException) {
                         call.respond(HttpStatusCode.BadGateway, ApiError("The cover finder isn't answering right now"))
                     }
-                }
-                // Starting over, when the key to what's there is lost.
-                delete("/music/{profile}") {
-                    val id = call.parameters["profile"]!!
-                    if (store.profile(id) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@delete }
-                    store.clear(musicScope(id))
-                    music.clear(id)
-                    call.respond(HttpStatusCode.NoContent)
                 }
             }
         }

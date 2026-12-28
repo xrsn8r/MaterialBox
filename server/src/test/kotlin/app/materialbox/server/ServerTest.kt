@@ -359,32 +359,38 @@ class ServerTest {
         assertEquals(HttpStatusCode.BadRequest, send("/api/pair/start", PairStart("PC", key = "x".repeat(1_001))).status)
     }
 
-    /** MB Music shares the account and its profiles, but neither app sees the other's records. */
-    @Test fun musicHasItsOwnSpaceInAProfile() = withServer { client, store ->
+    /** MB Music and MB Tube share the account and its profiles, but no app sees another's records. */
+    @Test fun musicHasItsOwnSpaceInAProfile() = ownSpace("music", "tube", ::musicScope)
+    @Test fun tubeHasItsOwnSpaceInAProfile() = ownSpace("tube", "music", ::tubeScope)
+
+    private fun ownSpace(app: String, another: String, scope: (String) -> String) = withServer { client, store ->
         val t = client.login().body<LoginResponse>(); val me = t.profiles.single().id
-        suspend fun music(req: SyncRequest) = client.post("/api/music/sync") { bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(req) }
+        suspend fun sync(req: SyncRequest, app: String) = client.post("/api/$app/sync") { bearerAuth(t.token); contentType(ContentType.Application.Json); setBody(req) }
+        suspend fun own(req: SyncRequest) = sync(req, app)
         client.sync(t.token, SyncRequest(me, 0, listOf(SyncRecord("watchlist", "tt1", JsonPrimitive("film"), 1_000))))
-        val first = music(SyncRequest(me, 0, listOf(SyncRecord("liked", "a", JsonPrimitive("sealed"), 1_000)))).body<SyncResponse>()
+        val first = own(SyncRequest(me, 0, listOf(SyncRecord("liked", "a", JsonPrimitive("sealed"), 1_000)))).body<SyncResponse>()
         assertEquals(listOf("a"), first.changes.map { it.key })
         assertEquals(listOf("tt1"), client.sync(t.token, SyncRequest(me, 0)).changes.map { it.key })
         // An older change loses, a newer one wins.
-        assertEquals(emptyList(), music(SyncRequest(me, first.seq, listOf(SyncRecord("liked", "a", JsonPrimitive("old"), 900)))).body<SyncResponse>().changes)
-        assertEquals(JsonPrimitive("new"), music(SyncRequest(me, first.seq, listOf(SyncRecord("liked", "a", JsonPrimitive("new"), 1_100)))).body<SyncResponse>().changes.single().value)
+        assertEquals(emptyList(), own(SyncRequest(me, first.seq, listOf(SyncRecord("liked", "a", JsonPrimitive("old"), 900)))).body<SyncResponse>().changes)
+        assertEquals(JsonPrimitive("new"), own(SyncRequest(me, first.seq, listOf(SyncRecord("liked", "a", JsonPrimitive("new"), 1_100)))).body<SyncResponse>().changes.single().value)
 
-        assertEquals(HttpStatusCode.NotFound, music(SyncRequest("nobody", 0)).status)
-        assertEquals(HttpStatusCode.NotFound, music(SyncRequest(ACCOUNT_SCOPE, 0)).status)
-        assertEquals(HttpStatusCode.Unauthorized, client.post("/api/music/sync") { contentType(ContentType.Application.Json); setBody(SyncRequest(me, 0)) }.status)
+        assertEquals(HttpStatusCode.NotFound, own(SyncRequest("nobody", 0)).status)
+        assertEquals(HttpStatusCode.NotFound, own(SyncRequest(ACCOUNT_SCOPE, 0)).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/api/$app/sync") { contentType(ContentType.Application.Json); setBody(SyncRequest(me, 0)) }.status)
 
-        // Starting over empties the music only.
-        assertEquals(HttpStatusCode.NoContent, client.delete("/api/music/$me") { bearerAuth(t.token) }.status)
-        assertTrue(music(SyncRequest(me, 0)).body<SyncResponse>().changes.isEmpty())
+        // Starting over empties this app's only.
+        sync(SyncRequest(me, 0, listOf(SyncRecord("other", "o", JsonPrimitive("x"), 1_000))), another)
+        assertEquals(HttpStatusCode.NoContent, client.delete("/api/$app/$me") { bearerAuth(t.token) }.status)
+        assertTrue(own(SyncRequest(me, 0)).body<SyncResponse>().changes.isEmpty())
         assertEquals(1, client.sync(t.token, SyncRequest(me, 0)).changes.size)
+        assertEquals(listOf("o"), sync(SyncRequest(me, 0), another).body<SyncResponse>().changes.map { it.key })
 
-        // A deleted profile takes its music along.
+        // A deleted profile takes it along.
         val other = store.createProfile("Other", 0)
-        music(SyncRequest(other.id, 0, listOf(SyncRecord("liked", "b", JsonPrimitive("x"), 1_000))))
+        own(SyncRequest(other.id, 0, listOf(SyncRecord("liked", "b", JsonPrimitive("x"), 1_000))))
         store.deleteProfile(other.id)
-        assertTrue(store.sync(musicScope(other.id), 0, emptyList()).changes.isEmpty())
+        assertTrue(store.sync(scope(other.id), 0, emptyList()).changes.isEmpty())
     }
 
     @Test fun signInCodesExpire() {
