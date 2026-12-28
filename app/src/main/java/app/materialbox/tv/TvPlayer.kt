@@ -1,5 +1,12 @@
 package app.materialbox.tv
 
+import app.materialbox.ui.components.UiState
+import app.materialbox.player.from
+import app.materialbox.player.isSameAs
+import app.materialbox.player.rememberStreamSwitch
+import app.materialbox.player.askAddons
+import app.materialbox.player.FindStreams
+import androidx.compose.material.icons.rounded.Layers
 import app.materialbox.player.DrawsOnSurface
 import androidx.compose.runtime.key
 import android.content.Context
@@ -118,6 +125,7 @@ fun TvPlayer(
     /** Replaced in tests, which have no video to play and no addons to ask. */
     start: (Context, AppContainer, PlaybackRequest, onFallback: () -> Unit) -> VideoController = { c, app, r, fallback -> startEngine(c, app, r, lowPower = true, fallback) },
     findNext: suspend (AppContainer, PlaybackRequest) -> PlaybackRequest? = PlaybackPlanner::next,
+    findStreams: FindStreams = askAddons,
 ) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
@@ -208,6 +216,11 @@ fun TvPlayer(
     var controlsVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
+    // The other streams, for when this one is broken.
+    var streamsOpen by remember { mutableStateOf(false) }
+    val streams = rememberStreamSwitch(request, request.details, findStreams)
+    val streamsFocus = remember { FocusRequester() }
+    val broken = state.error != null
     var seek by remember { mutableStateOf<TvSeek?>(null) }
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
@@ -220,10 +233,10 @@ fun TvPlayer(
     LaunchedEffect(controller, subtitleDelay) { controller.setSubtitleDelay(subtitleDelay) }
 
     fun show() { controlsVisible = true; interaction++ }
-    fun hide() { controlsVisible = false; menu = false; runCatching { rootFocus.requestFocus() } }
+    fun hide() { controlsVisible = false; menu = false; streamsOpen = false; runCatching { rootFocus.requestFocus() } }
 
-    LaunchedEffect(controlsVisible, interaction, state.isPlaying, menu, seek) {
-        if (controlsVisible && state.isPlaying && !menu && seek == null) {
+    LaunchedEffect(controlsVisible, interaction, state.isPlaying, menu, streamsOpen, seek) {
+        if (controlsVisible && state.isPlaying && !menu && !streamsOpen && seek == null) {
             delay(5_000)
             hide()
         }
@@ -253,6 +266,13 @@ fun TvPlayer(
         seek = null
     }
 
+    val otherEngine = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV
+    fun switchEngine() {
+        request = request.copy(engine = otherEngine, startPositionMs = controller.state.value.positionMs.takeIf { it > 0 } ?: request.startPositionMs)
+        toast = "Switched to ${otherEngine.label}"
+    }
+    var listWasOpen by remember { mutableStateOf(false) }
+
     fun seekStep(forward: Boolean, repeat: Int) {
         seek = TvSeek.step(seek, state.positionMs, state.durationMs, forward, repeat)
     }
@@ -266,6 +286,8 @@ fun TvPlayer(
         when {
             seek?.committed == false -> seek = null
             menu -> { menu = false; interaction++ }
+            streamsOpen -> { streamsOpen = false; interaction++ }
+            broken -> onExit()
             activeSegment != null && skipMode == SkipMode.BUTTON && !controlsVisible -> {
                 skip.dismiss(activeSegment); runCatching { rootFocus.requestFocus() }
             }
@@ -290,6 +312,8 @@ fun TvPlayer(
                     Key.MediaRewind -> { if (ev.type == KeyEventType.KeyDown) seekStep(false, native.repeatCount); return@onPreviewKeyEvent true }
                     Key.MediaNext -> { if (ev.type == KeyEventType.KeyDown) goToNext(); return@onPreviewKeyEvent true }
                 }
+                // The list of streams, and the buttons shown when one is broken, handle the remote themselves.
+                if (streamsOpen || broken) return@onPreviewKeyEvent false
                 val ok = ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter
                 if (!controlsVisible && ok && ev.type == KeyEventType.KeyDown && commitSeek()) return@onPreviewKeyEvent true
                 if (controlsVisible) {
@@ -324,12 +348,24 @@ fun TvPlayer(
         if (state.isBuffering && !state.ended && state.error == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
         }
-        state.error?.let {
+        state.error?.takeIf { !streamsOpen }?.let {
             Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), MaterialTheme.shapes.large).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Playback failed", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f), maxLines = 3)
+                Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (streams.possible) TvButton("Switch stream", Icons.Rounded.Layers, primary = true, modifier = Modifier.focusRequester(streamsFocus)) { streamsOpen = true }
+                    TvButton("Use ${otherEngine.label}", Icons.Rounded.SwapHoriz, modifier = if (streams.possible) Modifier else Modifier.focusRequester(streamsFocus), onClick = ::switchEngine)
+                }
             }
+        }
+        // The buttons on a broken stream take the remote, and closing the list goes back to the button that opened it.
+        LaunchedEffect(broken, streamsOpen) {
+            val closed = listWasOpen && !streamsOpen
+            listWasOpen = streamsOpen
+            if (streamsOpen || !broken && !closed) return@LaunchedEffect
+            delay(60)
+            runCatching { (if (broken || controlsVisible) streamsFocus else rootFocus).requestFocus() }
         }
 
         // Seeking while the controls are hidden. Kept while it fades out.
@@ -341,7 +377,7 @@ fun TvPlayer(
             }
         }
 
-        AnimatedVisibility(controlsVisible && !menu, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(controlsVisible && !menu && !streamsOpen && !broken, enter = fadeIn(), exit = fadeOut()) {
             Controls(
                 request = request,
                 position = state.positionMs,
@@ -358,11 +394,9 @@ fun TvPlayer(
                 onCommit = ::commitSeek,
                 onMenu = { menu = true },
                 onNext = ::goToNext,
-                onSwitchEngine = {
-                    val other = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV
-                    request = request.copy(engine = other, startPositionMs = controller.state.value.positionMs)
-                    toast = "Switched to ${other.label}"
-                },
+                onSwitchEngine = ::switchEngine,
+                streamsFocus = streamsFocus,
+                onStreams = if (streams.possible) ({ streamsOpen = true }) else null,
             )
         }
 
@@ -375,7 +409,7 @@ fun TvPlayer(
             }
             else -> null
         }
-        if (action != null && !menu) {
+        if (action != null && !menu && !streamsOpen && !broken) {
             Box(Modifier.align(Alignment.BottomEnd).padding(end = TvSideMargin, bottom = if (controlsVisible) 150.dp else TvTopMargin + 20.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!showUpNext && activeSegment != null) {
@@ -394,6 +428,19 @@ fun TvPlayer(
                         modifier = Modifier.focusRequester(actionFocus)) { action.second() }
                 }
             }
+        }
+
+        if (streamsOpen) request.details?.let { details ->
+            LaunchedEffect(streams) { streams.load(request.source) }
+            val found = streams.sheet
+            StreamPanel(details, found?.episode ?: request.episode ?: return@let, found?.state ?: UiState.Loading, noAddons = false, playing = request.source, onPick = { option ->
+                streamsOpen = false
+                if (!option.isSameAs(request.source) || broken) {
+                    container.appScope.launch { container.settings.rememberStreamChoice(option) }
+                    request = request.from(option, controller.state.value.positionMs)
+                    toast = "Switched stream"
+                }
+            })
         }
 
         if (menu) {
@@ -493,6 +540,9 @@ internal fun Controls(
     onMenu: () -> Unit,
     onNext: () -> Unit,
     onSwitchEngine: () -> Unit,
+    streamsFocus: FocusRequester = remember { FocusRequester() },
+    /** Opens the other streams; null when they can't be looked up. */
+    onStreams: (() -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
@@ -529,6 +579,7 @@ internal fun Controls(
                 Spacer(Modifier.width(12.dp))
                 TvButton("Audio & subtitles", Icons.Rounded.ClosedCaption, modifier = Modifier.focusRequester(menuFocus), onClick = onMenu)
                 if (hasNext) TvButton("Next episode", Icons.Rounded.SkipNext, onClick = onNext)
+                if (onStreams != null) TvButton("Streams", Icons.Rounded.Layers, modifier = Modifier.focusRequester(streamsFocus), onClick = onStreams)
                 TvButton(engine.label, Icons.Rounded.SwapHoriz, onClick = onSwitchEngine)
             }
         }

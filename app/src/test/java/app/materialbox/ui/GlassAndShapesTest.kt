@@ -46,6 +46,7 @@ import app.materialbox.data.ThemeMode
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.data.model.Person
 import app.materialbox.data.model.StreamOption
+import app.materialbox.player.onScreen
 import app.materialbox.ui.components.UiState
 import app.materialbox.ui.screens.CastMember
 import app.materialbox.ui.screens.DetailsViewModel
@@ -71,6 +72,47 @@ class GlassAndShapesTest {
     private fun save(name: String, bmp: Bitmap) {
         val dir = System.getenv("MB_SHOTS") ?: return
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Live blur can't read video, and draws stray lines over it, so menus there show a blurred still, where it lies. */
+    @Test fun menusOverVideoShowAStillOfIt() {
+        val copy = Bitmap.createBitmap(2, 1, Bitmap.Config.ARGB_8888).apply { setPixel(0, 0, android.graphics.Color.RED); setPixel(1, 0, android.graphics.Color.BLUE) }
+        // The picture fills the middle half of the screen's width.
+        val screen = onScreen(copy, android.graphics.Rect(100, 0, 300, 800), 400, 800)
+        assertEquals(android.graphics.Color.BLACK, screen.getPixel(2, 30)); assertEquals(android.graphics.Color.BLACK, screen.getPixel(61, 30))
+        assertEquals(android.graphics.Color.RED, screen.getPixel(18, 30)); assertEquals(android.graphics.Color.BLUE, screen.getPixel(46, 30))
+        val backdrop = SheetBackdrop(); val still = mutableStateOf(screen.asImageBitmap())
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.DARK) {
+                CompositionLocalProvider(LocalSheetBackdrop provides backdrop, LocalStill provides still) {
+                    GlassSheet({}, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) { Box(Modifier.size(411.dp, 300.dp)) }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("Nothing is blurred live", 0, backdrop.sheets)
+        val shot = compose.onNode(isDialog()).captureToImage().asAndroidBitmap(); save("still-sheet", shot)
+        val y = shot.height - 200
+        val left = Color(shot.getPixel(shot.width * 3 / 8, y)); val right = Color(shot.getPixel(shot.width * 5 / 8, y))
+        assertTrue("$left $right", left.red > left.blue + 0.1f && right.blue > right.red + 0.1f)
+    }
+
+    /** The player's list: every file, the one that's playing marked, another one suggested. An addon that says FHD still fills the dial. */
+    @Test fun switchingStreamsStartsWithTheList() {
+        fun option(label: String, title: String) = StreamOption("AIOStreams", label, "\uD83C\uDFAC $title\nBluRay HEVC AAC 1.4 GB", "https://x.test/$title", null, emptyMap(), emptyList(), app.materialbox.data.ContentMapping.parseQuality(label))
+        val options = listOf(option("FHD", "Saltwind E16"), option("FHD", "Saltwind S01 E16"), option("HD", "Saltwind Small"))
+        val sheet = DetailsViewModel.StreamSheet.of(EpisodeItem("v", 1, 16, "Low tide"), StreamRepository.Result(options, emptyList()), app.materialbox.data.StreamPrefs(), null, besides = options[0])
+        assertEquals(options[1], sheet.best)
+        assertEquals(listOf("720p", "1080p"), app.materialbox.data.QualityDial.of(options).map { it.name })
+        var chosen: StreamOption? = null
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.DARK) {
+                StreamPickerSheet(sheet, title = "Switch stream", onDismiss = {}, onOpenSettings = {}, onDownload = null, onChoose = { chosen = it }, playing = options[0].copy(url = "https://x.test/older-link"), files = true)
+            }
+        }
+        compose.waitForIdle(); save("switch-stream", compose.onNode(isDialog()).captureToImage().asAndroidBitmap())
+        compose.onNodeWithText("Playing now").assertIsDisplayed(); compose.onNodeWithText("Best match").assertIsDisplayed()
+        compose.onNodeWithText("Saltwind Small").performClick(); assertEquals(options[2], chosen)
     }
 
     @Test fun bestStreamComesFirstAndCanBePicked() {

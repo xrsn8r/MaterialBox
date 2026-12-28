@@ -49,14 +49,7 @@ data class StreamFacts(
         fun of(o: StreamOption): StreamFacts {
             val all = "${o.label}\n${o.detail.orEmpty()}"
             val lower = all.lowercase()
-            val quality = o.quality ?: when {
-                Regex("(?i)\\b(2160p|4k|uhd)\\b").containsMatchIn(all) -> 2160
-                Regex("(?i)\\b1440p\\b").containsMatchIn(all) -> 1440
-                Regex("(?i)\\b1080p\\b").containsMatchIn(all) -> 1080
-                Regex("(?i)\\b720p\\b").containsMatchIn(all) -> 720
-                Regex("(?i)\\b(576p|480p|sd)\\b").containsMatchIn(all) -> 480
-                else -> null
-            }
+            val quality = o.quality ?: ContentMapping.parseQuality(all)
             val size = Regex("(?i)(\\d+(?:\\.\\d+)?)\\s?(TB|GB|MB)\\b").findAll(all).lastOrNull()?.let {
                 val n = it.groupValues[1].toDouble()
                 when (it.groupValues[2].uppercase()) { "TB" -> n * 1024; "MB" -> n / 1024; else -> n }

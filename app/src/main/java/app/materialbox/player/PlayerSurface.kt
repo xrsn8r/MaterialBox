@@ -84,14 +84,19 @@ internal fun VideoSurface(controller: VideoController, subtitleStyle: SubtitleSt
     }
 }
 
-/** A small, blurred copy of the picture behind the glass that lies on it for a moment (skip, up next), renewed now and then. */
+/** A small, blurred copy of the screen with the picture on it, for the glass that lies on it for a moment (skip, up next, menus), renewed now and then. */
 @Composable
 internal fun rememberFrost(view: SurfaceView?, active: Boolean): State<ImageBitmap?> {
     val frost = remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(view, active) {
         if (view == null || !active) { frost.value = null; return@LaunchedEffect }
         while (true) {
-            copyOf(view)?.let { shot -> frost.value = withContext(Dispatchers.Default) { softened(shot) }.asImageBitmap() }
+            copyOf(view)?.let { shot ->
+                val at = IntArray(2).also(view::getLocationInWindow)
+                val picture = android.graphics.Rect(at[0], at[1], at[0] + view.width, at[1] + view.height)
+                val (w, h) = view.rootView.run { width to height }
+                frost.value = withContext(Dispatchers.Default) { softened(onScreen(shot, picture, w, h)) }.asImageBitmap()
+            }
             delay(1_500)
         }
     }
@@ -106,6 +111,18 @@ private suspend fun copyOf(view: SurfaceView): Bitmap? {
             PixelCopy.request(view, small, { done.resume(small.takeIf { _ -> it == PixelCopy.SUCCESS }) }, view.handler ?: Handler(Looper.getMainLooper()))
         } catch (_: IllegalArgumentException) { done.resume(null) } // The surface went meanwhile.
     }
+}
+
+/** The [copy] where the [picture] is on a [width] x [height] screen, with black around it, so its edges blur too. */
+internal fun onScreen(copy: Bitmap, picture: android.graphics.Rect, width: Int, height: Int): Bitmap {
+    val w = 64; val h = (64f * height / width).roundToInt().coerceIn(1, 64)
+    val screen = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val x = w.toFloat() / width; val y = h.toFloat() / height
+    android.graphics.Canvas(screen).run {
+        drawColor(android.graphics.Color.BLACK)
+        drawBitmap(copy, null, android.graphics.RectF(picture.left * x, picture.top * y, picture.right * x, picture.bottom * y), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+    }
+    return screen
 }
 
 /** Blurs the tiny copy itself, which is far cheaper than blurring the screen. */

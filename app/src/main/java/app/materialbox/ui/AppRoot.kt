@@ -206,11 +206,12 @@ private fun AppContent(
 
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-    Box(Modifier.fillMaxSize().sheetBackdrop().nestedScroll(compactScroll)) {
+    Box(Modifier.fillMaxSize().nestedScroll(compactScroll)) {
         NavHost(
             nav,
             startDestination = HomeRoute,
-            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+            // Only the pages: the player's video can't be blurred live.
+            modifier = Modifier.fillMaxSize().sheetBackdrop().hazeSource(hazeState),
             enterTransition = slides.enter,
             exitTransition = slides.exit,
             popEnterTransition = slides.popEnter,

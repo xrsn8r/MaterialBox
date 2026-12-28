@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.player.isSameAs
 import app.materialbox.ui.LocalPageLight
 import app.materialbox.ui.PageLight
 import androidx.compose.material.icons.rounded.Refresh
@@ -320,12 +321,14 @@ private fun EpisodeCard(details: Details, ep: EpisodeItem, isWatched: Boolean, p
 /** Streams for one episode, in a panel over the right of the page. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun StreamPanel(
+internal fun StreamPanel(
     details: Details,
     episode: EpisodeItem,
     state: UiState<StreamRepository.Result>,
     noAddons: Boolean,
     onPick: (StreamOption) -> Unit,
+    /** Marked in the list, when switching from it. */
+    playing: StreamOption? = null,
 ) {
     val light = LocalPageLight.current
     Box(Modifier.fillMaxSize().drawBehind {
@@ -359,7 +362,7 @@ private fun StreamPanel(
                             contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp),
                         ) {
                             items(options.size) { i ->
-                                StreamRow(options[i], showAddon, if (i == 0) Modifier.focusRequester(first) else Modifier) { onPick(options[i]) }
+                                StreamRow(options[i], showAddon, options[i].isSameAs(playing), if (i == 0) Modifier.focusRequester(first) else Modifier) { onPick(options[i]) }
                             }
                         }
                     }
@@ -370,7 +373,7 @@ private fun StreamPanel(
 }
 
 @Composable
-private fun StreamRow(option: StreamOption, showAddon: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun StreamRow(option: StreamOption, showAddon: Boolean, playing: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val info = remember(option) { StreamInfo.of(option) }
     var focused by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
@@ -391,7 +394,7 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, modifier: Modifi
         )
         Column(Modifier.weight(1f)) {
             Text(info.title ?: option.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val tags = (if (showAddon) listOf(option.addonName) else emptyList()) + info.tags
+            val tags = (if (playing) listOf("Playing now") else emptyList()) + (if (showAddon) listOf(option.addonName) else emptyList()) + info.tags
             if (tags.isNotEmpty()) {
                 Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

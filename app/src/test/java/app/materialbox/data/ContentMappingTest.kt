@@ -202,6 +202,11 @@ class ContentMappingTest {
         assertEquals(2160, ContentMapping.parseQuality("Torrentio 4k DV"))
         assertEquals(1080, ContentMapping.parseQuality("Torrentio\n1080p"))
         assertNull(ContentMapping.parseQuality("Torrentio"))
+        // Some addons are set to say it in words, or in decorative letters.
+        for ((text, q) in listOf("FHD" to 1080, "\uD835\uDC05\uD835\uDC07\uD835\uDC03" to 1080, "Full HD" to 1080, "UHD" to 2160, "QHD" to 1440, "HD" to 720, "SD" to 480, "FHD DTS-HD MA" to 1080, "1080p UHD BluRay" to 1080))
+            assertEquals(text, q, ContentMapping.parseQuality(text))
+        assertNull(ContentMapping.parseQuality("DTS-HD MA 5.1"))
+        assertNull(ContentMapping.parseQuality("TrueHD HDR Shadhd"))
         assertEquals("application/x-mpegURL", ContentMapping.mimeTypeFor("https://x/master.m3u8?t=1"))
         assertEquals("application/dash+xml", ContentMapping.mimeTypeFor("https://x/a.mpd"))
         assertNull(ContentMapping.mimeTypeFor("https://x/a.mkv"))

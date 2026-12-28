@@ -19,6 +19,8 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
+import app.materialbox.data.StreamRepository
+import app.materialbox.data.model.StreamOption
 import app.materialbox.MaterialBoxApp
 import app.materialbox.data.PlayerEngine
 import app.materialbox.data.model.Details
@@ -75,12 +77,17 @@ class TvNextEpisodeTest {
 
     private val playing = mutableListOf<String>()
     private lateinit var player: Fake
+    private val played = mutableListOf<PlaybackRequest>()
+    private var asked = 0
+    private lateinit var back: androidx.activity.OnBackPressedDispatcher
+    private fun stream(label: String, n: Int) = StreamOption("Addon", label, "File $n", "https://example.invalid/file$n", null, emptyMap(), emptyList(), null)
 
     private fun show() {
         val app = ApplicationProvider.getApplicationContext<MaterialBoxApp>()
-        compose.setContent { CompositionLocalProvider(LocalAppContainer provides app.container) { MaterialBoxTheme { TvPlayer(
+        compose.setContent { back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher; CompositionLocalProvider(LocalAppContainer provides app.container) { MaterialBoxTheme { TvPlayer(
             request(episodes[0]), {},
-            start = { _, _, r, _ -> playing += r.videoId; Fake().also { player = it } },
+            start = { _, _, r, _ -> playing += r.videoId; played += r; Fake().also { player = it } },
+            findStreams = { _, _, _ -> asked++; StreamRepository.Result(listOf(stream("FHD", 1), stream("HD", 2)), emptyList()) },
             findNext = { _, r -> episodes.getOrNull(r.episode!!.number)?.let(::request) },
         ) } } }
         pass(500)
@@ -134,6 +141,27 @@ class TvNextEpisodeTest {
     }
 
     @Test fun theNextKeyWorksBeforeTheCredits() { show(); press(Key.MediaNext); assertEquals("tt1:1:2", playing.last()) }
+
+    /** The Streams button lists the others, and picking one goes on from the same spot. */
+    @Test fun anotherStreamCanBePickedWithTheRemote() {
+        show(); repeat(5) { press(Key.DirectionRight) }
+        compose.onNodeWithText("Streams").assertIsFocused(); press(Key.DirectionCenter)
+        compose.onNodeWithText("File 1").assertExists(); press(Key.DirectionDown); press(Key.DirectionCenter)
+        assertEquals("https://example.invalid/file2" to 60_000L, played.last().run { url to startPositionMs })
+        // Opened again, the list is still there, with the new one marked. Back closes it.
+        compose.onNodeWithText("Streams").assertIsFocused(); press(Key.DirectionCenter)
+        compose.onNodeWithText("Playing now", substring = true).assertExists(); assertEquals("Asked once", 1, asked)
+        compose.runOnIdle { back.onBackPressed() }; pass(400); compose.onNodeWithText("File 1").assertDoesNotExist(); compose.onNodeWithText("Streams").assertIsFocused()
+    }
+
+    @Test fun aBrokenStreamOffersTheOthers() {
+        show(); pass(6_000); player.state.value = player.state.value.copy(error = "Source error", isPlaying = false, positionMs = 0); pass(500)
+        compose.onNodeWithText("Switch stream").assertIsFocused(); press(Key.DirectionCenter)
+        press(Key.DirectionCenter); assertEquals("https://example.invalid/file1", played.last().url)
+        compose.onNodeWithText("Playback failed").assertDoesNotExist()
+        // The remote works as usual again.
+        pass(6_000); press(Key.DirectionCenter); assertFalse(player.state.value.isPlaying)
+    }
 
     private companion object { const val LENGTH = 1_400_000L }
 }

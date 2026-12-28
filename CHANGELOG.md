@@ -3,6 +3,14 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.1.0: switch streams while you watch
+
+- Switch stream: the player's ••• menu now lists every other file for what you're watching. Pick one and it goes on from the same spot. It's also offered when a stream won't play.
+- On TV there's a Streams button in the player, and a broken stream now offers the others instead of leaving you stuck.
+- The quality dial understands addons that say FHD, UHD or HD instead of a number, so it no longer just says Other. Your quality filters work with them too.
+- Menus opened in the player no longer show two scratchy lines, and the video behind them is softly blurred again.
+- The same goes for menus opened while the small player is showing.
+
 ## 2.0.0: a new look
 
 - The phone app has a new look on every page, to match the TV: the whole page takes the colour of the show you're on, and its picture melts into it.

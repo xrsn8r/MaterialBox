@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.player.isSameAs
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
@@ -67,10 +68,14 @@ internal fun StreamPickerSheet(
     title: String,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
-    onDownload: (StreamOption) -> Unit,
+    onDownload: ((StreamOption) -> Unit)?,
     onChoose: (StreamOption) -> Unit,
     onRetry: () -> Unit = {},
     onShowAll: () -> Unit = {},
+    /** The stream to switch from, marked in the list. */
+    playing: StreamOption? = null,
+    /** Starts with the list instead of the dial. */
+    files: Boolean = false,
 ) {
     GlassSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -78,7 +83,7 @@ internal fun StreamPickerSheet(
         )) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         // The full list instead of the dial.
-        var files by remember { mutableStateOf(false) }
+        var list by remember { mutableStateOf(files) }
         when (val s = sheet.state) {
             UiState.Loading -> Column(
                 Modifier.fillMaxWidth().height(200.dp),
@@ -107,9 +112,9 @@ internal fun StreamPickerSheet(
                             if (result.failedAddons.isNotEmpty()) "\n\nNot reachable: ${result.failedAddons.joinToString()}." else "",
                         modifier = Modifier.padding(24.dp),
                     )
-                    !files && steps.isNotEmpty() -> Dial(
+                    !list && steps.isNotEmpty() -> Dial(
                         steps, sheet.best, result.options.size, sheet.noMatch,
-                        onFiles = { files = true }, onChoose = onChoose, onDownload = onDownload,
+                        onFiles = { list = true }, onChoose = onChoose, onDownload = onDownload,
                     )
                     else -> {
                         if (sheet.noMatch || sheet.hidden > 0) {
@@ -141,9 +146,9 @@ internal fun StreamPickerSheet(
                             fun Stream(option: StreamOption, isBest: Boolean = false) = StreamRow(
                                 option,
                                 showAddon = manyAddons,
-                                isBest = isBest,
+                                note = if (option.isSameAs(playing)) "Playing now" else if (isBest) "Best match" else null,
                                 onClick = { onChoose(option) },
-                                onDownload = if (option.addonName != Downloads.SOURCE && Downloads.canDownload(option)) {
+                                onDownload = if (onDownload != null && option.addonName != Downloads.SOURCE && Downloads.canDownload(option)) {
                                     { onDownload(option) }
                                 } else null,
                             )
@@ -171,7 +176,7 @@ private fun Dial(
     noMatch: Boolean,
     onFiles: () -> Unit,
     onChoose: (StreamOption) -> Unit,
-    onDownload: (StreamOption) -> Unit,
+    onDownload: ((StreamOption) -> Unit)?,
 ) {
     val usual = remember(steps, best) { QualityDial.indexOf(steps, best) }
     var on by remember(steps) { mutableIntStateOf(usual) }
@@ -214,26 +219,26 @@ private fun Dial(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MainButton("Play", { onChoose(pick) }, Modifier.weight(1f), Icons.Rounded.PlayArrow, height = 60.dp)
-            if (pick.addonName != Downloads.SOURCE && Downloads.canDownload(pick)) RoundButton(Icons.Rounded.Download, "Download", { onDownload(pick) }, size = 60.dp)
+            if (onDownload != null && pick.addonName != Downloads.SOURCE && Downloads.canDownload(pick)) RoundButton(Icons.Rounded.Download, "Download", { onDownload(pick) }, size = 60.dp)
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun StreamRow(option: StreamOption, showAddon: Boolean, isBest: Boolean, onClick: () -> Unit, onDownload: (() -> Unit)?) {
+private fun StreamRow(option: StreamOption, showAddon: Boolean, note: String?, onClick: () -> Unit, onDownload: (() -> Unit)?) {
     val info = remember(option) { StreamInfo.of(option) }
     val offline = option.addonName == Downloads.SOURCE
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         // See-through, so the glass behind it shows.
-        color = veil(if (isBest) 0.17f else 0.08f),
+        color = veil(if (note != null) 0.17f else 0.08f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (isBest) Text("Best match", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                if (note != null) Text(note, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val badge = if (offline) "Offline" else info.quality
                     badge?.let {

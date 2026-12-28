@@ -2,22 +2,14 @@
 
 package app.materialbox.player
 
-import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
@@ -91,24 +83,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.materialbox.data.PlayerEngine
+import app.materialbox.ui.over
 import androidx.compose.ui.semantics.Role
 
 /** A dark pane over the video: see-through black, or [frost] where there's a blurred copy of the picture for it. */
 @Composable
-internal fun Modifier.pane(shape: Shape, frost: State<ImageBitmap?>? = null): Modifier {
-    var at by remember { mutableStateOf(Offset.Zero) }
-    var screen by remember { mutableStateOf(Size.Zero) }
-    return onGloballyPositioned { c ->
-        if (frost == null) return@onGloballyPositioned
-        at = c.positionInRoot(); screen = c.findRootCoordinates().size.toSize()
-    }.clip(shape).drawBehind {
-        val copy = frost?.value
-        if (copy == null) drawRect(Color.Black.copy(alpha = 0.5f)) else {
-            drawImage(copy, dstOffset = IntOffset(-at.x.roundToInt(), -at.y.roundToInt()), dstSize = IntSize(screen.width.roundToInt(), screen.height.roundToInt()), filterQuality = FilterQuality.High)
-            drawRect(Color.Black.copy(alpha = 0.42f))
-        }
-    }
-}
+internal fun Modifier.pane(shape: Shape, frost: State<ImageBitmap?>? = null): Modifier =
+    clip(shape).over(frost, Color.Black.copy(alpha = 0.42f), without = Color.Black.copy(alpha = 0.5f))
 
 /** A round button on the video. The one that matters is white. */
 @Composable
@@ -250,7 +231,7 @@ internal fun ErrorPanel(
     otherEngine: PlayerEngine,
     onSwitch: (PlayerEngine) -> Unit,
     onRetry: () -> Unit,
-    onExit: () -> Unit,
+    onStreams: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -267,9 +248,9 @@ internal fun ErrorPanel(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(onClick = onRetry) { Text("Try again") }
+            Button(onClick = onStreams) { Text("Switch stream") }
+            OutlinedButton(onClick = onRetry) { Text("Try again") }
             OutlinedButton(onClick = { onSwitch(otherEngine) }) { Text("Use ${otherEngine.label}") }
-            OutlinedButton(onClick = onExit) { Text("Choose another stream") }
         }
     }
 }

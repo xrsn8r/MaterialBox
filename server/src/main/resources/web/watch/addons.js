@@ -174,7 +174,13 @@ export function neighbour(d, ep, step) {
   return i < 0 ? null : list[i + step] ?? null;
 }
 
-export const quality = (t) => { const m = /2160|4k|uhd|1440|1080|720|576|480|360/i.exec(t); return !m ? null : /4k|uhd/i.test(m[0]) ? 2160 : +m[0]; };
+/** From the number, or from words such as "FHD", which some addons are set to say instead. */
+export const quality = (text) => {
+  // DTS-HD is a sound format.
+  const t = text.normalize('NFKC').toLowerCase().replace(/dts[- ]?hd/g, ''), m = /2160|4k/.exec(t) || /1440|1080|720|576|480|360/.exec(t);
+  if (m) return m[0] === '4k' ? 2160 : +m[0];
+  return [[/\b(uhd|ultra ?hd)\b/, 2160], [/\b(qhd|2k)\b/, 1440], [/\b(fhd|full ?hd)\b/, 1080], [/\bhd\b/, 720], [/\bsd\b/, 480]].find(([w]) => w.test(t))?.[1] ?? null;
+};
 
 /** Links found for an episode stay good for a few minutes, so changing your mind doesn't ask every addon again. */
 const found = new Map();

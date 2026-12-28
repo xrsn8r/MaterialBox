@@ -11,6 +11,8 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
   versions of the same tones.
 - **White is the main action** (black in light mode): Play, the chosen chip, the chosen card's outline. One per screen
   for `MainButton`. Everything else is a see-through `RoundButton` or `Pick` (`veil()`).
+- Never blur video live: it goes straight to the screen, so Haze draws stray lines there. Glass over it uses a small,
+  blurred still (`LocalStill`), and only the pages are a source for sheets.
 - "Who's watching?" and the PIN are near-black with a haze of the profile's colour. No other decoration.
 - **On top of video,** text and controls are white.
 

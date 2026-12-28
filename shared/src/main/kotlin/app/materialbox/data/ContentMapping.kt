@@ -203,19 +203,31 @@ object ContentMapping {
         )
     }
 
+    /** From the number, or from words such as "FHD", which some addons are set to say instead. */
     fun parseQuality(text: String): Int? {
-        val t = text.lowercase()
+        // Addons also write in decorative letters.
+        val t = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC).lowercase().replace(dtsHd, "")
         return when {
-            "2160" in t || "4k" in t || "uhd" in t -> 2160
+            "2160" in t || "4k" in t -> 2160
             "1440" in t -> 1440
             "1080" in t -> 1080
             "720" in t -> 720
             "576" in t -> 576
             "480" in t -> 480
             "360" in t -> 360
-            else -> null
+            else -> qualityWords.firstOrNull { (words, _) -> words.containsMatchIn(t) }?.second
         }
     }
+
+    /** A sound format, not a picture in HD. */
+    private val dtsHd = Regex("dts[- ]?hd")
+    private val qualityWords = listOf(
+        Regex("\\buhd\\b|\\bultra ?hd\\b") to 2160,
+        Regex("\\bqhd\\b|\\b2k\\b") to 1440,
+        Regex("\\bfhd\\b|\\bfull ?hd\\b") to 1080,
+        Regex("\\bhd\\b") to 720,
+        Regex("\\bsd\\b") to 480,
+    )
 
     /** Playable direct links first, then by quality (highest first), keeping each addon's own order otherwise. */
     fun sortStreams(options: List<StreamOption>): List<StreamOption> =

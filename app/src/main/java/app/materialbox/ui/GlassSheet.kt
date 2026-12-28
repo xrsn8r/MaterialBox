@@ -52,7 +52,7 @@ fun Modifier.sheetBackdrop(): Modifier {
 /**
  * A bottom sheet of the same frosted glass as the navigation bar: only the sheet itself blurs what's
  * behind it, and the rest of the app stays sharp. It's a solid sheet before Android 16, in Battery
- * Saver, and where there is no [LocalSheetBackdrop] (the TV). List rows inside need see-through colours.
+ * Saver, and where there is no [LocalSheetBackdrop] (the TV). Over video it blurs a [LocalStill] instead. List rows inside need see-through colours.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,7 +62,8 @@ fun GlassSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val backdrop = LocalSheetBackdrop.current?.takeIf { Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current }
+    val still = LocalStill.current?.takeIf { !LocalPowerSave.current }
+    val backdrop = LocalSheetBackdrop.current?.takeIf { LocalStill.current == null && Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current }
     if (backdrop != null) DisposableEffect(backdrop) {
         backdrop.sheets++
         onDispose { backdrop.sheets-- }
@@ -84,6 +85,7 @@ fun GlassSheet(
                 Modifier.matchParentSize().taller()
                     .then(
                         if (backdrop != null) Modifier.hazeBlur(HazeInput.Sources(backdrop.haze), HazeMaterials.regular(tint))
+                        else if (still != null) Modifier.over(still, tint.copy(alpha = 0.76f), without = tint)
                         else Modifier.background(tint),
                     )
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape),

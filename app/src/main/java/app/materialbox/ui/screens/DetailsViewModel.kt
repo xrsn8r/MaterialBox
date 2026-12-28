@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.player.isSameAs
+import app.materialbox.data.StreamPrefs
+import app.materialbox.data.StreamHabit
 import app.materialbox.data.PAGE_AGE
 import app.materialbox.data.ANY_AGE
 import app.materialbox.data.attempt
@@ -85,7 +88,25 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
         val noMatch: Boolean = false,
         /** What one-tap play would choose, shown at the top of the list. */
         val best: StreamOption? = null,
-    )
+    ) {
+        /** Every stream, also those the filters hid. */
+        fun unfiltered(): StreamSheet {
+            val result = (state as? UiState.Ready)?.data
+            return if (all == null || result == null) this else copy(state = UiState.Ready(result.copy(options = all)), all = null, hidden = 0, noMatch = false)
+        }
+
+        companion object {
+            /** What was [found], filtered and sorted as set, with a suggestion other than [besides]. */
+            fun of(episode: EpisodeItem, found: StreamRepository.Result, prefs: StreamPrefs, habit: StreamHabit?, auto: Boolean = false, besides: StreamOption? = null): StreamSheet {
+                val shown = StreamRanking.apply(found.options, prefs)
+                val hidden = found.options.size - shown.size
+                return StreamSheet(
+                    episode, UiState.Ready(found.copy(options = shown)), all = found.options.takeIf { hidden > 0 }, hidden = hidden, noMatch = auto,
+                    best = StreamRanking.pick(shown.filterNot { it.isSameAs(besides) }, prefs, habit),
+                )
+            }
+        }
+    }
 
     /** A stream one-tap play picked; the screen starts it. */
     val autoPlay = MutableSharedFlow<Pair<EpisodeItem, StreamOption>>(extraBufferCapacity = 1)
@@ -103,10 +124,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
     }
 
     fun showAllStreams() {
-        val s = streams.value ?: return
-        val all = s.all ?: return
-        val result = (s.state as? UiState.Ready)?.data ?: return
-        streams.value = s.copy(state = UiState.Ready(result.copy(options = all)), all = null, hidden = 0, noMatch = false)
+        streams.value = streams.value?.unfiltered()
     }
 
     fun rememberChoice(option: StreamOption) {
@@ -223,16 +241,7 @@ class DetailsViewModel(private val container: AppContainer, val initial: MediaIt
                     return@launch
                 }
             }
-            val shown = StreamRanking.apply(found.options, prefs)
-            val hidden = found.options.size - shown.size
-            streams.value = StreamSheet(
-                episode,
-                UiState.Ready(found.copy(options = shown)),
-                all = found.options.takeIf { hidden > 0 },
-                hidden = hidden,
-                noMatch = auto,
-                best = StreamRanking.pick(shown, prefs, container.settings.streamHabit.first()),
-            )
+            streams.value = StreamSheet.of(episode, found, prefs, container.settings.streamHabit.first(), auto)
         }
     }
 

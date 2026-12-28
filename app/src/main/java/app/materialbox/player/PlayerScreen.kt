@@ -2,6 +2,10 @@
 
 package app.materialbox.player
 
+import app.materialbox.ui.screens.StreamPickerSheet
+import app.materialbox.ui.screens.DetailsViewModel
+import app.materialbox.ui.components.UiState
+import app.materialbox.data.model.StreamOption
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.WindowInsetsSides
 import app.materialbox.ui.components.rememberTmdbArt
@@ -17,6 +21,7 @@ import app.materialbox.ui.glassTint
 import androidx.compose.foundation.layout.widthIn
 import app.materialbox.ui.playOn
 import app.materialbox.ui.rememberOtherDevices
+import app.materialbox.ui.LocalStill
 import app.materialbox.ui.WatchTogetherSheet
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
@@ -73,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -247,6 +253,17 @@ fun PlayerScreen(
 
     val info = rememberWatchInfo(request)
 
+    // The other streams, for when this one is broken.
+    val streams = rememberStreamSwitch(request, info.details ?: request.details)
+    fun switchStream(option: StreamOption) {
+        ui.sheet = null
+        if (option.isSameAs(request.source) && controller.state.value.error == null) return
+        container.appScope.launch { container.settings.rememberStreamChoice(option) }
+        request = request.from(option, controller.state.value.positionMs)
+        PlaybackHandoff.current = request
+        ui.toast = "Switched stream"
+    }
+
     // Plays another episode in place (resuming where it was left), keeping the engine and a similar stream.
     var loadingEpisode by remember { mutableStateOf<String?>(null) }
     fun playEpisode(ep: EpisodeItem) {
@@ -269,20 +286,6 @@ fun PlayerScreen(
 
     // Long-press on an episode: mark it, up to it, or the season watched.
     var episodeActions by remember { mutableStateOf<EpisodeItem?>(null) }
-    episodeActions?.let { ep ->
-        val d = info.details ?: request.details
-        if (d == null) episodeActions = null else {
-            val season = d.seasons.firstOrNull { it.number == ep.season }?.episodes.orEmpty().sortedBy { it.number }
-            EpisodeActionsSheet(
-                title = Episodes.label(d, ep) + " · " + ep.title,
-                about = ep.overview,
-                marks = episodeMarks(ep, season, info.progress.watched),
-                onMark = { mark -> container.appScope.launch { container.progress.setWatched(d.item, mark.episodes, mark.watched) } },
-                onDismiss = { episodeActions = null },
-            )
-        }
-    }
-
     BackHandler(enabled = !motion.inPip && motion.mode != PlayerMode.MINI) { motion.back() }
 
     // Video shape, for sizing the fullscreen side zones to the real pillarbox bars.
@@ -302,7 +305,7 @@ fun PlayerScreen(
 
     val inRoom = container.live.room.collectAsStateWithLifecycle().value != null
     val others = rememberOtherDevices()
-    val frost = rememberFrost(surface, active = onScreen && motion.miniProgress == 0f && !motion.inPip && (upNextVisible || activeSegment != null && skipMode == SkipMode.BUTTON))
+    val frost = rememberFrost(surface, active = onScreen && motion.miniProgress == 0f && !motion.inPip && (ui.sheet != null || episodeActions != null || upNextVisible || activeSegment != null && skipMode == SkipMode.BUTTON))
     // The show's own colour, on the line and beside the picture.
     val seed = rememberArtworkSeed(request.item.colourSource)
     val pureBlack = LocalPureBlack.current
@@ -411,7 +414,7 @@ fun PlayerScreen(
                         otherEngine = if (activeEngine == PlayerEngine.MPV) PlayerEngine.EXOPLAYER else PlayerEngine.MPV,
                         onSwitch = ::switchEngine,
                         onRetry = ::retry,
-                        onExit = onExit,
+                        onStreams = { if (streams.possible) ui.sheet = Sheet.STREAMS else onExit() },
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
@@ -509,29 +512,53 @@ fun PlayerScreen(
         }
     }
 
-    when (ui.sheet) {
-        Sheet.SUBTITLES -> TrackSheet("Subtitles", controller, TrackType.SUBTITLE, allowOff = true, onPicked = ::rememberTrack) { ui.sheet = null }
-        Sheet.AUDIO -> TrackSheet("Audio language", controller, TrackType.AUDIO, allowOff = false, onPicked = ::rememberTrack) { ui.sheet = null }
-        Sheet.SPEED -> SpeedSheet(speed, onPick = { speed = it; ui.sheet = null }) { ui.sheet = null }
-        Sheet.TOGETHER -> WatchTogetherSheet { ui.sheet = null }
-        Sheet.PLAY_ON -> {
-            val sendTo: (LiveDevice) -> Unit = { d ->
-                val src = request.source
-                val facts = src?.let { StreamFacts.of(it) }
-                val hint = src?.takeIf { it.addonName != Downloads.SOURCE }?.let { StreamHabit(it.addonName, facts?.quality, facts?.source) }
-                ui.sheet = null
-                if (playOn(d, request.item, request.videoId, controller.state.value.positionMs, hint, container.live)) {
-                    controller.pause()
-                    RemoteSession.open(d.id, expand = true)
-                    onExit()
-                } else ui.toast = "Couldn't reach ${d.name}"
+    CompositionLocalProvider(LocalStill provides frost) {
+        episodeActions?.let { ep ->
+            val d = info.details ?: request.details
+            if (d == null) episodeActions = null else {
+                val season = d.seasons.firstOrNull { it.number == ep.season }?.episodes.orEmpty().sortedBy { it.number }
+                EpisodeActionsSheet(
+                    title = Episodes.label(d, ep) + " · " + ep.title,
+                    about = ep.overview,
+                    marks = episodeMarks(ep, season, info.progress.watched),
+                    onMark = { mark -> container.appScope.launch { container.progress.setWatched(d.item, mark.episodes, mark.watched) } },
+                    onDismiss = { episodeActions = null },
+                )
             }
-            SwitchDeviceDialog(current = null, devices = others, onPhone = { ui.sheet = null }, onPick = sendTo, onDismiss = { ui.sheet = null })
         }
-        Sheet.SLEEP -> SleepSheet(sleep.timer, sleep.leftMs, isShow = request.episode != null, onPick = { ui.toast = sleep.set(it); ui.sheet = null }) { ui.sheet = null }
-        Sheet.ENGINE -> EngineSheet(activeEngine, onPick = { switchEngine(it); ui.sheet = null }) { ui.sheet = null }
-        Sheet.MORE -> MoreSheet(activeEngine, speed, sleep.leftMs, sleep.timer != null, inRoom, others.isNotEmpty(), onOpen = { ui.sheet = it }) { ui.sheet = null }
-        null -> Unit
+
+        when (ui.sheet) {
+            Sheet.SUBTITLES -> TrackSheet("Subtitles", controller, TrackType.SUBTITLE, allowOff = true, onPicked = ::rememberTrack) { ui.sheet = null }
+            Sheet.AUDIO -> TrackSheet("Audio language", controller, TrackType.AUDIO, allowOff = false, onPicked = ::rememberTrack) { ui.sheet = null }
+            Sheet.SPEED -> SpeedSheet(speed, onPick = { speed = it; ui.sheet = null }) { ui.sheet = null }
+            Sheet.TOGETHER -> WatchTogetherSheet { ui.sheet = null }
+            Sheet.PLAY_ON -> {
+                val sendTo: (LiveDevice) -> Unit = { d ->
+                    val src = request.source
+                    val facts = src?.let { StreamFacts.of(it) }
+                    val hint = src?.takeIf { it.addonName != Downloads.SOURCE }?.let { StreamHabit(it.addonName, facts?.quality, facts?.source) }
+                    ui.sheet = null
+                    if (playOn(d, request.item, request.videoId, controller.state.value.positionMs, hint, container.live)) {
+                        controller.pause()
+                        RemoteSession.open(d.id, expand = true)
+                        onExit()
+                    } else ui.toast = "Couldn't reach ${d.name}"
+                }
+                SwitchDeviceDialog(current = null, devices = others, onPhone = { ui.sheet = null }, onPick = sendTo, onDismiss = { ui.sheet = null })
+            }
+            Sheet.STREAMS -> {
+                LaunchedEffect(streams) { streams.load(request.source) }
+                StreamPickerSheet(
+                    streams.sheet ?: DetailsViewModel.StreamSheet(EpisodeItem(request.videoId, 0, 0, ""), UiState.Loading),
+                    title = "Switch stream", onDismiss = { ui.sheet = null }, onOpenSettings = onExit, onDownload = null, onChoose = ::switchStream,
+                    onRetry = { motion.scope.launch { streams.load(request.source, again = true) } }, onShowAll = streams::showAll, files = true, playing = request.source,
+                )
+            }
+            Sheet.SLEEP -> SleepSheet(sleep.timer, sleep.leftMs, isShow = request.episode != null, onPick = { ui.toast = sleep.set(it); ui.sheet = null }) { ui.sheet = null }
+            Sheet.ENGINE -> EngineSheet(activeEngine, onPick = { switchEngine(it); ui.sheet = null }) { ui.sheet = null }
+            Sheet.MORE -> MoreSheet(activeEngine, speed, sleep.leftMs, sleep.timer != null, inRoom, others.isNotEmpty(), streams.possible, onOpen = { ui.sheet = it }) { ui.sheet = null }
+            null -> Unit
+        }
     }
 }
 

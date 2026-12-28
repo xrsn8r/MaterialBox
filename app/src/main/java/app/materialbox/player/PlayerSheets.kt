@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -148,9 +149,10 @@ internal fun EngineSheet(current: PlayerEngine, onPick: (PlayerEngine) -> Unit, 
 
 /** Everything that isn't needed every time. Each line says what it's set to. */
 @Composable
-internal fun MoreSheet(engine: PlayerEngine, speed: Float, sleepLeftMs: Long?, sleepOn: Boolean, inRoom: Boolean, canSwitch: Boolean, onOpen: (Sheet) -> Unit, onDismiss: () -> Unit) {
+internal fun MoreSheet(engine: PlayerEngine, speed: Float, sleepLeftMs: Long?, sleepOn: Boolean, inRoom: Boolean, canSwitch: Boolean, hasStreams: Boolean, onOpen: (Sheet) -> Unit, onDismiss: () -> Unit) {
     PlayerSheet("More", onDismiss) {
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (hasStreams) item { MoreRow(Icons.Rounded.Layers, "Switch stream", "") { onOpen(Sheet.STREAMS) } }
             item { MoreRow(Icons.Rounded.Speed, "Playback speed", if (speed == 1f) "Normal" else speedLabel(speed)) { onOpen(Sheet.SPEED) } }
             item { MoreRow(Icons.Rounded.Bedtime, "Sleep timer", if (sleepLeftMs != null) "${sleepLeftMs / 60_000 + 1} min left" else if (sleepOn) "On" else "Off") { onOpen(Sheet.SLEEP) } }
             item { MoreRow(Icons.Rounded.Groups, "Watch Together", if (inRoom) "In a room" else "Off") { onOpen(Sheet.TOGETHER) } }
