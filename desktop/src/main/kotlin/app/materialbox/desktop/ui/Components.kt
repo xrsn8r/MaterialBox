@@ -1,10 +1,37 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.zIndex
+import app.materialbox.data.WatchEntry
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.shine
+import app.materialbox.ui.veil
+import kotlinx.coroutines.delay
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextField
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -35,9 +62,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,7 +76,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,25 +83,80 @@ import app.materialbox.data.model.MediaItem
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.FilterQuality
-import app.materialbox.data.HiResArt
 
 /** Space at the sides of every page. */
-val PageMargin = 40.dp
+val PageMargin = 28.dp
+
+/** What the side bar takes at the left; pages start after it. */
+val RailWidth = 84.dp
+
+/** The card under the mouse, if any: Home's banner waits while you're on one. */
+internal object CardUnderMouse { var key by mutableStateOf<Any?>(null) }
 
 /** The title at the top of every page, with a back button on pages you went into. */
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) =
     Row(modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (onBack != null) FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        if (onBack != null) RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
         Text(text, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 
-/** A choice as a pill: quiet until selected. */
+/** A choice as a pill: a veil over the page, white when selected (black in light mode). */
 @Composable
-fun Pill(selected: Boolean, label: String, onClick: () -> Unit) = FilterChip(
-    selected = selected, onClick = onClick, label = { Text(label, Modifier.padding(vertical = 8.dp)) }, shape = CircleShape, border = null,
-    colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-)
+fun Pill(selected: Boolean, label: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val on = interaction.isOn()
+    Text(
+        label,
+        Modifier.clip(CircleShape)
+            .background(if (selected) cs.onSurface else veil(if (on) 0.26f else 0.13f))
+            .selectable(selected, interaction, null, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        color = if (selected) cs.surface else cs.onSurface,
+        style = MaterialTheme.typography.titleSmall, maxLines = 1,
+    )
+}
+
+/** A button on the page: filled when [primary], else a veil. It inverts under the mouse, like the TV's. */
+@Composable
+internal fun PageButton(text: String, icon: ImageVector? = null, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val on = interaction.isOn() && enabled
+    val ink = when { on -> cs.surface; primary -> cs.onPrimary; else -> cs.onSurface }
+    Row(
+        modifier.alpha(if (enabled) 1f else 0.5f).clip(CircleShape)
+            .background(when { on -> cs.onSurface; primary -> cs.primary; else -> veil() })
+            .clickable(interaction, null, enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = ink)
+        Text(text, color = ink, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+    }
+}
+
+/** A round button that's only an icon. */
+@Composable
+internal fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 40.dp, enabled: Boolean = true, fill: Color = veil(), onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val on = interaction.isOn() && enabled
+    Box(
+        modifier.size(size).alpha(if (enabled) 1f else 0.35f).clip(CircleShape).background(if (on) cs.onSurface else fill)
+            .clickable(interaction, null, enabled, role = Role.Button, onClick = onClick),
+        Alignment.Center,
+    ) { Icon(icon, label, Modifier.size(size / 2), tint = if (on) cs.surface else cs.onSurface) }
+}
+
+/** Under the mouse, or reached with the keyboard. */
+@Composable
+internal fun InteractionSource.isOn(): Boolean {
+    val hovered by collectIsHoveredAsState()
+    val focused by collectIsFocusedAsState()
+    return hovered || focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
+}
 
 /** The filled pill used for searching. */
 @Composable
@@ -88,7 +167,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
     trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Clear") } },
     singleLine = true, shape = CircleShape,
     colors = TextFieldDefaults.colors(
-        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        focusedContainerColor = veil(0.18f), unfocusedContainerColor = veil(),
         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
     ),
 )
@@ -97,7 +176,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
 fun SectionTitle(text: String, modifier: Modifier = Modifier) =
     Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier)
 
-/** A row of cards that scrolls sideways; arrow buttons for a mouse without a sideways wheel. */
+/** A row of cards that scrolls sideways; arrow buttons for a mouse without a sideways wheel. [tools] stands before them. */
 @Composable
 fun <T> ScrollRow(
     title: String,
@@ -105,23 +184,33 @@ fun <T> ScrollRow(
     key: (T) -> Any,
     contentPadding: Dp = PageMargin,
     onTitle: (() -> Unit)? = null,
+    state: LazyListState = rememberLazyListState(),
+    spacing: Dp = 14.dp,
+    tools: (@Composable () -> Unit)? = null,
     card: @Composable (T) -> Unit,
 ) {
-    val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = contentPadding), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f)) {
-                Row(if (onTitle == null) Modifier else Modifier.clip(CircleShape).clickable(onClickLabel = "See more", onClick = onTitle).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (tools != null) tools()
+                else Row(if (onTitle == null) Modifier else Modifier.clip(CircleShape).clickable(onClickLabel = "See more", onClick = onTitle).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle(title)
                     if (onTitle != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            ArrowButton(left = true, enabled = state.canScrollBackward) { scope.launch { state.page(-1) } }
-            Spacer(Modifier.width(8.dp))
-            ArrowButton(left = false, enabled = state.canScrollForward) { scope.launch { state.page(1) } }
+            if (state.canScrollBackward || state.canScrollForward) {
+                RoundButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Back", Modifier.padding(start = 12.dp), 32.dp, state.canScrollBackward) { scope.launch { state.page(-1) } }
+                RoundButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "More", Modifier.padding(start = 8.dp), 32.dp, state.canScrollForward) { scope.launch { state.page(1) } }
+            }
         }
-        LazyRow(state = state, contentPadding = PaddingValues(horizontal = contentPadding), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Room above and below for the glow of the card under the mouse.
+        // Once scrolled, cards fade out before the side menu.
+        val fade = if (!state.canScrollBackward) Modifier else Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+            drawContent()
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), endX = contentPadding.toPx()), blendMode = BlendMode.DstIn)
+        }
+        LazyRow(fade, state, contentPadding = PaddingValues(horizontal = contentPadding, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(spacing)) {
             items(items, key = key) { card(it) }
         }
     }
@@ -132,12 +221,37 @@ private suspend fun LazyListState.page(direction: Int) {
     animateScrollToItem((firstVisibleItemIndex + direction * (visible - 1).coerceAtLeast(1)).coerceAtLeast(0))
 }
 
+/**
+ * A picture you can choose. Under the mouse it grows, gets an outline and shines in the page's colour, as on TV.
+ * [onRest] is called when the mouse stays on it.
+ */
 @Composable
-private fun ArrowButton(left: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    FilledTonalIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(34.dp)) {
-        Icon(if (left) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight, if (left) "Back" else "More")
+internal fun Modifier.card(shape: Shape = MaterialTheme.shapes.large, scale: Float = 1.06f, onRest: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val on = interaction.isOn()
+    val at by animateFloatAsState(if (on) 1f else 0f)
+    val light = LocalPageLight.current
+    val outline = MaterialTheme.colorScheme.onSurface; val plain = MaterialTheme.colorScheme.primary
+    val rest by rememberUpdatedState(onRest)
+    DisposableEffect(on) {
+        if (on) CardUnderMouse.key = interaction
+        onDispose { if (CardUnderMouse.key === interaction) CardUnderMouse.key = null }
     }
+    // Not for every card the mouse passes over on its way.
+    if (onRest != null) LaunchedEffect(on) { if (on) { delay(REST_MS); rest?.invoke() } }
+    return this
+        .zIndex(if (on) 1f else 0f)
+        .graphicsLayer { val s = 1f + (scale - 1f) * at; scaleX = s; scaleY = s }
+        .drawBehind { if (at > 0f) shine(shape, light?.now?.glow ?: plain, at) }
+        .drawWithContent {
+            drawContent()
+            if (at > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), outline, alpha = at, style = Stroke(2.5.dp.toPx()))
+        }
+        .clip(shape)
+        .clickable(interaction, null, role = Role.Button, onClick = onClick)
 }
+
+private const val REST_MS = 110L
 
 /** Grows slightly under the mouse. */
 @Composable
@@ -147,48 +261,55 @@ fun Modifier.hoverGrow(interaction: MutableInteractionSource): Modifier {
     return this.hoverable(interaction).scale(scale)
 }
 
+/** A poster. [caption] is a second line under the title; without [titled] there's only the poster, where a banner names it. */
 @Composable
-fun PosterCard(item: MediaItem, width: Dp = 200.dp, subtitle: String? = item.year, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Column(Modifier.width(width).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+fun PosterCard(item: MediaItem, width: Dp? = 148.dp, titled: Boolean = true, caption: String? = item.year, onRest: () -> Unit = lightUp(item), onClick: () -> Unit) {
+    ReadyColour(item)
+    Column(if (width == null) Modifier.fillMaxWidth() else Modifier.width(width)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).card(onRest = onRest, onClick = onClick).background(veil())) {
             AsyncImage(item.poster, item.title, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (item.poster == null) Text(item.title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleSmall)
+            if (item.poster == null) Text(item.title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+        if (!titled) return@Column
+        Spacer(Modifier.height(10.dp))
+        Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
-/** A landscape card with a progress bar, for Continue watching. */
+/** Puts the page in [item]'s colour. */
 @Composable
-fun ProgressCard(title: String, subtitle: String, image: String?, progress: Float, width: Dp = 300.dp, onClick: () -> Unit, extra: @Composable () -> Unit = {}) {
+internal fun lightUp(item: MediaItem): () -> Unit {
+    val light = LocalPageLight.current
+    return { light?.item = item }
+}
+
+/** Something you're in the middle of: its picture with the title, episode and how far you are on it. */
+@Composable
+fun ContinueCard(entry: WatchEntry, onRest: () -> Unit = lightUp(entry.item), onRemove: () -> Unit, onClick: () -> Unit) {
+    ReadyColour(entry.item)
     val interaction = remember { MutableInteractionSource() }
-    Column(Modifier.width(width).hoverGrow(interaction).clickable(interaction, indication = null, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            AsyncImage(image, title, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
-            LinearProgressIndicator(
-                progress = { progress }, drawStopIndicator = {},
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).height(5.dp).clip(CircleShape),
-                color = MaterialTheme.colorScheme.primary, trackColor = Color.White.copy(alpha = 0.3f), gapSize = 0.dp,
-            )
-            Box(Modifier.align(Alignment.TopEnd)) { extra() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(Modifier.width(264.dp).aspectRatio(16f / 9f).hoverable(interaction).card(onRest = onRest, onClick = onClick).background(veil())) {
+        AsyncImage(entry.item.background ?: entry.item.poster, entry.item.title, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
+        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+            Text(entry.item.title, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.episodeLabel, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Spacer(Modifier.height(7.dp))
+            ProgressLine(entry.progress, Modifier.fillMaxWidth())
         }
-        Spacer(Modifier.height(8.dp))
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        if (hovered) IconButton(onRemove, Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp), colors = IconButtonDefaults.iconButtonColors(Color.Black.copy(alpha = 0.55f), Color.White)) {
+            Icon(Icons.Rounded.Close, "Remove from Continue watching", Modifier.size(18.dp))
+        }
     }
 }
 
-/** Big artwork faded into the page. */
+/** How far you are, in the page's colour. */
 @Composable
-fun Backdrop(url: String?, height: Dp, modifier: Modifier = Modifier) {
-    val bg = MaterialTheme.colorScheme.background
-    Box(modifier.fillMaxWidth().height(height)) {
-        AsyncImage(HiResArt.backdrop(url), null, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.65f to bg.copy(alpha = 0.6f), 1f to bg)))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg.copy(alpha = 0.9f), 0.55f to Color.Transparent)))
+internal fun ProgressLine(progress: Float, modifier: Modifier = Modifier) {
+    val light = LocalPageLight.current; val plain = MaterialTheme.colorScheme.primary
+    Box(modifier.height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).drawBehind { drawRect(light?.now?.glow ?: plain) })
     }
 }

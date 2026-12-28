@@ -50,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.materialbox.data.CalendarEntry
+import app.materialbox.ui.veil
 import app.materialbox.data.DownloadRecord
 import app.materialbox.data.DownloadStatus
 import app.materialbox.data.calendarDay
@@ -193,11 +194,11 @@ private fun showInFolder(file: java.io.File) {
 /** A title as a list row: poster, name, a line about the episode, and optional progress and buttons. */
 @Composable
 private fun TitleRow(item: MediaItem, subtitle: String, onClick: () -> Unit, status: DownloadStatus? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().widthIn(max = 1000.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().widthIn(max = 1000.dp), shape = MaterialTheme.shapes.large, color = veil(0.1f)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             AsyncImage(
                 item.poster, null, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop,
-                modifier = Modifier.width(56.dp).height(84.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                modifier = Modifier.width(56.dp).height(84.dp).clip(MaterialTheme.shapes.medium).background(veil()),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

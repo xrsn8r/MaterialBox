@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.ui.veil
 import androidx.compose.material.icons.rounded.Edit
 import app.materialbox.ui.PROFILE_COLORS
 import app.materialbox.ui.ProfileCharacters
@@ -121,11 +122,11 @@ internal fun SettingsScreen(initial: SettingsCategory = SettingsCategory.APPEARA
                 Surface(
                     onClick = { selected = cat },
                     shape = MaterialTheme.shapes.large,
-                    color = if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    color = if (on) veil(0.16f) else Color.Transparent,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(cat.title, style = MaterialTheme.typography.titleMedium, color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
+                        Text(cat.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(cat.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -403,7 +404,7 @@ private fun MpvConfigSection() {
 
 @Composable
 private fun Card(title: String, content: @Composable () -> Unit) {
-    Surface(Modifier.widthIn(max = 820.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(Modifier.widthIn(max = 820.dp).fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = veil(0.08f)) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             content()
@@ -536,7 +537,7 @@ private fun AppearanceSection() {
         Text(Accent.entries.firstOrNull { it.name == accentName }?.label ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text("Pure black"); Hint("True black backgrounds in dark mode.") }
+        Column(Modifier.weight(1f)) { Text("Pure black"); Hint("Pages fade to true black in dark mode.") }
         Switch(pureBlack, { scope.launch { c.settings.setPureBlack(it) } })
     }
 }

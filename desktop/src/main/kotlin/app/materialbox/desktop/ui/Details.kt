@@ -1,5 +1,33 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import app.materialbox.data.model.ExtraInfo
+import app.materialbox.data.model.Person
+import app.materialbox.data.model.RelatedTitle
+import app.materialbox.data.resolveRelated
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.veil
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.shape.GenericShape
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.material.icons.rounded.Refresh
 import app.materialbox.data.PAGE_AGE
 import app.materialbox.data.attempt
@@ -42,7 +70,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -54,10 +81,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,11 +113,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.FilterQuality
-import app.materialbox.data.StreamPrefs
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.ScoreRating
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailsScreen(item: MediaItem, nav: Nav) {
     val c = LocalContainer.current
@@ -112,6 +134,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
         value = attempt { c.mdblist.ratings(item) }.getOrDefault(emptyList())
     }
 
+    var resumeAsk by remember(item.id) { mutableStateOf<Triple<EpisodeItem, StreamOption, Long>?>(null) }
     var refreshing by remember(item.id) { mutableStateOf(false) }
     fun show(d: Details) {
         details = d; error = null
@@ -131,95 +154,79 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
     }
 
     val d = details
-    val bg = d?.background ?: item.background
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 140.dp)) {
-            item {
-                Box(Modifier.fillMaxWidth().heightIn(min = 420.dp)) {
-                    val art = rememberTmdbArt(item)
-                    Backdrop(art?.backdrop ?: bg, 520.dp)
-                    Column(Modifier.padding(start = 40.dp, top = 150.dp, end = 40.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        val logo = d?.logo ?: item.logo ?: art?.logo
-                        if (logo != null) AsyncImage(logo, item.title, Modifier.heightIn(max = 120.dp).widthIn(max = 460.dp), filterQuality = FilterQuality.High, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
-                        else Text(item.title, style = MaterialTheme.typography.displaySmall)
-                        val facts = listOfNotNull(d?.year ?: item.year, d?.runtime, (d?.rating ?: item.rating)?.let { "★ $it" }) + (d?.genres ?: item.genres).take(4)
-                        if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (ratings.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ratings.forEach { r ->
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(r.accent)))
-                                        Text(r.source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(r.value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-                        }
-                        (d?.description ?: item.description)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (d != null) {
-                                val target = playTarget(d, history.firstOrNull { it.item.id == item.id }, watched)
-                                Button(onClick = { picking = target.first }, enabled = target.first != null) {
-                                    Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(target.second)
-                                }
-                            } else if (error == null) CircularProgressIndicator(Modifier.size(28.dp))
-                            val saved = watchlist.any { it.id == item.id }
-                            FilledTonalButton(onClick = { scope.launch {
-                                val it = d?.item ?: item
-                                if (c.library.toggleWatchlist(it)) attempt { c.simkl.addToPlanToWatch(it) }
-                            } }) {
-                                Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null); Spacer(Modifier.width(6.dp))
-                                Text(if (saved) "On watchlist" else "Watchlist")
-                            }
-                            if (d == null || d.movie == null) FilledTonalButton(
-                                onClick = { refreshing = true; scope.launch { try { update(0) } finally { refreshing = false } } },
-                                enabled = !refreshing,
-                            ) {
-                                Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text(if (refreshing) "Refreshing…" else "Refresh")
-                            }
-                        }
-                        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-            }
-            if (d != null && d.movie == null && d.seasons.isNotEmpty()) {
-                item {
-                    Row(Modifier.padding(horizontal = 40.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (d.seasons.size > 1) d.seasons.forEach { s ->
-                            Pill(season == s.number, s.label) { season = s.number }
-                        }
-                    }
-                }
-                val eps = d.seasons.firstOrNull { it.number == season }?.episodes.orEmpty()
-                item {
-                    FlowRow(Modifier.padding(horizontal = 40.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        eps.forEach { ep ->
-                            val done = LibraryRepository.watchedKey(item.id, ep.videoId) in watched
-                            val progress = history.firstOrNull { it.item.id == item.id && it.videoId == ep.videoId }?.progress
-                            val download = records.firstOrNull { it.item.id == item.id && it.videoId == ep.videoId }?.let { downloads[it.id] }
-                            val seen = eps.filter { LibraryRepository.watchedKey(item.id, it.videoId) in watched }.mapTo(HashSet()) { it.videoId }
-                            EpisodeCard(ep, d, done, progress, download, episodeMarks(ep, eps, seen), onMark = { mark ->
-                                c.scope.launch { c.progress.setWatched(d.item, mark.episodes, mark.watched) }
-                            }) { picking = ep }
-                        }
-                    }
-                }
-            }
-        }
-        FilledTonalIconButton(onClick = { nav.back() }, Modifier.padding(start = 20.dp, top = TopBarHeight + 4.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+    val tmdb by produceState<ExtraInfo?>(null, item.id) { value = attempt { c.tmdb.info(item) }.getOrNull() }
+    val extra = d?.let { tmdb?.orElse(it.extra) ?: it.extra } ?: tmdb
+    var missing by remember(item.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(missing) { if (missing != null) { delay(4_000); missing = null } }
+
+    val light = LocalPageLight.current
+    LaunchedEffect(item.id, d) { light?.item = d?.let { it.item.copy(background = it.background ?: it.item.background, poster = item.poster ?: it.item.poster) } ?: item }
+    val scroll = rememberScrollState()
+    DisposableEffect(scroll) {
+        val mine = { scroll.value / 420f * 0.9f }
+        nav.scrolled = mine
+        onDispose { if (nav.scrolled === mine) nav.scrolled = { 0f } }
     }
-
-    val ep = picking
-    var resumeAsk by remember(item.id) { mutableStateOf<Triple<EpisodeItem, StreamOption, Long>?>(null) }
-
-    if (d != null && ep != null) StreamPicker(d, ep, onDismiss = { picking = null }) { option, byHand ->
-        picking = null
-        scope.launch {
-            if (byHand) c.settings.rememberStreamChoice(option)
-            // Settings → Playback → Ask before resuming.
-            val resume = c.library.resumePosition(d.item.id, ep.videoId)
-            if (resume > 30_000 && c.settings.askResume.first()) resumeAsk = Triple(ep, option, resume)
-            else c.player.play(d, ep, option)
+    ArtworkTheme(light?.takeIf { it.item?.id == item.id }?.seed) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = TopBarHeight + 60.dp, bottom = 120.dp)) {
+                TitleHead(item, d, extra, ratings) {
+                    if (d != null) {
+                        val target = playTarget(d, history.firstOrNull { it.item.id == item.id }, watched)
+                        PageButton(target.second, Icons.Rounded.PlayArrow, primary = true, enabled = target.first != null) { picking = target.first }
+                    } else if (error == null) CircularProgressIndicator(Modifier.size(28.dp))
+                    val saved = watchlist.any { it.id == item.id }
+                    PageButton(if (saved) "On watchlist" else "Watchlist", if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder) {
+                        scope.launch {
+                            val it = d?.item ?: item
+                            if (c.library.toggleWatchlist(it)) attempt { c.simkl.addToPlanToWatch(it) }
+                        }
+                    }
+                    if (d == null || d.movie == null) PageButton(if (refreshing) "Refreshing…" else "Refresh", Icons.Rounded.Refresh, enabled = !refreshing) {
+                        refreshing = true; scope.launch { try { update(0) } finally { refreshing = false } }
+                    }
+                }
+                error?.let { Text(it, Modifier.padding(horizontal = PageMargin, vertical = 12.dp), color = MaterialTheme.colorScheme.error) }
+                if (d != null && d.movie == null && d.seasons.isNotEmpty()) {
+                    val eps = d.seasons.firstOrNull { it.number == season }?.episodes.orEmpty()
+                    val seen = eps.filter { LibraryRepository.watchedKey(item.id, it.videoId) in watched }.mapTo(HashSet()) { it.videoId }
+                    Spacer(Modifier.height(28.dp))
+                    // Opens on the episode you're at.
+                    val row = remember(season) { LazyListState( eps.indexOfFirst { it.videoId == playTarget(d, history.firstOrNull { h -> h.item.id == item.id }, watched).first?.videoId }.coerceAtLeast(0)) }
+                    ScrollRow("Episodes", eps, key = { it.videoId }, state = row, spacing = 18.dp, tools = if (d.seasons.size < 2) null else {
+                        { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(d.seasons, key = { it.number }) { s -> Pill(season == s.number, s.label) { season = s.number } } } }
+                    }) { ep ->
+                        val progress = history.firstOrNull { it.item.id == item.id && it.videoId == ep.videoId }?.progress
+                        val download = records.firstOrNull { it.item.id == item.id && it.videoId == ep.videoId }?.let { downloads[it.id] }
+                        EpisodeCard(ep, d, ep.videoId in seen, progress, download, episodeMarks(ep, eps, seen), onMark = { mark ->
+                            c.scope.launch { c.progress.setWatched(d.item, mark.episodes, mark.watched) }
+                        }) { picking = ep }
+                    }
+                }
+                if (d != null && extra != null) MoreAbout(d, extra) { title ->
+                    scope.launch {
+                        val found = resolveRelated(c.tmdb, c.content, title)
+                        if (found != null) nav.open(found) else missing = "Couldn't find ${title.title} in your addons"
+                    }
+                }
+            }
+            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Modifier.padding(start = PageMargin, top = TopBarHeight)) { nav.back() }
+            missing?.let {
+                Surface(Modifier.align(Alignment.BottomCenter).padding(24.dp), shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface) {
+                    Text(it, Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                }
+            }
+            val ep = picking
+            if (d != null && ep != null) StreamPicker(nav, d, ep, onDismiss = { picking = null }) { option, byHand ->
+                picking = null
+                scope.launch {
+                    if (byHand) c.settings.rememberStreamChoice(option)
+                    // Settings → Playback → Ask before resuming.
+                    val resume = c.library.resumePosition(d.item.id, ep.videoId)
+                    if (resume > 30_000 && c.settings.askResume.first()) resumeAsk = Triple(ep, option, resume)
+                    else c.player.play(d, ep, option)
+                }
+            }
         }
     }
     resumeAsk?.let { (e, o, at) ->
@@ -231,6 +238,78 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
             dismissButton = { TextButton(onClick = { resumeAsk = null; c.player.play(d!!, e, o, startMs = 0) }) { Text("Start over") } },
         )
     }
+}
+
+/** Logo, facts, scores and what it's about, with [buttons] under them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TitleHead(item: MediaItem, d: Details?, extra: ExtraInfo?, ratings: List<ScoreRating>, buttons: @Composable RowScope.() -> Unit) {
+    val quiet = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+    Column(Modifier.padding(horizontal = PageMargin).widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TitleLogo(item, d?.logo ?: item.logo ?: rememberTmdbArt(item)?.logo, 130.dp)
+        val facts = listOfNotNull(d?.year ?: item.year, d?.runtime, (d?.rating ?: item.rating)?.let { "★ $it" }, (d?.genres ?: item.genres).take(3).joinToString(" · ").ifBlank { null })
+        if (facts.isNotEmpty()) Text(facts.joinToString("  •  "), style = MaterialTheme.typography.titleSmall)
+        val scores = listOfNotNull(extra?.certification, extra?.tmdbScore?.let { "TMDB $it%" }) + ratings.map { "${it.source} ${it.value}" }
+        if (scores.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            scores.forEach { Text(it, style = MaterialTheme.typography.labelLarge, color = quiet) }
+        }
+        (d?.description ?: item.description ?: extra?.overview)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = quiet, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, content = buttons)
+    }
+}
+
+/** Cast, the film's series, similar titles and facts. */
+@Composable
+internal fun MoreAbout(d: Details, extra: ExtraInfo, onRelated: (RelatedTitle) -> Unit) {
+    @Composable
+    fun related(title: String, list: List<RelatedTitle>) {
+        if (list.isEmpty()) return
+        Spacer(Modifier.height(24.dp))
+        ScrollRow(title, list, key = { it.tmdbId }) { t -> PosterCard(t.preview(), onRest = {}) { onRelated(t) } }
+    }
+    val cast = extra.cast.distinctBy { it.name + it.role }.take(24)
+    if (cast.isNotEmpty()) {
+        Spacer(Modifier.height(24.dp))
+        ScrollRow("Cast", cast, key = { it.name + it.role }) { CastCard(it) }
+    }
+    related(extra.collectionName ?: "Collection", extra.collection)
+    related("More like this", extra.similar)
+    val facts = listOfNotNull(
+        extra.directors.takeIf { it.isNotEmpty() }?.let { "Directed by" to it.joinToString() },
+        extra.creators.takeIf { it.isNotEmpty() }?.let { "Created by" to it.joinToString() },
+        extra.writers.takeIf { it.isNotEmpty() }?.let { "Written by" to it.take(4).joinToString() },
+    ) + extra.facts + listOfNotNull(extra.companies.takeIf { it.isNotEmpty() }?.let { "Production" to it.take(3).joinToString { c -> c.name } })
+    if (facts.isNotEmpty()) Column(Modifier.padding(horizontal = PageMargin, vertical = 24.dp).widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionTitle(if (d.movie != null) "Movie details" else "Show details", Modifier.padding(bottom = 4.dp))
+        facts.forEach { (label, value) ->
+            Row {
+                Text(label, Modifier.width(180.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** The nine-sided cookie people have on the phone and TV, which Compose for desktop doesn't include. */
+private val PersonShape = GenericShape { size, _ ->
+    for (i in 0 until 180) {
+        val a = i / 180f * 2f * PI.toFloat()
+        val r = size.minDimension / 2f * (0.94f + 0.06f * cos(9f * a))
+        val x = size.width / 2f + r * sin(a); val y = size.height / 2f - r * cos(a)
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+@Composable
+private fun CastCard(person: Person) = Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.size(92.dp).clip(PersonShape).background(veil()), Alignment.Center) {
+        if (person.photo != null) AsyncImage(person.photo, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.High, contentScale = ContentScale.Crop)
+        else Text(person.name.split(" ").mapNotNull { it.firstOrNull() }.take(2).joinToString(""), style = MaterialTheme.typography.titleMedium)
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(person.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    person.role?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 private fun clock(ms: Long): String {
@@ -253,26 +332,17 @@ internal fun EpisodeCard(
     ep: EpisodeItem, d: Details, done: Boolean, progress: Float?, download: DownloadStatus?,
     marks: List<EpisodeMark>, onMark: (EpisodeMark) -> Unit, onClick: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     var menu by remember { mutableStateOf(false) }
-    Column(
-        Modifier.width(280.dp).hoverGrow(interaction)
-            .clickable(interaction, indication = null, onClick = onClick)
-            // Right-click opens the same menu as the ⋮ button.
-            .onClick(matcher = PointerMatcher.mouse(PointerButton.Secondary)) { menu = true },
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    // Right-click opens the same menu as the ⋮ button.
+    Column(Modifier.width(248.dp).onClick(matcher = PointerMatcher.mouse(PointerButton.Secondary)) { menu = true }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).card(scale = 1.05f, onClick = onClick).background(veil())) {
             AsyncImage(ep.thumbnail ?: d.background, null, filterQuality = FilterQuality.High, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (done) Icon(Icons.Rounded.CheckCircle, "Watched", Modifier.align(Alignment.TopEnd).padding(8.dp), tint = Color.White)
-            if (progress != null && progress > 0f && !done) LinearProgressIndicator(
-                progress = { progress }, drawStopIndicator = {}, gapSize = 0.dp,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp).height(4.dp).clip(CircleShape),
-                trackColor = Color.White.copy(alpha = 0.3f),
-            )
+            if (done) Icon(Icons.Rounded.CheckCircle, "Watched", Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape), tint = Color.White)
+            if (progress != null && progress > 0f && !done) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp))
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${ep.number}. ${ep.title}", Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${ep.number}. ${ep.title}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (download != null) DownloadBadge(download)
             Box {
                 IconButton(onClick = { menu = true }, Modifier.size(32.dp)) { Icon(Icons.Rounded.MoreVert, "Episode options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -301,9 +371,9 @@ private fun DownloadBadge(st: DownloadStatus) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** The streams for an episode, in a panel over the right of the page, as on TV. A click beside it or Esc closes it. */
 @Composable
-private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onPick: (StreamOption, byHand: Boolean) -> Unit) {
+private fun StreamPicker(nav: Nav, d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onPick: (StreamOption, byHand: Boolean) -> Unit) {
     val c = LocalContainer.current
     val prefs by c.settings.streamPrefs.collectAsState(null)
     var result by remember(ep.videoId) { mutableStateOf<StreamRepository.Result?>(null) }
@@ -322,73 +392,88 @@ private fun StreamPicker(d: Details, ep: EpisodeItem, onDismiss: () -> Unit, onP
         if (p.oneTap) StreamRanking.pick(r.options, p, c.settings.streamHabit.first())?.let { onPick(it, false) }
     }
     if (prefs?.oneTap == true && !oneTapTried) return
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.widthIn(max = 760.dp),
-        title = { Text(if (d.movie != null) d.item.title else "${d.item.title} · ${Episodes.label(d, ep)}") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            note?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            // Playable at once, before the addons answer (or without a connection).
-            if (offline != null) Surface(onClick = { onPick(offline, false) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Rounded.DownloadDone, null)
-                    Column {
-                        Text("Play the downloaded copy", fontWeight = FontWeight.Medium)
-                        offline.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    DisposableEffect(Unit) { nav.over = onDismiss; onDispose { if (nav.over === onDismiss) nav.over = null } }
+    val p = prefs ?: return
+    val r = result
+    StreamPanel(
+        title = if (d.movie != null) d.item.title else "${Episodes.label(d, ep)} · ${ep.title}",
+        options = r?.let { if (showAll) it.options else StreamRanking.apply(it.options, p) },
+        hidden = if (r == null || showAll) 0 else StreamRanking.hiddenCount(r.options, p),
+        failed = r?.failedAddons.orEmpty(), offline = offline, note = note,
+        onShowAll = { showAll = true }, onDismiss = onDismiss, onPick = onPick,
+    ) { o ->
+        c.scope.launch {
+            note = attempt { c.downloads.enqueue(d, ep, o) }.fold({ "Downloading. Follow it in Library → Downloads." }, { it.message ?: "Couldn't start the download" })
+        }
+    }
+}
+
+/** [options] is null while the addons are still being asked; [hidden] says how many the filters in Settings leave out. */
+@Composable
+internal fun StreamPanel(
+    title: String, options: List<StreamOption>?, hidden: Int, failed: List<String>, offline: StreamOption?, note: String?,
+    onShowAll: () -> Unit, onDismiss: () -> Unit, onPick: (StreamOption, byHand: Boolean) -> Unit, onDownload: (StreamOption) -> Unit,
+) {
+    val light = LocalPageLight.current
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val plain = MaterialTheme.colorScheme.background
+    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
+    AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) { Box(
+        Modifier.fillMaxSize().drawBehind {
+            val bg = light?.now?.page ?: plain
+            val edge = size.width - PanelWidth.toPx()
+            drawRect(Brush.horizontalGradient(0f to bg.copy(alpha = 0.2f), 0.6f to bg.copy(alpha = 0.85f), 1f to bg, startX = edge - 420.dp.toPx(), endX = edge))
+        }.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onDismiss),
+    ) {
+        // Clicks in the panel itself stay in it.
+        Column(Modifier.align(Alignment.CenterEnd).width(PanelWidth).fillMaxHeight().pointerInput(Unit) { detectTapGestures {} }.padding(top = TopBarHeight, end = PageMargin)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                RoundButton(Icons.Rounded.Close, "Close", size = 36.dp, onClick = onDismiss)
+            }
+            note?.let { Text(it, Modifier.padding(top = 8.dp), color = quiet) }
+            LazyColumn(contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Playable at once, before the addons answer (or without a connection).
+                if (offline != null) item { StreamLine({ onPick(offline, false) }, "Saved", "Play the downloaded copy", listOfNotNull(offline.detail)) }
+                when {
+                    options == null -> item { Row(Modifier.padding(vertical = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp); Text("Finding streams…", color = quiet) } }
+                    options.isEmpty() && hidden > 0 -> item { Text("Your stream filters hide all $hidden streams.", color = quiet) }
+                    options.isEmpty() -> item { Text("No playable streams found." + if (failed.isNotEmpty()) " Couldn't reach: ${failed.joinToString()}." else "", color = quiet) }
+                }
+                val many = options.orEmpty().map { it.addonName }.distinct().size > 1
+                items(options.orEmpty()) { o ->
+                    val info = remember(o) { StreamInfo.of(o) }
+                    val flags = listOfNotNull(
+                        info.audioFlags.takeIf { it.isNotEmpty() }?.let { "Audio ${it.joinToString(" ")}" },
+                        info.subtitleFlags.takeIf { it.isNotEmpty() }?.let { "Subs ${it.joinToString(" ")}" },
+                        info.bitrate, o.addonName.takeIf { many },
+                    )
+                    StreamLine({ onPick(o, true) }, info.quality ?: "—", info.title ?: o.label, listOf(info.tags.joinToString(" · "), flags.joinToString("   ")).filter { it.isNotBlank() }) {
+                        if (Downloads.canDownload(o)) RoundButton(Icons.Rounded.Download, "Download", fill = Color.Transparent) { onDownload(o) }
                     }
                 }
+                if (hidden > 0) item { PageButton("Show all ($hidden hidden)", onClick = onShowAll) }
             }
-            val r = result
-            when {
-                r == null -> Box(Modifier.fillMaxWidth().height(160.dp), Alignment.Center) { CircularProgressIndicator() }
-                r.options.isEmpty() -> Text(
-                    "No playable streams found." + if (r.failedAddons.isNotEmpty()) " Couldn't reach: ${r.failedAddons.joinToString()}." else "",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                else -> LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Settings → Playback → Streams: filters and sort order.
-                    val p = prefs ?: StreamPrefs()
-                    val shown = if (showAll) r.options else StreamRanking.apply(r.options, p)
-                    val hidden = if (showAll) 0 else StreamRanking.hiddenCount(r.options, p)
-                    val many = r.options.map { it.addonName }.distinct().size > 1
-                    if (shown.isEmpty()) item { Text("Your stream filters hide all ${r.options.size} streams.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    items(shown) { o ->
-                        val info = StreamInfo.of(o)
-                        Surface(onClick = { onPick(o, true) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                info.quality?.let {
-                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                                        Text(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(info.title ?: o.label, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (info.tags.isNotEmpty()) Text(info.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                    val flags = listOfNotNull(
-                                        info.audioFlags.takeIf { it.isNotEmpty() }?.let { "Audio ${it.joinToString(" ")}" },
-                                        info.subtitleFlags.takeIf { it.isNotEmpty() }?.let { "Subs ${it.joinToString(" ")}" },
-                                        info.bitrate, o.addonName.takeIf { many },
-                                    )
-                                    if (flags.isNotEmpty()) Text(flags.joinToString("   "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                }
-                                if (Downloads.canDownload(o)) IconButton(onClick = {
-                                    c.scope.launch {
-                                        note = attempt { c.downloads.enqueue(d, ep, o) }.fold({ "Downloading. Follow it in Library → Downloads." }, { it.message ?: "Couldn't start the download" })
-                                    }
-                                }) { Icon(Icons.Rounded.Download, "Download") }
-                            }
-                        }
-                    }
-                }
-            }
-        } },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        dismissButton = {
-            val r = result
-            val p = prefs
-            val hidden = if (r == null || p == null || showAll) 0 else StreamRanking.hiddenCount(r.options, p)
-            if (hidden > 0) TextButton(onClick = { showAll = true }) { Text("Show all ($hidden hidden)") }
-        },
-    )
+        }
+    } }
+}
+
+private val PanelWidth = 560.dp
+
+@Composable
+private fun StreamLine(onClick: () -> Unit, quality: String, title: String, lines: List<String>, action: @Composable () -> Unit = {}) {
+    val interaction = remember { MutableInteractionSource() }
+    val on = interaction.isOn()
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(veil(if (on) 0.2f else 0.1f))
+            .clickable(interaction, null, role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(quality, Modifier.background(veil(0.12f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        action()
+    }
 }

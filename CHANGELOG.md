@@ -3,6 +3,16 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.2.0: the Windows app, made over
+
+- The Windows app now looks like the TV app: each page takes the colour of the title you're on, with its picture behind it.
+- Home: rest the mouse on a card and the page shows that title, with its logo, description and colour.
+- The side menu is a small floating pill that opens when you point at it.
+- Title pages: a large logo and scores, episodes in one row that opens on the one you're at, and below them the cast, similar titles and details.
+- Streams open in a panel at the side, with quality, size and sound easy to compare.
+- Esc and your mouse's Back button go back, one step at a time.
+- Search, Library, Settings, For you and profiles share the same look, in dark, pure black and light.
+
 ## 2.1.0: switch streams while you watch
 
 - Switch stream: the player's ••• menu now lists every other file for what you're watching. Pick one and it goes on from the same spot. It's also offered when a stream won't play.

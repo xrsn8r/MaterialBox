@@ -216,7 +216,7 @@ fun DetailsScreen(
                         ratings = ratings,
                         onRelated = { title ->
                             scope.launch {
-                                val item = container.resolveRelated(title)
+                                val item = resolveRelated(container.tmdb, container.content, title)
                                 if (item != null) onOpen(item)
                                 else Toast.makeText(context, "Couldn't find ${title.title} in your addons", Toast.LENGTH_SHORT).show()
                             }

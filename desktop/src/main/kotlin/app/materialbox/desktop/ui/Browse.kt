@@ -1,20 +1,21 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.glowColour
 import app.materialbox.data.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import app.materialbox.desktop.AppContainer
 import app.materialbox.data.TmdbArt
-import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.Crossfade
 import app.materialbox.data.model.MediaItem
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,15 +39,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,7 +71,6 @@ import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaKind
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
@@ -90,7 +87,14 @@ internal object HomeState {
     var loading by mutableStateOf(false)
     /** The banner's title, kept so coming back to Home doesn't start over. */
     var heroId by mutableStateOf<String?>(null)
+    /** The card you were last on; null while the banner goes through its own titles. */
+    var picked by mutableStateOf<Spotlight?>(null)
+    /** Counts presses of the refresh button. */
+    var asked by mutableStateOf(0)
 }
+
+/** A title in Home's banner, with a [line] about where you are in it or the [reason] it was suggested. */
+internal class Spotlight(val item: MediaItem, val line: String? = null, val reason: String? = null)
 
 @Composable
 fun HomeScreen(nav: Nav) {
@@ -109,7 +113,9 @@ fun HomeScreen(nav: Nav) {
             HomeState.loading = false
         }
     }
-    LaunchedEffect(addons.map { it.manifestUrl }) { if (addons.isNotEmpty() || HomeState.rows == null) load() }
+    LaunchedEffect(addons.map { it.manifestUrl }, HomeState.asked) {
+        if (addons.isNotEmpty() || HomeState.rows == null) load()
+    }
 
     val cont = history.filter { it.progress <= 0.95f && it.item.id !in hidden }.take(20)
     val rowOrder by c.settings.rowOrder.collectAsState(emptyList())
@@ -136,70 +142,66 @@ fun HomeScreen(nav: Nav) {
         }
         allRows.isEmpty() && HomeState.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         allRows.isEmpty() && HomeState.error != null -> Empty("Couldn't load Home", HomeState.error!!) { Button(onClick = ::load) { Text("Try again") } }
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (featured.isEmpty()) TopBarHeight else 0.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
-            if (featured.isNotEmpty()) item(key = "hero") { HeroCarousel(featured, onOpen = { nav.open(it) }) }
-            if (cont.isNotEmpty()) item(key = "continue") {
-                ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
-                    ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
-                        IconButton(onClick = { scope.launch { c.library.removeFromContinue(e.item.id) } }) {
-                            Icon(Icons.Rounded.Close, "Remove from Continue watching", tint = Color.White)
+        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            val top = (maxHeight * 0.38f).coerceIn(236.dp, 380.dp)
+            Column {
+                val pool = featured.ifEmpty { cont.map { it.item } }
+                Box(Modifier.fillMaxWidth().height(top)) { if (pool.isNotEmpty()) HomeBanner(pool, nav::open) }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (cont.isNotEmpty()) item(key = "continue") {
+                        ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
+                            ContinueCard(e, { HomeState.picked = Spotlight(e.item, line = e.episodeLabel) }, onRemove = { scope.launch { c.library.removeFromContinue(e.item.id) } }) { nav.open(e.item) }
                         }
                     }
+                    if (aiReady && aiOnHome) suggestionRows(aiSaved, aiStatus, nav::open, { HomeState.picked = Spotlight(it.item, reason = it.reason.ifBlank { null }) }) { nav.forYou = true }
+                    items(rows, key = { it.key }) { row ->
+                        ScrollRow(row.title, row.items, key = { it.id }) { PosterCard(it, titled = false, onRest = { HomeState.picked = Spotlight(it) }) { nav.open(it) } }
+                    }
                 }
-            }
-            if (aiReady && aiOnHome) suggestionRows(aiSaved, aiStatus, nav::open) { nav.forYou = true }
-            items(rows, key = { it.key }) { row ->
-                ScrollRow(row.title, row.items, key = { it.id }) { PosterCard(it) { nav.open(it) } }
             }
         }
     }
 }
 
 /**
- * Home's banner: cross-fades to the next title every 7 seconds, back to the first after the last.
- * Waits while the mouse is over the title, while the player is open or while the window is minimised.
+ * The title Home is about, over its artwork (see [PageBackdrop]): the card under the mouse, else each of [items]
+ * in turn. It moves on every 7 seconds, and waits while the mouse is on a card or on the title, while the player is
+ * open or while the window is minimised.
  */
 @Composable
-internal fun HeroCarousel(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
+internal fun HomeBanner(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
     val index = items.indexOfFirst { it.id == HomeState.heroId }.coerceAtLeast(0)
-    fun show(i: Int) { HomeState.heroId = items[i.mod(items.size)].id }
+    fun show(i: Int) { HomeState.picked = null; HomeState.heroId = items[i.mod(items.size)].id }
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     val minimised = LocalWindowChrome.current?.state?.isMinimized == true
     val playerOpen by LocalContainer.current.player.showPlayer.collectAsState()
-    LaunchedEffect(items, index, hovered, minimised, playerOpen) {
-        if (items.size < 2 || hovered || minimised || playerOpen) return@LaunchedEffect
+    val picked = HomeState.picked
+    LaunchedEffect(items, index, picked, hovered, CardUnderMouse.key, minimised, playerOpen) {
+        if (items.size < 2 || hovered || CardUnderMouse.key != null || minimised || playerOpen) return@LaunchedEffect
         delay(7_000)
         show(index + 1)
     }
-    Box(Modifier.fillMaxWidth().height(540.dp)) {
-        // Each title is its own page, so artwork, logo and text always change together.
-        Crossfade(items[index], animationSpec = tween(700), label = "hero") { h ->
-            Box(Modifier.fillMaxSize()) {
-                val art = rememberTmdbArt(h)
-                Backdrop(art?.backdrop ?: h.background, 540.dp)
-                Column(
-                    Modifier.align(Alignment.BottomStart).padding(start = 40.dp, bottom = 24.dp).widthIn(max = 620.dp).hoverable(hover),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    HeroTitle(h)
-                    listOfNotNull(h.year, h.genres.take(3).joinToString(" · ").ifBlank { null }, h.rating?.let { "★ $it" }).joinToString("   ").takeIf { it.isNotBlank() }?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    h.description?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) }
-                    Button(onClick = { onOpen(h) }) { Icon(Icons.Rounded.Info, null); Spacer(Modifier.width(8.dp)); Text("View details") }
+    val now = picked ?: Spotlight(items[index])
+    LocalPageLight.current?.let { light -> LaunchedEffect(now.item) { light.item = now.item } }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val roomy = maxHeight >= 300.dp
+        // Each title is its own page, so the logo and text always change together.
+        Crossfade(now, Modifier.align(Alignment.BottomStart), tween(250), label = "banner") { n ->
+            val h = n.item
+            Column(Modifier.padding(start = PageMargin, end = PageMargin, bottom = 10.dp).widthIn(max = 560.dp).hoverable(hover), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                HeroTitle(h, if (roomy) 110.dp else 72.dp)
+                val glow = glowColour()
+                val meta = listOfNotNull(h.year, h.genres.take(3).joinToString(" · ").ifBlank { null }, h.rating?.let { "★ $it" })
+                if (meta.isNotEmpty() || n.line != null) Text(buildAnnotatedString {
+                    n.line?.takeIf { it.isNotBlank() }?.let { withStyle(SpanStyle(glow)) { append(it) }; if (meta.isNotEmpty()) append("  •  ") }
+                    append(meta.joinToString("  •  "))
+                }, style = MaterialTheme.typography.titleSmall)
+                (n.reason ?: h.description)?.let {
+                    Text(it, maxLines = if (roomy) 3 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
                 }
+                PageButton("View details", Icons.Rounded.Info) { onOpen(h) }
             }
-        }
-        if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { show(index - 1) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous title") }
-            items.forEachIndexed { i, item ->
-                val width by animateDpAsState(if (i == index) 24.dp else 8.dp, label = "dot")
-                Box(Modifier.clip(CircleShape).clickable(onClickLabel = item.title) { show(i) }.padding(horizontal = 3.dp, vertical = 8.dp)) {
-                    Box(Modifier.height(8.dp).width(width).background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (i == index) 1f else 0.35f), CircleShape))
-                }
-            }
-            IconButton(onClick = { show(index + 1) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next title") }
         }
     }
 }
@@ -239,7 +241,7 @@ fun SearchScreen(nav: Nav) {
             SearchState.loading = false
         }
     }
-    Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = TopBarHeight)) {
+    Column(Modifier.fillMaxSize().padding(start = PageMargin, end = PageMargin, top = TopBarHeight)) {
         ScreenTitle("Search")
         SearchField(
             query, { query = it; SearchState.closeAnswer() },
@@ -249,7 +251,7 @@ fun SearchScreen(nav: Nav) {
         if (canAsk && SearchState.answer == null && query.trim().length >= 3) NoteCard(
             "Ask AI", "“${query.trim()}”", Modifier.padding(top = 12.dp).widthIn(max = 640.dp),
         ) { SearchState.ask(c, query.trim()) }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         SearchState.answer?.let {
             AnswerPage(it, onRetry = { SearchState.ask(c, query.trim()) }, onOpen = nav::open)
             return@Column
@@ -276,8 +278,9 @@ fun SearchScreen(nav: Nav) {
                 else -> {
                     val shown = results.filter { kind == null || it.kind == kind }
                     if (shown.isEmpty()) Text("Nothing found for “$query”.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    LazyVerticalGrid(GridCells.Adaptive(200.dp), contentPadding = PaddingValues(bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        items(shown, key = { it.id }) { PosterCard(it) { nav.open(it) } }
+                    // Room at the sides for the glow, without moving the posters in.
+                    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.offset(x = (-10).dp), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        items(shown, key = { it.id }) { PosterCard(it, width = null) { nav.open(it) } }
                     }
                 }
             }
@@ -347,22 +350,19 @@ private fun LibraryTitles(nav: Nav) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         if (cont.isNotEmpty()) item {
             ScrollRow("Continue watching", cont, key = { it.item.id }) { e ->
-                ProgressCard(e.item.title, e.episodeLabel, e.item.background ?: e.item.poster, e.progress, onClick = { nav.open(e.item) }) {
-                    IconButton(onClick = { scope.launch { c.library.removeFromContinue(e.item.id) } }) {
-                        Icon(Icons.Rounded.Close, "Remove", tint = Color.White)
-                    }
-                }
+                ContinueCard(e, onRemove = { scope.launch { c.library.removeFromContinue(e.item.id) } }) { nav.open(e.item) }
             }
         }
-        if (watchlist.isNotEmpty()) item { ScrollRow("Watchlist", watchlist, key = { it.id }) { PosterCard(it) { nav.open(it) } } }
+        listOf(MediaKind.ANIME to "Watchlist · Anime", MediaKind.SERIES to "Watchlist · Shows", MediaKind.MOVIE to "Watchlist · Movies").forEach { (kind, title) ->
+            val saved = watchlist.filter { it.kind == kind }
+            if (saved.isNotEmpty()) item(key = title) { ScrollRow(title, saved, key = { it.id }) { PosterCard(it) { nav.open(it) } } }
+        }
         if (log.isNotEmpty()) item {
             val recent = log.distinctBy { it.item.id }.take(30)
-            ScrollRow("Recently watched", recent, key = { it.item.id }) { e -> PosterCard(e.item, subtitle = e.episodeLabel) { nav.open(e.item) } }
+            ScrollRow("Recently watched", recent, key = { it.item.id }) { e -> PosterCard(e.item, caption = e.episodeLabel) { nav.open(e.item) } }
         }
     }
 }
-
-
 
 /** Logos the addon gives on a title's details page, kept so the banner doesn't fetch them twice. */
 private val heroLogos = ConcurrentHashMap<String, String>()
@@ -373,14 +373,17 @@ private val heroLogos = ConcurrentHashMap<String, String>()
  * shows until then, or if there is no logo.
  */
 @Composable
-private fun HeroTitle(item: MediaItem) {
-    val logo = rememberHeroLogo(item)
+private fun HeroTitle(item: MediaItem, maxHeight: Dp) = TitleLogo(item, rememberHeroLogo(item), maxHeight)
+
+/** A title as its stylised [logo], or as text without one. */
+@Composable
+internal fun TitleLogo(item: MediaItem, logo: String?, maxHeight: Dp) {
     var failed by remember(logo) { mutableStateOf(false) }
     val url = logo
     if (url != null && !failed) {
         AsyncImage(
             url, item.title,
-            Modifier.heightIn(max = 130.dp).widthIn(max = 480.dp),
+            Modifier.heightIn(max = maxHeight).widthIn(max = 420.dp),
             filterQuality = FilterQuality.High, contentScale = ContentScale.Fit,
             alignment = Alignment.CenterStart,
             onError = { failed = true },

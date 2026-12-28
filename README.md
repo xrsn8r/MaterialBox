@@ -10,7 +10,6 @@ MaterialBox hosts no content. It shows what your installed addons provide and pl
   <img src="docs/screenshots/profiles.jpg" width="230" alt="Who's watching? profile picker">
   <img src="docs/screenshots/pin.jpg" width="230" alt="Profile PIN entry">
 </p>
-<img src="docs/screenshots/windows-home.jpg" width="720" alt="The Windows app's Home screen">
 
 ## Features
 

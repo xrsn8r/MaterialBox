@@ -1,6 +1,5 @@
 package app.materialbox.data
 
-import app.materialbox.AppContainer
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.model.RelatedTitle
@@ -9,7 +8,7 @@ import app.materialbox.data.model.RelatedTitle
  * Turns a TMDB title into something the addons can open: an IMDb ID, or for anime a TVDB ID
  * when an installed addon understands those (TVDB keeps anime seasons together).
  */
-suspend fun AppContainer.resolveRelated(title: RelatedTitle): MediaItem? {
+suspend fun resolveRelated(tmdb: TmdbRepository, content: ContentRepository, title: RelatedTitle): MediaItem? {
     val ids = tmdb.externalIds(title) ?: return null
     val type = if (title.isMovie) "movie" else "series"
     val kind = when {

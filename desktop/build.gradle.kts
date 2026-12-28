@@ -69,10 +69,12 @@ dependencies {
 
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(compose.desktop.uiTestJUnit4)
 }
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("kotlinx.coroutines.test.default_timeout", "3m")
     // Real-mpv test (see MpvSessionTest); only runs when these are set.
     listOf("MB_MPV_VIDEO", "MB_MPV_SHOT", "DISPLAY").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
     testLogging.showStandardStreams = true

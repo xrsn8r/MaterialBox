@@ -1,16 +1,31 @@
 package app.materialbox.desktop.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.PointerMatcher
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.onClick
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.text.style.TextOverflow
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.PageLight
+import app.materialbox.ui.veil
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import app.materialbox.data.attempt
-import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.foundation.Image
 import app.materialbox.data.ThemeMode
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRail
 import app.materialbox.desktop.VideoSurface
 import androidx.compose.foundation.border
 import androidx.compose.animation.AnimatedContent
@@ -41,10 +56,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -96,12 +109,17 @@ class Nav {
     fun open(item: MediaItem) { stack += item }
     /** The page with every suggestion and its reason, opened from Home. */
     var forYou by mutableStateOf(false)
+    /** Closes what's open over the page, such as the list of streams. */
+    var over by mutableStateOf<(() -> Unit)?>(null)
+    /** How far the page is scrolled over its picture, 0 to 1. */
+    var scrolled by mutableStateOf<() -> Float>({ 0f })
     fun back(): Boolean = when {
+        over != null -> { over?.invoke(); over = null; true }
         stack.isNotEmpty() -> { stack.removeAt(stack.lastIndex); true }
         forYou -> { forYou = false; true }
         else -> false
     }
-    fun go(t: Tab) { stack.clear(); forYou = false; tab = t }
+    fun go(t: Tab) { over = null; stack.clear(); forYou = false; tab = t }
 }
 
 @Composable
@@ -165,6 +183,7 @@ private fun DragStrip(content: @Composable () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Main() {
     val c = LocalContainer.current
@@ -173,15 +192,24 @@ internal fun Main() {
     val playError by c.player.error.collectAsState()
     val liveNotice by c.liveDesktop.notice.collectAsState()
     LaunchedEffect(liveNotice) { if (liveNotice != null) { delay(5_000); c.liveDesktop.clearNotice() } }
-    Box(
-        Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+    val light = remember { PageLight() }
+    val page = Triple(nav.stack.lastOrNull(), nav.forYou, nav.tab)
+    val focus = remember { FocusRequester() }
+    // Esc needs the keyboard to be somewhere on the page.
+    var lost by remember { mutableStateOf(false) }
+    LaunchedEffect(page, nav.over != null, lost) { if (page.first != null || page.third != Tab.SEARCH) runCatching { focus.requestFocus() } }
+    CompositionLocalProvider(LocalPageLight provides light) { Box(
+        Modifier.fillMaxSize().onFocusChanged { lost = !it.hasFocus }.focusRequester(focus).onPreviewKeyEvent { e ->
             if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) nav.back() else false
-        },
+        }.focusable().onClick(matcher = PointerMatcher.mouse(PointerButton.Back)) { nav.back() },
     ) {
-        Row(Modifier.fillMaxSize()) {
-            SideRail(nav)
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                AnimatedContent(Triple(nav.stack.lastOrNull(), nav.forYou, nav.tab), transitionSpec = { fadeIn() togetherWith fadeOut() }) { (top, forYou, tab) ->
+        val onTitle = page.first != null
+        val height by animateFloatAsState(if (onTitle) 0.9f else 0.74f)
+        PageBackdrop(light, art = onTitle || !nav.forYou && nav.tab == Tab.HOME, height) { if (onTitle) nav.scrolled() else 0f }
+        Box(Modifier.width(RailWidth).fillMaxHeight().windowDrag(LocalWindowChrome.current))
+        Box(Modifier.fillMaxSize().padding(start = RailWidth)) {
+            Box(Modifier.fillMaxSize()) {
+                AnimatedContent(page, transitionSpec = { fadeIn() togetherWith fadeOut() }) { (top, forYou, tab) ->
                     if (top != null) DetailsScreen(top, nav)
                     else if (forYou) ForYouScreen(nav)
                     else when (tab) {
@@ -193,6 +221,9 @@ internal fun Main() {
                 }
             }
         }
+        // The top of the window moves it, on every page.
+        Box(Modifier.fillMaxWidth().height(40.dp).windowDrag(LocalWindowChrome.current))
+        SideRail(nav, Modifier.align(Alignment.CenterStart))
         AnimatedVisibility(now != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
             now?.let { NowPlayingBar(it, nav) }
         }
@@ -220,62 +251,74 @@ internal fun Main() {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun rememberAppIcon() = remember {
-    BitmapPainter(object {}.javaClass.getResourceAsStream("/icon.png")!!.use { org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap() }, filterQuality = FilterQuality.High)
+    } }
 }
 
 /** Space at the top of pages, below the window's caption buttons. */
 val TopBarHeight = 48.dp
 
-/** Navigation down the left side: the tabs, then the profile and sync at the bottom. */
+/**
+ * The tabs, a refresh button and the profile in a pill tinted by the page, as on TV. It opens over the page
+ * with their names while the mouse is on it.
+ */
 @Composable
-private fun SideRail(nav: Nav) {
+internal fun SideRail(nav: Nav, modifier: Modifier = Modifier) {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val account by c.sync.state.collectAsState()
-    NavigationRail(
-        Modifier.fillMaxHeight().windowDrag(LocalWindowChrome.current),
-        containerColor = MaterialTheme.colorScheme.background,
-        header = {
-            Spacer(Modifier.height(20.dp))
-            Image(rememberAppIcon(), "MaterialBox", Modifier.size(44.dp))
-            Spacer(Modifier.height(20.dp))
-        },
+    val profiles by c.sync.cachedProfiles.collectAsState(emptyList())
+    val light = LocalPageLight.current
+    val cs = MaterialTheme.colorScheme
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    var opened by remember { mutableStateOf(false) }
+    // Not when the mouse only crosses it.
+    LaunchedEffect(hovered) { if (hovered) delay(160); opened = hovered }
+    val width by animateDpAsState(if (opened) 208.dp else RailWidth)
+    val open by animateFloatAsState(if (opened) 1f else 0f)
+    Column(
+        modifier.width(width).padding(horizontal = 14.dp)
+            .drawBehind { drawRoundRect((light?.now?.lit ?: cs.surfaceContainer).copy(alpha = 0.6f + 0.4f * open), cornerRadius = CornerRadius(28.dp.toPx())) }
+            .hoverable(hover).padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Tab.entries.forEach { t ->
-            NavigationRailItem(
-                selected = nav.tab == t,
-                onClick = { nav.go(t) },
-                icon = { Icon(t.icon, null) },
-                label = { Text(t.label) },
-                modifier = Modifier.padding(vertical = 4.dp),
-            )
+            RailItem(t.label, opened, nav.tab == t, { nav.go(t) }) { tint -> Icon(t.icon, if (opened) null else t.label, Modifier.size(22.dp), tint = tint) }
         }
-        Spacer(Modifier.weight(1f))
-        if (account.signedIn) {
-            IconButton(onClick = { scope.launch { attempt { c.sync.syncNow() } } }, enabled = !account.syncing) {
-                Icon(Icons.Rounded.Refresh, "Sync now")
-            }
-        }
-        val profiles by c.sync.cachedProfiles.collectAsState(emptyList())
+        val busy = account.syncing || HomeState.loading
+        RailItem(if (busy) "Refreshing…" else "Refresh", opened, false, {
+            scope.launch { if (account.signedIn) attempt { c.sync.syncNow() }; HomeState.asked++ }
+        }, enabled = !busy) { tint -> Icon(Icons.Rounded.Refresh, if (opened) null else "Refresh", Modifier.size(20.dp), tint = tint.copy(alpha = if (busy) 0.4f else 0.8f)) }
         profiles.firstOrNull { it.id == account.profileId }?.let { p ->
-            Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Switch profile", role = Role.Button) { ProfileSwitcher.open = true }) { Avatar(p, 40.dp) }
-            Text(p.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 4.dp).widthIn(max = 72.dp))
+            RailItem(p.name, opened, false, { ProfileSwitcher.open = true }, action = "Switch profile") { Avatar(p, 30.dp) }
         }
-        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun RailItem(label: String, open: Boolean, selected: Boolean, onClick: () -> Unit, action: String? = null, enabled: Boolean = true, icon: @Composable (Color) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val on = interaction.isOn() && enabled
+    val tint = when { on -> cs.surface; selected -> cs.onSurface; else -> cs.onSurface.copy(alpha = 0.72f) }
+    Row(
+        Modifier.fillMaxWidth().height(44.dp).clip(CircleShape)
+            .background(when { on -> cs.onSurface; selected -> veil(0.18f); else -> Color.Transparent })
+            .clickable(interaction, null, enabled, onClickLabel = action, role = Role.Tab, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(44.dp), Alignment.Center) { icon(tint) }
+        if (open) Text(label, Modifier.padding(start = 6.dp, end = 12.dp), color = tint, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun NowPlayingBar(now: NowPlaying, nav: Nav) {
     val c = LocalContainer.current
+    val light = LocalPageLight.current
     Surface(
         Modifier.padding(20.dp).widthIn(max = 760.dp).fillMaxWidth(),
-        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
+        shape = MaterialTheme.shapes.extraLarge, color = light?.tones?.lit ?: MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 8.dp,
     ) {
         Column {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -292,15 +335,13 @@ private fun NowPlayingBar(now: NowPlaying, nav: Nav) {
                     Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 when {
-                    now.next != null -> Button(onClick = { c.player.dismiss(); nav.open(now.item); NextEpisodeRequest.value = now.next.videoId }) {
-                        Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Next: E${now.next.number}")
-                    }
+                    now.next != null -> PageButton("Next: E${now.next.number}", Icons.Rounded.PlayArrow, primary = true) { c.player.dismiss(); nav.open(now.item); NextEpisodeRequest.value = now.next.videoId }
                     !now.finished -> IconButton(onClick = { c.player.stop() }) { Icon(Icons.Rounded.Stop, "Stop") }
                 }
                 if (now.finished) IconButton(onClick = { c.player.dismiss() }) { Icon(Icons.Rounded.Close, "Close") }
             }
             if (!now.finished && now.durationMs > 0) {
-                LinearProgressIndicator(progress = { (now.positionMs.toFloat() / now.durationMs).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().height(3.dp), drawStopIndicator = {}, gapSize = 0.dp)
+                ProgressLine(now.positionMs.toFloat() / now.durationMs, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp))
             }
         }
     }

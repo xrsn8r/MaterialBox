@@ -277,13 +277,13 @@ class DesktopTest {
         val container = AppContainer(tmp())
         val items = (1..3).map { MediaItem("tt930001$it", "movie", MediaKind.MOVIE, "Title $it", description = "About title $it", background = "https://example.invalid/$it.jpg") }
         val home = app.materialbox.desktop.ui.HomeState
-        home.heroId = null
+        home.heroId = null; home.picked = null
         // Skips the 7 second waits: delays run on a virtual clock.
         val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
         val scene = androidx.compose.ui.ImageComposeScene(1200, 600, coroutineContext = kotlinx.coroutines.test.StandardTestDispatcher(scheduler)) {
             androidx.compose.runtime.CompositionLocalProvider(app.materialbox.desktop.ui.LocalContainer provides container) {
                 app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = false) {
-                    androidx.compose.material3.Surface { app.materialbox.desktop.ui.HeroCarousel(items) {} }
+                    androidx.compose.material3.Surface { app.materialbox.desktop.ui.HomeBanner(items) {} }
                 }
             }
         }

@@ -16,6 +16,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -77,11 +78,14 @@ fun MaterialBoxTheme(mode: ThemeMode, pureBlack: Boolean, accent: Accent = Accen
         val s = schemeFor(accent.seed.toInt(), dark)
         if (dark && pureBlack) s.pureBlack() else s
     }
-    MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
+    val look = remember(dark, pureBlack, accent) { Look(dark, dark && pureBlack, accent.seed.toInt()) }
+    CompositionLocalProvider(LocalLook provides look) {
+        MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
+    }
 }
 
 /** True black behind everything, with the same few steps of grey for cards and controls as the phone. */
-private fun ColorScheme.pureBlack(): ColorScheme {
+internal fun ColorScheme.pureBlack(): ColorScheme {
     val ref = Hct.fromInt(surfaceContainer.toArgb())
     fun tone(t: Double) = Color(Hct.from(ref.hue, ref.chroma.coerceAtMost(8.0), t).toInt())
     return copy(

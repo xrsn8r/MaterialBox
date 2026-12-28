@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import app.materialbox.ui.veil
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
@@ -44,7 +46,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /** The For you rows on Home, under Continue watching. Their titles open the page with the reasons. */
-internal fun LazyListScope.suggestionRows(saved: Saved?, status: Status, onOpen: (MediaItem) -> Unit, onMore: () -> Unit) {
+internal fun LazyListScope.suggestionRows(saved: Saved?, status: Status, onOpen: (MediaItem) -> Unit, onRest: (Pick) -> Unit, onMore: () -> Unit) {
     val rows = saved?.rows.orEmpty()
     if (rows.isEmpty() && status !is Status.Idle) item(key = "ai:status") {
         NoteCard(
@@ -55,7 +57,7 @@ internal fun LazyListScope.suggestionRows(saved: Saved?, status: Status, onOpen:
     }
     rows.forEachIndexed { i, row ->
         item(key = "ai:$i") {
-            ScrollRow(row.heading, row.picks, key = { it.item.id }, onTitle = onMore) { PosterCard(it.item) { onOpen(it.item) } }
+            ScrollRow(row.heading, row.picks, key = { it.item.id }, onTitle = onMore) { p -> PosterCard(p.item, titled = false, onRest = { onRest(p) }) { onOpen(p.item) } }
         }
     }
 }
@@ -112,18 +114,18 @@ internal fun RefreshLine(saved: Saved, status: Status, onRefresh: () -> Unit, mo
             style = MaterialTheme.typography.bodyMedium,
             color = if (status is Status.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (working) CircularProgressIndicator(Modifier.size(32.dp)) else FilledTonalButton(onClick = onRefresh) { Text("Refresh") }
+        if (working) CircularProgressIndicator(Modifier.size(32.dp)) else PageButton("Refresh", Icons.Rounded.Refresh, onClick = onRefresh)
     }
 }
 
 /** One suggestion as a card: poster, title and the reason for it. */
 @Composable
 internal fun PickCard(pick: Pick, onClick: () -> Unit, onDecline: (() -> Unit)? = null) {
-    Surface(onClick, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(onClick, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = veil(0.1f)) {
         Row(Modifier.heightIn(min = 144.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             AsyncImage(
                 pick.item.poster, null,
-                Modifier.size(width = 80.dp, height = 120.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                Modifier.size(width = 80.dp, height = 120.dp).clip(MaterialTheme.shapes.medium).background(veil()),
                 filterQuality = FilterQuality.High, contentScale = ContentScale.Crop,
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -145,7 +147,7 @@ internal fun PickCard(pick: Pick, onClick: () -> Unit, onDecline: (() -> Unit)? 
 /** A clickable card with an icon, a line of text and a quieter one under it. */
 @Composable
 internal fun NoteCard(title: String, text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick, modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(onClick, modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = veil(0.1f)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {

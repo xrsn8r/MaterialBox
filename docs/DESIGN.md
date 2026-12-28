@@ -57,7 +57,12 @@ The same rules, with these differences:
   blur: TV boxes are slow. The focused item gets a white outline and, if it's a picture, a glow; buttons invert.
   Focus never lands on the side bar by itself: `TvPlace` starts it on a card and brings it back after a title.
   Side margins are 32dp.
-- **Windows:** pages have 40dp margins (`PageMargin`). Use `ScreenTitle`, `Pill` and `SearchField` from `Components.kt`.
+- **Windows:** the TV's look, for a mouse. `PageBackdrop` draws the title's picture and colour behind every page, and
+  resting on a card (`Modifier.card`) changes both, as focus does on TV. The side menu is a floating pill that opens
+  under the mouse. Streams open in a panel over the right of the page. Rows have small arrows, as a mouse can't swipe.
+  Esc and the mouse's Back button take away what's on top (`Nav.over`), then the page. Pages start after the menu
+  (`RailWidth`) with 28dp margins (`PageMargin`). Use `ScreenTitle`, `Pill`, `PageButton`, `RoundButton` and
+  `SearchField` from `Components.kt`. `DesktopLookTest` walks through the app.
 
 - **Web** (`server/…/web/watch`): the phone's pages, with a side rail from 800px up. `colour.js` finds a title's hue and
   `style.css` makes the shades from it (`--page`, `--foot`, `--lit`, `--glow`), so nothing else sets colours. Use

@@ -25,10 +25,8 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.materialkolor.dynamiccolor.MaterialDynamicColors
 import com.materialkolor.hct.Hct
-import com.materialkolor.quantize.QuantizerCelebi
 import com.materialkolor.dynamiccolor.DynamicScheme
 import com.materialkolor.scheme.SchemeTonalSpot
-import com.materialkolor.score.Score
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -58,15 +56,6 @@ object ArtworkColors {
         }
         seeds[url] = seed ?: NONE
         return seed
-    }
-
-    /** Pure: the most suitable theme colour in these ARGB pixels (null if all grey). */
-    fun seedFromPixels(pixels: IntArray): Int? {
-        val opaque = pixels.filter { (it ushr 24) == 0xFF }.toIntArray()
-        if (opaque.isEmpty()) return null
-        val quantized = QuantizerCelebi.quantize(opaque, 128)
-        // fallback = 0 marks "nothing colourful"; filter drops greys and tiny areas.
-        return Score.score(quantized, 1, 0, true).firstOrNull()?.takeIf { it != 0 }
     }
 
     fun scheme(seed: Int, dark: Boolean): ColorScheme {
@@ -155,18 +144,6 @@ fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
         shapes = MaterialTheme.shapes,
         typography = MaterialTheme.typography,
         content = content,
-    )
-}
-
-/** The scheme with its surfaces in the steps of a page lit by the same picture (see [Tones]). */
-private fun ColorScheme.onPage(seed: Int, dark: Boolean): ColorScheme {
-    val page = Tones.of(seed, black = false, dark = dark).page
-    if (!dark) return copy(background = page, surface = page)
-    val hue = Hct.fromInt(seed)
-    fun tone(t: Double) = Color(Hct.from(hue.hue, 20.0, t).toInt())
-    return copy(
-        background = page, surface = page, surfaceContainerLow = tone(13.0), surfaceContainer = tone(15.0),
-        surfaceContainerHigh = tone(19.0), surfaceContainerHighest = tone(25.0),
     )
 }
 

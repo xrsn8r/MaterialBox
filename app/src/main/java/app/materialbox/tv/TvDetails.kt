@@ -119,7 +119,7 @@ private fun DetailsPage(item: MediaItem, light: PageLight, onOpen: (MediaItem) -
                 onPickEpisode = { vm.openStreams(s.data, it) },
                 onRelated = { title ->
                     scope.launch {
-                        val found = container.resolveRelated(title)
+                        val found = resolveRelated(container.tmdb, container.content, title)
                         if (found != null) onOpen(found)
                         else Toast.makeText(context, "Couldn't find ${title.title} in your addons", Toast.LENGTH_SHORT).show()
                     }
