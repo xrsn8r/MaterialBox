@@ -39,6 +39,7 @@ private val EpisodeMark.icon: ImageVector get() = when (kind) {
 @Composable
 fun EpisodeActionsSheet(
     title: String,
+    about: String?,
     marks: List<EpisodeMark>,
     onMark: (EpisodeMark) -> Unit,
     onDismiss: () -> Unit,
@@ -52,6 +53,10 @@ fun EpisodeActionsSheet(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            if (!about.isNullOrBlank()) Text(
+                about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 8, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
             )
             marks.forEach { mark ->
                 ListItem(

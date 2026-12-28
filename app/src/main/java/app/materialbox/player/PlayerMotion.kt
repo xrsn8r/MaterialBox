@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 /** Over the whole screen, or the mini-player over the app. */
 enum class PlayerMode { FULL, MINI }
 
-internal enum class Sheet { SUBTITLES, AUDIO, ENGINE, SPEED, SLEEP, TOGETHER, PLAY_ON }
+internal enum class Sheet { SUBTITLES, AUDIO, ENGINE, SPEED, SLEEP, TOGETHER, PLAY_ON, MORE }
 
 /** What's shown over the picture: controls, the open sheet, gesture feedback and short messages. */
 @Stable

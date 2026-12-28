@@ -1,5 +1,8 @@
 package app.materialbox.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.rounded.Search
 import app.materialbox.ui.screens.ForYouScreen
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.derivedStateOf
@@ -105,14 +108,15 @@ data class DetailsRoute(
 
 private data class TopLevel(val route: Any, val routeClass: KClass<*>, val item: NavBarItem)
 
-/** Tabs in the floating pill; Search is the round button beside it. */
+/** Tabs in the floating pill, Search at [SEARCH_TAB]. */
 private val pillTabs = listOf(
     TopLevel(HomeRoute, HomeRoute::class, NavBarItem("Home", Icons.Outlined.Home, Icons.Rounded.Home)),
+    TopLevel(SearchRoute, SearchRoute::class, NavBarItem("Search", Icons.Rounded.Search, Icons.Rounded.Search)),
     TopLevel(LibraryRoute, LibraryRoute::class, NavBarItem("Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary)),
     TopLevel(SettingsRoute, SettingsRoute::class, NavBarItem("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)),
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** The whole app, in the colour of the title it's on. */
 @Composable
 fun AppRoot(
     pendingAddon: String?,
@@ -120,12 +124,35 @@ fun AppRoot(
     pendingOpen: MediaItem? = null,
     onPendingOpenHandled: () -> Unit = {},
 ) {
+    val light = remember { PageLight() }
+    FollowTitle(light)
+    // Buttons and menus follow once you rest on a title: they'd all be redrawn for each one you swipe past.
+    var seed by remember { mutableStateOf(light.seed) }
+    LaunchedEffect(light.seed) {
+        if (seed != null) delay(THEME_SETTLE_MS)
+        seed = light.seed
+    }
+    CompositionLocalProvider(LocalPageLight provides light) {
+        ArtworkTheme(seed) { AppContent(light, pendingAddon, onPendingAddonHandled, pendingOpen, onPendingOpenHandled) }
+    }
+}
+
+private const val THEME_SETTLE_MS = 600L
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AppContent(
+    light: PageLight,
+    pendingAddon: String?,
+    onPendingAddonHandled: () -> Unit,
+    pendingOpen: MediaItem?,
+    onPendingOpenHandled: () -> Unit,
+) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val destination = backStack?.destination
-    val onSearch = destination?.hasRoute(SearchRoute::class) == true
     val tabIndex = pillTabs.indexOfFirst { destination?.hasRoute(it.routeClass) == true }
-    val showBar = onSearch || tabIndex >= 0
+    val showBar = tabIndex >= 0
     val snackbar = remember { SnackbarHostState() }
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
@@ -138,9 +165,9 @@ fun AppRoot(
     // into the same row; scrolling up (or tapping that button) brings the tabs back.
     var navCompact by remember { mutableStateOf(false) }
     var lastTab by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(tabIndex, onSearch) {
+    LaunchedEffect(tabIndex) {
         navCompact = false
-        if (tabIndex >= 0) lastTab = tabIndex
+        if (tabIndex >= 0 && tabIndex != SEARCH_TAB) lastTab = tabIndex
     }
     val compactScroll = remember {
         object : NestedScrollConnection {
@@ -174,8 +201,7 @@ fun AppRoot(
     }
 
     val slides = rememberPageSlides { entry ->
-        if (entry.destination.hasRoute(SearchRoute::class)) pillTabs.size
-        else pillTabs.indexOfFirst { entry.destination.hasRoute(it.routeClass) }
+        pillTabs.indexOfFirst { entry.destination.hasRoute(it.routeClass) }
     }
 
     // Surface sets the default text colour; without it text outside cards would be black.
@@ -193,20 +219,20 @@ fun AppRoot(
             predictivePopExitTransition = slides.swipeExit,
         ) {
             composable<HomeRoute> {
-                Page(slides, tab = "home") { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings, onForYou = { nav.navigate(ForYouRoute) { launchSingleTop = true } }) }
+                Page(slides, light, tab = "home") { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings, onForYou = { nav.navigate(ForYouRoute) { launchSingleTop = true } }) }
             }
-            composable<SearchRoute> { Page(slides, tab = "search") { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
-            composable<LibraryRoute> { Page(slides, tab = "library") { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
+            composable<SearchRoute> { Page(slides, light, tab = "search") { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
+            composable<LibraryRoute> { Page(slides, light, tab = "library") { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
             composable<SettingsRoute> {
-                Page(slides, tab = "settings") { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
+                Page(slides, light, tab = "settings") { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
             }
             composable<SettingsCategoryRoute> { entry ->
                 val category = runCatching { SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().id) }.getOrNull()
-                Page(slides) { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
+                Page(slides, light) { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
             }
-            composable<ForYouRoute> { Page(slides) { ForYouScreen(PaddingValues(bottom = navInset), onOpen = openDetails, onBack = { nav.popBackStack() }) } }
+            composable<ForYouRoute> { Page(slides, light) { ForYouScreen(PaddingValues(bottom = navInset), onOpen = openDetails, onBack = { nav.popBackStack() }) } }
             composable<DetailsRoute> { entry ->
-                Page(slides) {
+                Page(slides, light) {
                     DetailsScreen(
                         initial = entry.toRoute<DetailsRoute>().toItem(),
                         onBack = { nav.popBackStack() },
@@ -227,8 +253,7 @@ fun AppRoot(
             items = pillTabs.map { it.item },
             selectedIndex = tabIndex,
             onSelect = { openTab(pillTabs[it].route) },
-            searchSelected = onSearch,
-            onSearch = { openTab(SearchRoute) },
+            tint = light.tones.lit,
             hazeState = hazeState,
             compact = compactNow,
             onExpand = { navCompact = false },

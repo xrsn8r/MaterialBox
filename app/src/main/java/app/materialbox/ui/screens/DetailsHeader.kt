@@ -1,16 +1,20 @@
 package app.materialbox.ui.screens
 
-import app.materialbox.ui.components.selectedColors
+import androidx.compose.material.icons.rounded.Tune
+import app.materialbox.ui.veil
+import app.materialbox.ui.glassTint
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.components.left
+import app.materialbox.ui.components.RoundButton
+import app.materialbox.ui.components.MainButton
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -22,10 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,13 +49,12 @@ internal fun playTarget(details: Details, resume: WatchEntry?, watched: Set<Stri
         ?: nextUnwatched(details, watched) ?: all.firstOrNull() ?: return null
     val entry = resume?.takeIf { it.videoId == episode.videoId && it.positionMs > 0 }
     val verb = if (entry != null) "Resume" else "Play"
-    val minutes = entry?.takeIf { it.durationMs > 0 }?.let { (it.durationMs - it.positionMs) / 60_000 }
     return PlayTarget(
         episode = episode,
-        label = if (details.movie == null) "$verb  ·  ${Episodes.label(details, episode)}" else verb,
+        label = if (details.movie == null) "$verb ${Episodes.label(details, episode)}" else verb,
         shortLabel = verb,
         progress = entry?.takeIf { it.durationMs > 0 }?.progress,
-        left = minutes?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} h ${it % 60} min left" else "$it min left" },
+        left = entry?.left(),
     )
 }
 
@@ -78,7 +79,7 @@ internal fun DetailsHeader(
     BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
         val width = HEADER_HEIGHT + (maxWidth - HEADER_HEIGHT) * p.coerceIn(0f, 1f)
         Row(
-            Modifier.width(width).height(HEADER_HEIGHT).frosted(haze),
+            Modifier.width(width).height(HEADER_HEIGHT).frosted(haze, tint = LocalPageLight.current?.tones?.lit ?: glassTint()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(HEADER_HEIGHT)) {
@@ -97,6 +98,7 @@ internal fun DetailsHeader(
                     Button(
                         onClick = { onPlay(play.episode) },
                         shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface),
                         contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
                         modifier = Modifier.padding(horizontal = 8.dp).height(40.dp).graphicsLayer { alpha = (p * 2f - 1f).coerceIn(0f, 1f) },
                     ) {
@@ -113,8 +115,7 @@ internal fun DetailsHeader(
 private val HEADER_HEIGHT = 56.dp
 private val HEADER_AFTER = 340.dp
 
-/** The big Play button (with how far you got), and the smaller actions joined up under it. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Play, and round buttons for the rest. */
 @Composable
 internal fun DetailsActions(
     target: PlayTarget?,
@@ -125,77 +126,14 @@ internal fun DetailsActions(
     onPlayOnTv: ((EpisodeItem) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (target != null) {
-            Button(
-                onClick = { onPlay(target.episode) },
-                shapes = ButtonDefaults.shapes(CircleShape, RoundedCornerShape(20.dp)),
-                contentPadding = PaddingValues(horizontal = 24.dp),
-                modifier = Modifier.fillMaxWidth().height(72.dp),
-            ) {
-                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(32.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f, fill = target.progress != null), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(target.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        target.left?.let {
-                            Spacer(Modifier.width(12.dp))
-                            Text(it, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        }
-                    }
-                    target.progress?.let { done ->
-                        val on = MaterialTheme.colorScheme.onPrimary
-                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(on.copy(alpha = 0.3f))) {
-                            Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).fillMaxHeight().background(on, CircleShape))
-                        }
-                    }
-                }
-            }
-        }
-        class Action(val icon: ImageVector, val label: String, val on: Boolean = false, val onClick: () -> Unit)
-        val actions = buildList {
-            add(Action(if (onWatchlist) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd, if (onWatchlist) "Saved" else "Watchlist", onWatchlist, onToggleWatchlist))
-            if (target != null && onChooseStream != null) add(Action(Icons.AutoMirrored.Rounded.List, "Streams") { onChooseStream(target.episode) })
-            if (target != null && onPlayOnTv != null) add(Action(Icons.Rounded.Tv, "Play on TV") { onPlayOnTv(target.episode) })
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-            actions.forEachIndexed { i, a ->
-                ToggleButton(
-                    colors = selectedColors(),
-                    checked = a.on,
-                    onCheckedChange = { a.onClick() },
-                    shapes = when {
-                        actions.size == 1 -> ToggleButtonDefaults.shapesFor(52.dp)
-                        i == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        i == actions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.weight(1f).height(52.dp),
-                ) {
-                    Icon(a.icon, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(a.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-}
-
-/** Year, runtime, age rating and seasons, as small pills. */
-@Composable
-internal fun FactPills(facts: List<String>, modifier: Modifier = Modifier) {
-    LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(facts.size) { i ->
-            Text(
-                facts[i],
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f), CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (target != null) MainButton(target.label, { onPlay(target.episode) }, Modifier.weight(1f, fill = false), Icons.Rounded.PlayArrow)
+        RoundButton(
+            if (onWatchlist) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
+            if (onWatchlist) "Remove from watchlist" else "Add to watchlist", onToggleWatchlist, on = onWatchlist,
+        )
+        if (target != null && onChooseStream != null) RoundButton(Icons.Rounded.Tune, "Choose quality", { onChooseStream(target.episode) })
+        if (target != null && onPlayOnTv != null) RoundButton(Icons.Rounded.Tv, "Play on TV", { onPlayOnTv(target.episode) })
     }
 }
 
@@ -204,7 +142,7 @@ internal fun FactPills(facts: List<String>, modifier: Modifier = Modifier) {
 internal fun RatingTile(source: String, value: String, accent: Color) {
     Column(
         Modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+            .background(veil(0.1f), RoundedCornerShape(20.dp))
             .widthIn(min = 72.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -213,17 +151,6 @@ internal fun RatingTile(source: String, value: String, accent: Color) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.size(8.dp).background(accent, CircleShape))
             Text(source, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-    }
-}
-
-/** Season picker: the current season is filled, and buttons change shape as they're pressed. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun SeasonPicker(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(labels.size) { i ->
-            ToggleButton(colors = selectedColors(), checked = i == selected, onCheckedChange = { onSelect(i) }, shapes = ToggleButtonDefaults.shapesFor(52.dp)) { Text(labels[i]) }
         }
     }
 }

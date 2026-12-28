@@ -1,15 +1,19 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalConfiguration
+import app.materialbox.ui.components.TitleFacts
+import app.materialbox.ui.components.Pick
+import app.materialbox.ui.melt
+import app.materialbox.ui.colourSource
+import app.materialbox.ui.LitBy
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.foundation.lazy.itemsIndexed
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.foundation.Image
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.Crossfade
-import app.materialbox.ui.rememberSoftArt
 import app.materialbox.player.Episodes
 import app.materialbox.data.live.LiveDevice
 import app.materialbox.ui.playOn
@@ -73,10 +77,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
@@ -93,7 +93,6 @@ import app.materialbox.ui.components.ErrorBox
 import app.materialbox.ui.components.UiState
 import app.materialbox.ui.components.TitleLogo
 import app.materialbox.ui.components.rememberTmdbArt
-import app.materialbox.ui.components.withHalo
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -155,6 +154,10 @@ fun DetailsScreen(
             if (point != null) { manualPick = manual; resumeAsk = episode to point } else go(details, episode, null, manual)
         }
     }
+    // Opened with a Play button somewhere else: start as soon as the page knows what to play.
+    LaunchedEffect(ready != null) {
+        if (ready != null && PlayOnOpen.take(initial.id)) playTarget(ready, resume, watched)?.let { startEpisode(ready, it.episode) }
+    }
     LaunchedEffect(vm) {
         vm.autoPlay.collect { (episode, option) ->
             val d = (vm.details.value as? UiState.Ready)?.data ?: return@collect
@@ -180,19 +183,18 @@ fun DetailsScreen(
     }
     val art = rememberTmdbArt(initial)
     val backdrop = ready?.background ?: initial.background ?: art?.backdrop ?: initial.poster
-    // The page takes its colours from the artwork, like the Home hero.
-    val seed = rememberArtworkSeed(backdrop)
+    LitBy(initial)
+    val seed = rememberArtworkSeed(initial.colourSource ?: backdrop)
 
     ArtworkTheme(seed) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
             val list = rememberLazyListState()
             val haze = rememberHazeState()
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().hazeSource(haze)) {
-                BlurredBackground(backdrop)
                 when (val s = state) {
                     UiState.Loading -> {
-                        Backdrop(initial, backdrop, logo = initial.logo ?: art?.logo, genres = initial.genres)
+                        TitleTop(initial, backdrop, initial.logo ?: art?.logo, emptyList(), listOfNotNull(initial.year, initial.genres.take(2).joinToString(", ").ifBlank { null }), initial.description)
                         LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp))
                     }
                     is UiState.Error -> ErrorBox(s, onRetry = vm::load)
@@ -253,6 +255,7 @@ fun DetailsScreen(
                 val season = ready.seasons.firstOrNull { it.number == actionsFor.season }?.episodes.orEmpty().sortedBy { it.number }
                 EpisodeActionsSheet(
                     title = Episodes.label(ready, actionsFor) + " · " + actionsFor.title,
+                    about = actionsFor.overview,
                     marks = episodeMarks(actionsFor, season, watched),
                     onMark = { vm.markEpisodes(ready, it) },
                     onDismiss = { episodeActions = null },
@@ -288,63 +291,39 @@ fun DetailsScreen(
     }
 }
 
-/** Large artwork with the title logo and genres, fading into the page. */
+/** The artwork melting into the page, with the title, the facts and what it's about on the left. */
 @Composable
-private fun Backdrop(item: MediaItem, backdrop: String?, logo: String?, genres: List<String>) {
-    Box(Modifier.fillMaxWidth().height(460.dp)) {
-        AsyncImage(
-            model = backdrop,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                // Fade the artwork's own alpha towards the bottom so it melts into the blurred
-                // page background, with no visible edge.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.Black,
-                            0.55f to Color.Black,
-                            1f to Color.Transparent,
-                        ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                },
-        )
-        // Darken the top for the status bar and back button.
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.4f),
-                    0.25f to Color.Transparent,
-                )
-            )
-        )
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+internal fun TitleTop(item: MediaItem, backdrop: String?, logo: String?, lit: List<String>, facts: List<String>, about: String?) {
+    val tall = (LocalConfiguration.current.screenHeightDp * 0.58f).dp.coerceIn(360.dp, 560.dp)
+    Box(Modifier.fillMaxWidth()) {
+        AsyncImage(backdrop, null, Modifier.fillMaxWidth().height(tall).melt(), contentScale = ContentScale.Crop)
+        // Shade for the clock.
+        Box(Modifier.fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background.copy(alpha = 0.5f), Color.Transparent))))
+        Column(Modifier.fillMaxWidth().heightIn(min = tall).padding(horizontal = 16.dp), verticalArrangement = Arrangement.Bottom) {
+            // At least this much of the picture stays clear, however long the words are.
+            Spacer(Modifier.height(tall * 0.62f))
             TitleLogo(
-                item = item,
-                logo = logo,
-                maxHeight = 110.dp,
-                textStyle = MaterialTheme.typography.displaySmall,
-                modifier = Modifier.fillMaxWidth(0.75f),
+                item, logo, maxHeight = 92.dp, textStyle = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Start,
+                alignment = Alignment.BottomStart, modifier = Modifier.widthIn(max = 270.dp),
             )
-            if (genres.isNotEmpty()) {
-                Text(
-                    genres.take(3).joinToString("  •  "),
-                    style = MaterialTheme.typography.titleSmall.withHalo(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            TitleFacts(lit, facts, Modifier.padding(top = 14.dp))
+            if (about != null) ExpandableText(about, Modifier.padding(top = 8.dp).widthIn(max = 600.dp))
         }
     }
 }
+
+/** Lets a Play button on another page open a title and start it. */
+object PlayOnOpen {
+    private var id: String? = null
+    fun ask(item: MediaItem) { id = item.id }
+    fun take(id: String) = (this.id == id).also { this.id = null }
+}
+
+/** Which part of the page is open, when it isn't a season. */
+private const val ABOUT = -1
+
+/** Episodes before the one you're on that stay visible. */
+private const val BEFORE = 2
 
 @Composable
 internal fun DetailsContent(
@@ -376,7 +355,13 @@ internal fun DetailsContent(
                 ?: details.seasons.indexOfFirst { it.number > 0 }.coerceAtLeast(0)
         )
     }
-    val season = details.seasons.getOrNull(seasonIndex)
+    val season = details.seasons.getOrNull(seasonIndex).takeIf { details.movie == null }
+    // A long season opens near the episode you're on, with the earlier ones a tap away.
+    var fromStart by rememberSaveable(details.item.id, seasonIndex) { mutableStateOf(false) }
+    val episodes = season?.episodes.orEmpty()
+    val at = episodes.indexOfFirst { it.videoId == resume?.videoId }
+    val earlier = if (fromStart || at <= BEFORE + 1) 0 else at - BEFORE
+    val target = playTarget(details, resume, watched)
     fun openTrailer(t: Trailer) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.url)))
@@ -390,34 +375,63 @@ internal fun DetailsContent(
         contentPadding = PaddingValues(bottom = 32.dp),
         modifier = Modifier.fillMaxSize().navigationBarsPadding(),
     ) {
-        item { Backdrop(details.item, backdrop, logo, details.genres) }
-
-        item {
+        val seasons = details.seasons.count { it.number > 0 }.takeIf { details.movie == null && it > 1 }
+        // MDBList's IMDb score replaces the addon's when both exist.
+        val imdb = ratings.firstOrNull { it.source == "IMDb" } ?: details.rating?.let { ScoreRating("IMDb", it, 0xFFF5C518) }
+        item(key = "top") {
+            TitleTop(
+                details.item, backdrop, logo,
+                lit = listOfNotNull(target?.left),
+                facts = listOfNotNull(
+                    details.year, seasons?.let { "$it seasons" } ?: details.runtime, imdb?.let { "IMDb ${it.value}" },
+                    details.genres.take(2).joinToString(", ").ifBlank { null },
+                ),
+                about = details.description ?: extra.overview,
+            )
+        }
+        item(key = "actions") {
             DetailsActions(
-                target = playTarget(details, resume, watched),
+                target = target,
                 onWatchlist = onWatchlist,
                 onPlay = onEpisode,
                 onToggleWatchlist = onToggleWatchlist,
                 onChooseStream = onChooseStream,
                 onPlayOnTv = onPlayOnTv,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 18.dp),
             )
         }
 
-        // Year, runtime, certification, seasons; then ratings.
-        val seasons = details.seasons.count { it.number > 0 }.takeIf { details.movie == null && it > 1 }
-        val facts = listOfNotNull(details.year, details.runtime, extra.certification, seasons?.let { "$it seasons" })
-        if (facts.isNotEmpty()) item { FactPills(facts, Modifier.padding(top = 8.dp)) }
-        val scores = buildList {
-            // MDBList's IMDb score replaces the addon's when both exist.
-            val imdb = ratings.firstOrNull { it.source == "IMDb" }
-            if (imdb != null) add(imdb) else details.rating?.let { add(ScoreRating("IMDb", it, 0xFFF5C518)) }
-            extra.tmdbScore?.let { add(ScoreRating("TMDB", "$it%", 0xFF01B4E4)) }
-            addAll(ratings.filter { it.source != "IMDb" })
+        if (season != null || seasonIndex == ABOUT) item(key = "seasons") {
+            LazyRow(
+                Modifier.padding(top = 26.dp, bottom = 10.dp),
+                state = rememberLazyListState(seasonIndex.coerceAtLeast(0)),
+                contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(details.seasons.size) { i ->
+                    Pick(if (details.seasons.size == 1) "Episodes" else details.seasons[i].label, i == seasonIndex, { seasonIndex = i })
+                }
+                item { Pick("Details", seasonIndex == ABOUT, { seasonIndex = ABOUT }) }
+            }
         }
+        if (season != null) {
+            if (earlier > 0) item(key = "earlier") {
+                TextButton({ fromStart = true }, Modifier.padding(horizontal = 8.dp)) { Text("Show $earlier earlier episodes") }
+            }
+            items(episodes.drop(earlier), key = { it.videoId }) { ep ->
+                val entry = resume?.takeIf { it.videoId == ep.videoId }
+                EpisodeLine(
+                    ep, entry, watched = ep.videoId in watched, downloaded = ep.videoId in downloaded, next = ep.videoId == target?.episode?.videoId,
+                    runtime = details.runtime, onClick = { onEpisode(ep) }, onLongClick = { onToggleWatched(ep) },
+                    onDownload = { (onChooseStream ?: onEpisode)(ep) },
+                )
+            }
+            return@LazyColumn
+        }
+
+        val scores = listOfNotNull(imdb, extra.tmdbScore?.let { ScoreRating("TMDB", "$it%", 0xFF01B4E4) }) + ratings.filter { it.source != "IMDb" }
         if (scores.isNotEmpty()) item {
             LazyRow(
-                Modifier.padding(top = 12.dp, bottom = 4.dp),
+                Modifier.padding(top = 20.dp, bottom = 4.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) { items(scores.size) { i -> scores[i].let { RatingTile(it.source, it.value, Color(it.accent)) } } }
@@ -445,41 +459,6 @@ internal fun DetailsContent(
             item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     creditLines.forEach { (label, names) -> LabelValue(label, names.take(3).joinToString()) }
-                }
-            }
-        }
-
-        (details.description ?: extra.overview)?.let { description ->
-            item { ExpandableText(description, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
-        }
-
-        // Episodes, as a horizontal shelf per season.
-        if (details.movie == null && season != null) {
-            if (details.seasons.size > 1) {
-                item { SeasonPicker(details.seasons.map { it.label }, seasonIndex, { seasonIndex = it }, Modifier.padding(top = 20.dp, bottom = 4.dp)) }
-            } else {
-                item { SectionHeader("Episodes") }
-            }
-            item(key = "episodes-${season.number}") {
-                val listState = rememberLazyListState(
-                    initialFirstVisibleItemIndex = season.episodes.indexOfFirst { it.videoId == resume?.videoId }.coerceAtLeast(0)
-                )
-                LazyRow(
-                    state = listState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(season.episodes, key = { it.videoId }) { ep ->
-                        EpisodeCard(
-                            episode = ep,
-                            label = Episodes.label(details, ep),
-                            progress = resume?.takeIf { it.videoId == ep.videoId }?.progress,
-                            watched = ep.videoId in watched,
-                            downloaded = ep.videoId in downloaded,
-                            onClick = { onEpisode(ep) },
-                            onLongClick = { onToggleWatched(ep) },
-                        )
-                    }
                 }
             }
         }
@@ -529,43 +508,14 @@ internal fun DetailsContent(
             }
         }
 
-        if (extra.facts.isNotEmpty()) {
+        if (extra.facts.isNotEmpty() || extra.certification != null) {
             item { SectionHeader(if (details.movie != null) "Movie details" else "Show details") }
             item {
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    extra.facts.forEach { (label, value) -> LabelValue(label, value) }
+                    (listOfNotNull(extra.certification?.let { "Rated" to it }) + extra.facts).forEach { (label, value) -> LabelValue(label, value) }
                 }
             }
         }
-    }
-}
-
-/**
- * Page background: the artwork heavily blurred and dimmed with the page colour (Nuvio-style).
- * The scrim keeps text readable in both modes.
- */
-@Composable
-private fun BlurredBackground(backdrop: String?) {
-    val bg = MaterialTheme.colorScheme.background
-    val art = rememberSoftArt(backdrop)
-    Box(Modifier.fillMaxSize()) {
-        Crossfade(art, animationSpec = tween(400), label = "background") { image ->
-            if (image != null) Image(
-                image, null,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.High,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to bg.copy(alpha = 0.55f),
-                    0.5f to bg.copy(alpha = 0.72f),
-                    1f to bg.copy(alpha = 0.85f),
-                )
-            )
-        )
     }
 }
 

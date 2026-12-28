@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w400dp-h800dp-mdpi")
 class PageSlidesTest {
+    private val light = PageLight()
     @get:Rule val compose = createComposeRule()
 
     private lateinit var nav: NavHostController
@@ -41,8 +42,8 @@ class PageSlidesTest {
             MaterialTheme {
                 NavHost(nav, "home", enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit,
                     predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
-                    composable("home") { Page(slides, tab = "home") { Box(Modifier.fillMaxSize().testTag("home")) } }
-                    composable("details") { Page(slides) { Box(Modifier.fillMaxSize().testTag("details")) } }
+                    composable("home") { Page(slides, light, tab = "home") { Box(Modifier.fillMaxSize().testTag("home")) } }
+                    composable("details") { Page(slides, light) { Box(Modifier.fillMaxSize().testTag("details")) } }
                 }
             }
         }

@@ -2,43 +2,48 @@
 
 package app.materialbox.player
 
-import dev.chrisbanes.haze.blur.HazeBlurStyle
+import kotlin.math.roundToInt
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.State
+import app.materialbox.ui.clock
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.CastConnected
-import app.materialbox.ui.rememberOtherDevices
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.foundation.layout.height
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.ClosedCaption
-import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.blur.materials.HazeMaterials
-import androidx.compose.ui.draw.blur
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.draw.clip
@@ -69,10 +74,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -88,40 +91,61 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.materialbox.data.PlayerEngine
-import app.materialbox.ui.LocalAppContainer
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.semantics.Role
 
-/** Frosted glass over the video (blurs what's underneath; tinted so it reads even when it can't blur). */
+/** A dark pane over the video: see-through black, or [frost] where there's a blurred copy of the picture for it. */
 @Composable
-internal fun Modifier.glass(haze: HazeState, shape: Shape, style: HazeBlurStyle = HazeMaterials.ultraThin(Color.Black)): Modifier = this
-    .clip(shape)
-    .hazeBlur(HazeInput.Sources(haze), style)
-    .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-
-@Composable
-internal fun GlassIconButton(
-    haze: HazeState,
-    onClick: () -> Unit,
-    size: Dp = 48.dp,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        Modifier.size(size).glass(haze, CircleShape).clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { CompositionLocalProvider(LocalContentColor provides Color.White) { content() } }
+internal fun Modifier.pane(shape: Shape, frost: State<ImageBitmap?>? = null): Modifier {
+    var at by remember { mutableStateOf(Offset.Zero) }
+    var screen by remember { mutableStateOf(Size.Zero) }
+    return onGloballyPositioned { c ->
+        if (frost == null) return@onGloballyPositioned
+        at = c.positionInRoot(); screen = c.findRootCoordinates().size.toSize()
+    }.clip(shape).drawBehind {
+        val copy = frost?.value
+        if (copy == null) drawRect(Color.Black.copy(alpha = 0.5f)) else {
+            drawImage(copy, dstOffset = IntOffset(-at.x.roundToInt(), -at.y.roundToInt()), dstSize = IntSize(screen.width.roundToInt(), screen.height.roundToInt()), filterQuality = FilterQuality.High)
+            drawRect(Color.Black.copy(alpha = 0.42f))
+        }
+    }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** A round button on the video. The one that matters is white. */
+@Composable
+internal fun VideoButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    main: Boolean = false,
+    on: Boolean = false,
+    busy: Boolean = false,
+    size: Dp = 52.dp,
+) {
+    val lit = main || on
+    Box(
+        modifier.size(size).clip(CircleShape).background(if (lit) Color.White else Color.White.copy(alpha = 0.16f)).clickable(enabled = !busy, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) @OptIn(ExperimentalMaterial3ExpressiveApi::class) LoadingIndicator(Modifier.size(size * 0.6f), color = Color.White)
+        else Icon(icon, label, Modifier.size(size * if (main) 0.58f else 0.46f), tint = if (lit) Color.Black else Color.White)
+    }
+}
+
+/**
+ * The controls, as on the TV: what's playing at the bottom left, one fine line in the show's colour, and one row of buttons.
+ * The picture stays clear above them.
+ */
 @Composable
 internal fun Controls(
     title: String,
-    subtitle: String,
-    engine: PlayerEngine,
+    episode: String?,
+    label: String,
+    logo: @Composable () -> Unit,
     state: PlaybackState,
-    speed: Float,
-    sleepActive: Boolean,
-    haze: HazeState,
+    glow: Color,
+    /** Something in "More" is on: another speed, a sleep timer or a room. */
+    moreOn: Boolean,
     /** Shrinks to the mini-player. */
     onMinimise: () -> Unit,
     /** Opens the title's own page. */
@@ -137,148 +161,64 @@ internal fun Controls(
     onSeekBy: (Long) -> Unit,
     onOpen: (Sheet) -> Unit,
 ) {
-    // Equal margins left and right (the larger of the two cutout insets) so the controls stay
-    // centred over the video instead of shifting away from the camera side.
-    val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val safe = WindowInsets.safeDrawing
-    val side = with(density) { maxOf(safe.getLeft(density, direction), safe.getRight(density, direction)).toDp() }
-
     Box(
         Modifier
             .fillMaxSize()
-            // Shade only the top and bottom edges; the picture stays visible in the middle.
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.55f),
-                    0.28f to Color.Transparent,
-                    0.62f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.6f),
-                )
-            )
-            .windowInsetsPadding(safe.only(WindowInsetsSides.Vertical)).padding(horizontal = side)
+            // Shade only where the controls are.
+            .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.45f), 0.25f to Color.Transparent, 0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f)))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)).padding(horizontal = videoSide())
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).align(Alignment.TopStart),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            GlassIconButton(haze, onMinimise) { Icon(Icons.Rounded.ExpandMore, "Minimise") }
-            Column(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Open its page", onClick = onTitle).padding(horizontal = 8.dp, vertical = 4.dp)) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
-            }
-            // One glass pill for the player switch and track pickers.
-            Row(
-                Modifier.height(48.dp).glass(haze, CircleShape).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        VideoButton(Icons.Rounded.ExpandMore, "Minimise", onMinimise, Modifier.padding(top = 14.dp), size = 46.dp)
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp)) {
+            Column(
+                Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Open its page", role = Role.Button, onClick = onTitle)
+                    .semantics { contentDescription = title }.padding(vertical = 4.dp),
             ) {
-                Row(
-                    Modifier.clip(CircleShape).clickable { onOpen(Sheet.ENGINE) }.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Rounded.SwapHoriz, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Text(engine.label, color = Color.White, style = MaterialTheme.typography.labelLarge)
-                }
-                Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.2f)))
-                IconButton(onClick = { onOpen(Sheet.AUDIO) }) { Icon(Icons.Rounded.RecordVoiceOver, "Audio language", tint = Color.White) }
-                IconButton(onClick = { onOpen(Sheet.SUBTITLES) }) { Icon(Icons.Rounded.ClosedCaption, "Subtitles", tint = Color.White) }
-                if (speed != 1f) {
-                    Text(
-                        speedLabel(speed),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(CircleShape).clickable { onOpen(Sheet.SPEED) }.padding(horizontal = 10.dp, vertical = 12.dp),
-                    )
-                } else {
-                    IconButton(onClick = { onOpen(Sheet.SPEED) }) { Icon(Icons.Rounded.Speed, "Playback speed", tint = Color.White) }
-                }
-                IconButton(onClick = { onOpen(Sheet.SLEEP) }) {
-                    Icon(
-                        Icons.Rounded.Bedtime,
-                        if (sleepActive) "Sleep timer on" else "Sleep timer",
-                        tint = if (sleepActive) MaterialTheme.colorScheme.primary else Color.White,
-                    )
-                }
-                val inRoom = LocalAppContainer.current.live.room.collectAsStateWithLifecycle().value != null
-                IconButton(onClick = { onOpen(Sheet.TOGETHER) }) {
-                    Icon(
-                        Icons.Rounded.Groups,
-                        if (inRoom) "Watch Together (in a room)" else "Watch Together",
-                        tint = if (inRoom) MaterialTheme.colorScheme.primary else Color.White,
-                    )
-                }
-                if (rememberOtherDevices().isNotEmpty()) {
-                    IconButton(onClick = { onOpen(Sheet.PLAY_ON) }) {
-                        Icon(Icons.Rounded.CastConnected, "Switch device", tint = Color.White)
-                    }
+                logo()
+                if (episode != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(episode, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(label, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.padding(start = 14.dp))
                 }
             }
-        }
-
-        Row(
-            Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GlassIconButton(haze, { onSeekBy(-10_000) }, size = 60.dp) {
-                Icon(Icons.Rounded.Replay10, "Back 10 seconds", modifier = Modifier.size(30.dp))
+            SeekLine(state.positionMs, state.durationMs, glow, onSeek, Modifier.padding(vertical = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                VideoButton(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Pause" else "Play", onTogglePlay, main = true)
+                VideoButton(Icons.Rounded.Replay10, "Back 10 seconds", { onSeekBy(-10_000) })
+                VideoButton(Icons.Rounded.Forward10, "Forward 10 seconds", { onSeekBy(10_000) })
+                if (onNext != null) VideoButton(Icons.Rounded.SkipNext, "Next episode", onNext, busy = findingNext)
+                Spacer(Modifier.weight(1f))
+                VideoButton(Icons.Rounded.ClosedCaption, "Subtitles", { onOpen(Sheet.SUBTITLES) })
+                VideoButton(Icons.Rounded.GraphicEq, "Audio language", { onOpen(Sheet.AUDIO) })
+                if (onEpisodes != null) VideoButton(Icons.AutoMirrored.Rounded.FormatListBulleted, "Episodes", onEpisodes)
+                VideoButton(Icons.Rounded.MoreHoriz, "More", { onOpen(Sheet.MORE) }, on = moreOn)
             }
-            GlassIconButton(haze, onTogglePlay, size = 84.dp) {
-                AnimatedContent(state.isPlaying, label = "playPause") { playing ->
-                    Icon(
-                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (playing) "Pause" else "Play",
-                        modifier = Modifier.size(44.dp),
-                    )
-                }
-            }
-            GlassIconButton(haze, { onSeekBy(10_000) }, size = 60.dp) {
-                Icon(Icons.Rounded.Forward10, "Forward 10 seconds", modifier = Modifier.size(30.dp))
-            }
-        }
-
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            GlassSeekBar(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                haze = haze,
-                onSeek = onSeek,
-                modifier = Modifier.weight(1f),
-            )
-            if (onNext != null) IconButton(onClick = onNext, enabled = !findingNext) {
-                if (findingNext) LoadingIndicator(Modifier.size(28.dp), color = Color.White)
-                else Icon(Icons.Rounded.SkipNext, "Next episode", tint = Color.White)
-            }
-            if (onEpisodes != null) IconButton(onClick = onEpisodes) { Icon(Icons.Rounded.VideoLibrary, "Episodes", tint = Color.White) }
         }
     }
 }
 
-/**
- * Apple Music-style scrubber: a thick frosted bar (blurring the picture under it) with a solid fill,
- * no thumb. It thickens while dragged; elapsed time sits left and time remaining right.
- */
+/** The same margin on both sides, clear of the camera, so everything stays centred over the video. */
 @Composable
-private fun GlassSeekBar(positionMs: Long, durationMs: Long, haze: HazeState, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
+internal fun videoSide(): Dp {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val safe = WindowInsets.safeDrawing
+    return with(density) { maxOf(safe.getLeft(density, direction), safe.getRight(density, direction)).toDp() }.coerceAtLeast(28.dp)
+}
+
+/** A fine line with the time on either side. It thickens under the finger, and the video moves once you let go. */
+@Composable
+internal fun SeekLine(positionMs: Long, durationMs: Long, glow: Color, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
     val duration = durationMs.coerceAtLeast(1)
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     val fraction = if (dragging) dragFraction else (positionMs.toFloat() / duration).coerceIn(0f, 1f)
-    val barHeight by animateDpAsState(if (dragging) 16.dp else 10.dp, label = "seekHeight")
+    val thick by animateDpAsState(if (dragging) 9.dp else 5.dp, label = "line")
     val shownMs = (fraction * duration).toLong()
-
-    Column(modifier) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(36.dp)
+    val times = MaterialTheme.typography.labelLarge.clock()
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(formatTime(shownMs), color = Color.White.copy(alpha = 0.8f), style = times)
+        Spacer(
+            Modifier.weight(1f).height(40.dp)
                 .pointerInput(duration) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -292,24 +232,15 @@ private fun GlassSeekBar(positionMs: Long, durationMs: Long, haze: HazeState, on
                         onSeek((dragFraction * duration).toLong())
                         dragging = false
                     }
+                }
+                .drawBehind {
+                    val h = thick.toPx(); val y = (size.height - h) / 2; val r = CornerRadius(h / 2)
+                    drawRoundRect(Color.White.copy(alpha = 0.26f), Offset(0f, y), Size(size.width, h), r)
+                    drawRoundRect(glow, Offset(0f, y), Size(size.width * fraction, h), r)
+                    drawCircle(Color.White, h * 1.6f, Offset((size.width * fraction).coerceIn(h * 1.6f, size.width - h * 1.6f), size.height / 2))
                 },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.fillMaxWidth().height(barHeight).glass(haze, CircleShape)) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(fraction)
-                        .background(Color.White.copy(alpha = if (dragging) 1f else 0.92f), CircleShape)
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-            val timeStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-            Text(formatTime(shownMs), color = Color.White.copy(alpha = 0.85f), style = timeStyle)
-            Spacer(Modifier.weight(1f))
-            Text("-" + formatTime((durationMs - shownMs).coerceAtLeast(0)), color = Color.White.copy(alpha = 0.85f), style = timeStyle)
-        }
+        )
+        Text("-" + formatTime((durationMs - shownMs).coerceAtLeast(0)), color = Color.White.copy(alpha = 0.8f), style = times)
     }
 }
 
@@ -354,7 +285,7 @@ internal fun formatTime(ms: Long): String {
 /** Offers the next episode from the credits on. Glass, tinted enough to read over a bright picture. */
 @Composable
 internal fun UpNextCard(
-    haze: HazeState,
+    frost: State<ImageBitmap?>?,
     episode: EpisodeItem?,
     label: String?,
     loading: Boolean,
@@ -365,7 +296,7 @@ internal fun UpNextCard(
 ) {
     if (episode == null) return
     CompositionLocalProvider(LocalContentColor provides Color.White) {
-        Column(Modifier.width(320.dp).glass(haze, MaterialTheme.shapes.large, HazeMaterials.thin(Color.Black)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.width(320.dp).pane(MaterialTheme.shapes.large, frost).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 episode.thumbnail?.let {
                     AsyncImage(
@@ -389,7 +320,7 @@ internal fun UpNextCard(
                         modifier = Modifier.weight(1f),
                     )
                     loading -> Text("Finding a stream…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    else -> Button(onClick = onPlay, modifier = Modifier.weight(1f)) {
+                    else -> Button(onClick = onPlay, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text(if (countdown != null) "Play in $countdown" else "Play now")

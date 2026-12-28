@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.ui.LocalPageLight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
@@ -77,7 +78,7 @@ import app.materialbox.player.PlaybackLauncher
 
 @Composable
 fun TvSearch(onOpen: (MediaItem) -> Unit) {
-    val light = LocalTvLight.current
+    val light = LocalPageLight.current
     val container = LocalAppContainer.current
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<HomeRow>?>(null) }
@@ -172,7 +173,7 @@ fun TvSearch(onOpen: (MediaItem) -> Unit) {
 
 @Composable
 fun TvLibrary(onOpen: (MediaItem) -> Unit) {
-    val light = LocalTvLight.current
+    val light = LocalPageLight.current
     val container = LocalAppContainer.current
     val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val hidden by container.library.continueHidden.collectAsStateWithLifecycle(initialValue = emptySet())

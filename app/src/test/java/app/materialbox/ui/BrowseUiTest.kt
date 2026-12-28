@@ -18,12 +18,14 @@ import app.materialbox.ui.screens.SettingsScreen
 import app.materialbox.ui.screens.SettingsCategory
 import app.materialbox.ui.screens.LibraryScreen
 import app.materialbox.ui.components.ScreenTitle
-import app.materialbox.ui.components.HeroPager
+import app.materialbox.ui.components.Deck
+import app.materialbox.ui.components.deckOf
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.Icons
@@ -62,7 +64,6 @@ import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
-import app.materialbox.ui.components.ContinueCard
 import app.materialbox.ui.components.MediaRow
 import app.materialbox.ui.screens.BrowsePage
 import coil3.ImageLoader
@@ -122,7 +123,7 @@ class BrowseUiTest {
                 MaterialBoxTheme(ThemeMode.DARK) {
                     Surface {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ContinueCard(entry, onOpen = { opened = "card" }, onPlay = { played = true }, onLongClick = { menu = true })
+                            Deck(deckOf(listOf(entry), items.drop(1).take(3)), onOpen = { opened = it.id }, onPlay = { played = true }, onMore = { menu = true })
                             MediaRow(HomeRow("Popular", items), { opened = it.id }, ranked = true)
                             MediaRow(HomeRow("New this week", items), { opened = it.id })
                         }
@@ -132,7 +133,7 @@ class BrowseUiTest {
         }
         compose.waitForIdle()
         shot("home-rows")
-        compose.onNodeWithText("S1 · E3  ·  14 min left").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("Continue The Apothecary Diaries").performTouchInput { longClick() }
         assertEquals(true, menu)
         compose.onNodeWithContentDescription("Continue The Apothecary Diaries").performClick()
         assertEquals(true, played)
@@ -149,7 +150,7 @@ class BrowseUiTest {
                         BrowsePage(
                             listOf("frieren", "one piece"), HomeRow("Popular now", items.take(10)),
                             listOf("Action", "Comedy", "Drama", "Fantasy", "Horror", "Romance", "Science fiction", "Sports", "Mystery"),
-                            80.dp, {}, {}, {}, { genre = it }, {},
+                            emptyMap(), 80.dp, {}, {}, {}, { genre = it }, {},
                         )
                     }
                 }
@@ -169,7 +170,7 @@ class BrowseUiTest {
             app.container.library.record(WatchEntry(items[0], "v", "S1 · E3", 600_000, 1_440_000, 1L))
             items.drop(1).forEach { app.container.library.setWatchlisted(it, true) }
         }
-        val nav = listOf("Home" to Icons.Rounded.Home, "Library" to Icons.Rounded.VideoLibrary, "Settings" to Icons.Rounded.Settings).map { (n, i) -> NavBarItem(n, i, i) }
+        val nav = listOf("Home" to Icons.Rounded.Home, "Search" to Icons.Rounded.Search, "Library" to Icons.Rounded.VideoLibrary, "Settings" to Icons.Rounded.Settings).map { (n, i) -> NavBarItem(n, i, i) }
         val room = PaddingValues(bottom = 90.dp)
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides app.container) {
@@ -180,8 +181,7 @@ class BrowseUiTest {
                             Box(Modifier.fillMaxSize().hazeSource(haze)) {
                                 when (tab.intValue) {
                                     0 -> Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                                        HeroPager(items.take(3).map { it.copy(rating = "8.6", runtime = "24min") }, {}, Modifier.height(430.dp))
-                                        ContinueCard(WatchEntry(items[0], "v", "S1 · E3", 600_000, 1_440_000, 1L), {}, {}, Modifier.padding(start = 16.dp))
+                                        Deck(deckOf(listOf(WatchEntry(items[0], "v", "S1 · E3", 600_000, 1_440_000, 1L)), items.take(3)), {}, {}, {})
                                         MediaRow(HomeRow("New this week", items), {})
                                     }
                                     1 -> Column(Modifier.statusBarsPadding()) {
@@ -189,7 +189,7 @@ class BrowseUiTest {
                                         BrowsePage(
                                             listOf("frieren", "one piece"), HomeRow("Popular now", items.take(10)),
                                             listOf("Action", "Comedy", "Drama", "Fantasy", "Horror", "Romance", "Science fiction", "Sports", "Mystery"),
-                                            80.dp, {}, {}, {}, {}, {},
+                                            emptyMap(), 80.dp, {}, {}, {}, {}, {},
                                         )
                                     }
                                     2 -> LibraryScreen(room, {}, {})
@@ -197,7 +197,7 @@ class BrowseUiTest {
                                     else -> SettingsScreen(room, SettingsCategory.PLAYBACK)
                                 }
                             }
-                            FloatingNavBar(nav, listOf(0, -1, 1, 2, 2)[tab.intValue], {}, tab.intValue == 1, {}, haze, Modifier.align(Alignment.BottomCenter))
+                            FloatingNavBar(nav, listOf(0, 1, 2, 3, 3)[tab.intValue], {}, haze, Modifier.align(Alignment.BottomCenter))
                         }
                     }
                 }
@@ -239,7 +239,7 @@ class BrowseUiTest {
                         when (page.intValue) {
                             0 -> ForYouPage(saved, SuggestionsRepository.Status.Idle, PaddingValues(), {}, {}, {}, { declined = it.title })
                             1 -> LazyColumn(Modifier.statusBarsPadding(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                                item { ContinueCard(WatchEntry(items[0], "v", "S1 · E3", 600_000, 1_440_000, 1L), {}, {}, Modifier.padding(start = 16.dp)) }
+                                item { ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) }
                                 suggestionRows(saved, SuggestionsRepository.Status.Idle, {}) { more = true }
                             }
                             2 -> Column(Modifier.statusBarsPadding()) {
@@ -260,6 +260,8 @@ class BrowseUiTest {
         compose.onNodeWithText("For you").performClick()
         assertEquals(true, more)
         compose.runOnIdle { page.intValue = 0 }
+        compose.onNodeWithContentDescription("Show Dandadan").performClick()
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Not interested in Dandadan").performClick()
         assertEquals("Dandadan", declined)
     }

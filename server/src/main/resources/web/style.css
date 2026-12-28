@@ -1,3 +1,6 @@
+@font-face { font-family: "MB Round"; src: url(watch/mb_round_regular.woff2); font-weight: 400; font-display: swap; }
+@font-face { font-family: "MB Round"; src: url(watch/mb_round_semibold.woff2); font-weight: 500 600; font-display: swap; }
+@font-face { font-family: "MB Round"; src: url(watch/mb_round_bold.woff2); font-weight: 700; font-display: swap; }
 /* MaterialBox web: Material 3 Expressive look, light and dark. */
 :root {
   --bg: #fdf8ff;
@@ -44,7 +47,7 @@ html, body { margin: 0; }
 body {
   background: var(--bg);
   color: var(--on-bg);
-  font: 16px/1.5 "Google Sans Flex", "Google Sans", Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 16px/1.5 "MB Round", Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 main { max-width: 960px; margin: 0 auto; padding: 24px 16px 96px; }

@@ -1,5 +1,24 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import app.materialbox.ui.components.RoundButton
+import app.materialbox.ui.components.Pick
+import app.materialbox.ui.components.MainButton
+import app.materialbox.ui.veil
+import app.materialbox.data.QualityDial
+import app.materialbox.data.DialStep
 import androidx.compose.foundation.shape.CircleShape
 import app.materialbox.ui.GlassSheet
 import androidx.compose.material3.TextButton
@@ -21,7 +40,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -59,6 +77,8 @@ internal fun StreamPickerSheet(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        // The full list instead of the dial.
+        var files by remember { mutableStateOf(false) }
         when (val s = sheet.state) {
             UiState.Loading -> Column(
                 Modifier.fillMaxWidth().height(200.dp),
@@ -71,20 +91,25 @@ internal fun StreamPickerSheet(
             is UiState.Error -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(s.title, style = MaterialTheme.typography.titleMedium)
                 Text(s.message, style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = onRetry, modifier = Modifier.padding(top = 8.dp)) { Text("Try again") }
+                MainButton("Try again", onRetry, Modifier.padding(top = 8.dp), height = 48.dp)
             }
             is UiState.Ready -> {
                 val result = s.data
+                val steps = remember(result.options) { QualityDial.of(result.options) }
                 when {
                     sheet.noAddons -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Add an addon that provides streams in Settings to watch this.")
-                        Button(onClick = onOpenSettings) { Text("Open settings") }
+                        MainButton("Open settings", onOpenSettings, height = 48.dp)
                     }
                     result.options.isEmpty() && sheet.hidden == 0 -> Text(
                         "No playable streams found. MaterialBox plays direct links, so make sure your addon has a debrid " +
                             "service or other direct source configured." +
                             if (result.failedAddons.isNotEmpty()) "\n\nNot reachable: ${result.failedAddons.joinToString()}." else "",
                         modifier = Modifier.padding(24.dp),
+                    )
+                    !files && steps.isNotEmpty() -> Dial(
+                        steps, sheet.best, result.options.size, sheet.noMatch,
+                        onFiles = { files = true }, onChoose = onChoose, onDownload = onDownload,
                     )
                     else -> {
                         if (sheet.noMatch || sheet.hidden > 0) {
@@ -137,6 +162,63 @@ internal fun StreamPickerSheet(
     }
 }
 
+/** Choose how good, not which file. The file it would play is named under it. */
+@Composable
+private fun Dial(
+    steps: List<DialStep>,
+    best: StreamOption?,
+    count: Int,
+    noMatch: Boolean,
+    onFiles: () -> Unit,
+    onChoose: (StreamOption) -> Unit,
+    onDownload: (StreamOption) -> Unit,
+) {
+    val usual = remember(steps, best) { QualityDial.indexOf(steps, best) }
+    var on by remember(steps) { mutableIntStateOf(usual) }
+    val haptics = LocalHapticFeedback.current
+    // One-tap play's own pick, where it's in this step.
+    val pick = if (on == usual && best != null) best else steps[on].pick
+    val info = remember(pick) { StreamInfo.of(pick) }
+    val size = info.tags.lastOrNull()?.takeIf { it.endsWith("GB") || it.endsWith("MB") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+        Text(
+            if (noMatch) "Nothing fits your filters. Which quality?" else "Which quality?",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            steps.forEachIndexed { i, step ->
+                val lit = i == on
+                val grow by animateFloatAsState(if (lit) 1.45f else 1f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "grow")
+                val fill by animateColorAsState(if (lit) MaterialTheme.colorScheme.onSurface else veil(0.1f), label = "fill")
+                val ink = if (lit) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
+                Column(
+                    Modifier
+                        .weight(grow).height(104.dp).clip(RoundedCornerShape(28.dp)).background(fill)
+                        .clickable(role = Role.RadioButton) { if (!lit) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); on = i }
+                        .semantics(mergeDescendants = true) { selected = lit },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(step.name, style = if (lit && steps.size < 5) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium, color = ink, maxLines = 1, softWrap = false)
+                    Text(step.word, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.65f), maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 5.dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 22.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                val facts = info.tags.filter { it != size }
+                Text(facts.joinToString(", ").ifBlank { info.title ?: pick.label }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val under = listOfNotNull(size, info.bitrate, info.audioFlags.takeIf { it.isNotEmpty() }?.joinToString(" ")).joinToString(" · ")
+                if (under.isNotEmpty()) Text(under, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            }
+            Pick(if (count > 1) "All $count files" else "File details", false, onFiles)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MainButton("Play", { onChoose(pick) }, Modifier.weight(1f), Icons.Rounded.PlayArrow, height = 60.dp)
+            if (pick.addonName != Downloads.SOURCE && Downloads.canDownload(pick)) RoundButton(Icons.Rounded.Download, "Download", { onDownload(pick) }, size = 60.dp)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StreamRow(option: StreamOption, showAddon: Boolean, isBest: Boolean, onClick: () -> Unit, onDownload: (() -> Unit)?) {
@@ -146,7 +228,7 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, isBest: Boolean,
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         // See-through, so the glass behind it shows.
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isBest) 0.9f else 0.55f),
+        color = veil(if (isBest) 0.17f else 0.08f),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -159,9 +241,9 @@ private fun StreamRow(option: StreamOption, showAddon: Boolean, isBest: Boolean,
                             it,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier
-                                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface, CircleShape)
                                 .padding(horizontal = 10.dp, vertical = 2.dp),
                         )
                     }

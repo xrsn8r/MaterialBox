@@ -2,6 +2,13 @@
 
 package app.materialbox.ui
 
+import kotlinx.coroutines.CoroutineScope
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.Stable
+import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -61,7 +68,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.materialbox.data.sync.SyncManager.PinResult
@@ -70,6 +76,81 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val PIN_LENGTH = 4
+
+/** The digits typed so far and what came of them. */
+@Stable
+internal class PinPad(
+    private val profile: SyncProfile,
+    private val scope: CoroutineScope,
+    private val haptics: HapticFeedback,
+    private val isCurrent: () -> Boolean,
+    private val check: suspend (String) -> PinResult,
+    private val onUnlocked: () -> Unit,
+) {
+    var pin by mutableStateOf("")
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    var wrong by mutableStateOf(false)
+        private set
+    private var checking by mutableStateOf(false)
+    private var unlocked = false
+    val shake = Animatable(0f)
+    val canDelete get() = pin.isNotEmpty() && !checking
+
+    fun askBiometric(context: Context) = Biometrics.prompt(
+        context,
+        title = "Unlock ${possessive(profile.name)} profile",
+        onFailed = { err -> if (err != null) message = err },
+    ) { unlock() }
+
+    fun delete() { pin = pin.dropLast(1) }
+
+    fun press(d: String) {
+        if (checking || unlocked || pin.length >= PIN_LENGTH) return
+        pin += d
+        message = null
+        if (pin.length < PIN_LENGTH) return
+        checking = true
+        scope.launch {
+            when (check(pin)) {
+                PinResult.OK -> { unlock(); return@launch }
+                PinResult.OFFLINE -> {
+                    // The phone was already using this profile, so it stays usable offline.
+                    if (isCurrent()) { unlock(); return@launch }
+                    message = "Can't check the PIN without a connection"
+                }
+                PinResult.TOO_MANY -> message = "Too many tries. Wait a minute."
+                PinResult.WRONG -> {
+                    message = "Wrong PIN"
+                    wrong = true
+                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                    for (x in listOf(22f, -18f, 13f, -8f, 0f)) shake.animateTo(x, spring(stiffness = 2500f))
+                }
+            }
+            pin = ""
+            wrong = false
+            checking = false
+        }
+    }
+
+    private fun unlock() {
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        message = null
+        unlocked = true
+        onUnlocked()
+    }
+}
+
+@Composable
+internal fun rememberPinPad(profile: SyncProfile, isCurrent: Boolean, check: suspend (String) -> PinResult, onUnlocked: () -> Unit): PinPad {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val current by rememberUpdatedState(isCurrent)
+    val checkNow by rememberUpdatedState(check)
+    val open by rememberUpdatedState(onUnlocked)
+    return remember(profile.id) { PinPad(profile, scope, haptics, { current }, { checkNow(it) }) { open() } }
+}
 
 /** Asks for a locked profile's PIN: who it is, four dots and the keys, over its colour's haze. */
 @Composable
@@ -82,60 +163,11 @@ internal fun PinEntry(
     /** Offer fingerprint unlock (the device-only setting is on). */
     biometric: Boolean = false,
 ) {
-    var pin by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf<String?>(null) }
-    var checking by remember { mutableStateOf(false) }
-    var wrong by remember { mutableStateOf(false) }
-    var unlocked by remember { mutableStateOf(false) }
-    val shake = remember { Animatable(0f) }
+    val pad = rememberPinPad(profile, isCurrent, check, onUnlocked)
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val useBiometric = biometric && remember { Biometrics.available(context) }
-
-    fun unlock() {
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        message = null
-        unlocked = true
-        onUnlocked()
-    }
-    fun askBiometric() {
-        Biometrics.prompt(
-            context,
-            title = "Unlock ${possessive(profile.name)} profile",
-            onFailed = { err -> if (err != null) message = err },
-        ) { unlock() }
-    }
-    LaunchedEffect(useBiometric) { if (useBiometric) askBiometric() }
-
-    fun press(d: String) {
-        if (checking || unlocked || pin.length >= PIN_LENGTH) return
-        pin += d
-        message = null
-        if (pin.length == PIN_LENGTH) {
-            checking = true
-            scope.launch {
-                when (check(pin)) {
-                    PinResult.OK -> { unlock(); return@launch }
-                    PinResult.OFFLINE -> {
-                        // The phone was already using this profile, so it stays usable offline.
-                        if (isCurrent) { unlock(); return@launch }
-                        message = "Can't check the PIN without a connection"
-                    }
-                    PinResult.TOO_MANY -> message = "Too many tries. Wait a minute."
-                    PinResult.WRONG -> {
-                        message = "Wrong PIN"
-                        wrong = true
-                        haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                        for (x in listOf(22f, -18f, 13f, -8f, 0f)) shake.animateTo(x, spring(stiffness = 2500f))
-                    }
-                }
-                pin = ""
-                wrong = false
-                checking = false
-            }
-        }
-    }
+    LaunchedEffect(useBiometric) { if (useBiometric) pad.askBiometric(context) }
 
     val screen = LocalConfiguration.current
     // Sideways and on TVs the picture and the keys sit next to each other.
@@ -150,7 +182,7 @@ internal fun PinEntry(
         Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
             // Number buttons on a TV remote type straight into the PIN.
             val digit = (ev.key.nativeKeyCode - KeyEvent.KEYCODE_0).takeIf { it in 0..9 }
-            if (digit != null && ev.type == KeyEventType.KeyDown) { press(digit.toString()); true } else false
+            if (digit != null && ev.type == KeyEventType.KeyDown) { pad.press(digit.toString()); true } else false
         },
         contentAlignment = Alignment.Center,
     ) {
@@ -159,18 +191,18 @@ internal fun PinEntry(
             Spacer(Modifier.height(16.dp))
             Text(profile.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(28.dp))
-            PinDots(pin.length, wrong, Modifier.offset { IntOffset(shake.value.roundToInt(), 0) })
+            PinDots(pad.pin.length, pad.wrong, Modifier.offset { IntOffset(pad.shake.value.roundToInt(), 0) })
             // Only speaks up when something's wrong; its line is always there, so nothing jumps.
-            AnimatedContent(message.orEmpty(), label = "message", modifier = Modifier.padding(top = 16.dp)) {
+            AnimatedContent(pad.message.orEmpty(), label = "message", modifier = Modifier.padding(top = 16.dp)) {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
             }
         }
         val keys = @Composable {
             Keypad(
-                keySize, canDelete = pin.isNotEmpty() && !checking,
-                onDigit = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); press(it) },
-                onDelete = { if (pin.isNotEmpty() && !checking) { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); pin = pin.dropLast(1) } },
-                onFingerprint = if (useBiometric) ::askBiometric else null,
+                DpSize(keySize, keySize), CircleShape, pad.canDelete,
+                onDigit = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); pad.press(it) },
+                onDelete = { if (pad.canDelete) { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); pad.delete() } },
+                onFingerprint = if (useBiometric) ({ pad.askBiometric(context) }) else null,
             )
         }
         val other = @Composable { TextButton(onClick = onCancel) { Text("Choose another profile", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
@@ -196,7 +228,7 @@ internal fun PinEntry(
 }
 
 @Composable
-private fun PinDots(filled: Int, wrong: Boolean, modifier: Modifier) {
+internal fun PinDots(filled: Int, wrong: Boolean, modifier: Modifier) {
     val on = MaterialTheme.colorScheme.onSurface
     val lit by animateColorAsState(if (wrong) MaterialTheme.colorScheme.error else on, label = "dots")
     Row(modifier.semantics { contentDescription = "$filled of $PIN_LENGTH digits entered" }, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -208,20 +240,20 @@ private fun PinDots(filled: Int, wrong: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun Keypad(keySize: Dp, canDelete: Boolean, onDigit: (String) -> Unit, onDelete: () -> Unit, onFingerprint: (() -> Unit)?) {
+internal fun Keypad(keySize: DpSize, shape: Shape, canDelete: Boolean, onDigit: (String) -> Unit, onDelete: () -> Unit, onFingerprint: (() -> Unit)?) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "⌫"))
-    Column(verticalArrangement = Arrangement.spacedBy(keySize * 0.18f)) {
-        for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(keySize * 0.32f)) {
+    Column(verticalArrangement = Arrangement.spacedBy(keySize.height * 0.18f)) {
+        for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(keySize.width * 0.3f)) {
             for (key in row) when (key) {
-                "" -> if (onFingerprint != null) PinKey(keySize, plain = true, onClick = onFingerprint) { Icon(Icons.Rounded.Fingerprint, "Unlock with fingerprint", Modifier.size(32.dp)) }
+                "" -> if (onFingerprint != null) PinKey(keySize, shape, plain = true, onClick = onFingerprint) { Icon(Icons.Rounded.Fingerprint, "Unlock with fingerprint", Modifier.size(32.dp)) }
                 else Spacer(Modifier.size(keySize))
                 "⌫" -> {
                     val shown by animateFloatAsState(if (canDelete) 1f else 0.3f, label = "delete")
-                    PinKey(keySize, Modifier.graphicsLayer { alpha = shown }, plain = true, onClick = onDelete) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
+                    PinKey(keySize, shape, Modifier.graphicsLayer { alpha = shown }, plain = true, onClick = onDelete) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete") }
                 }
-                else -> PinKey(keySize, if (key == "1") Modifier.focusRequester(first) else Modifier, onClick = { onDigit(key) }) {
+                else -> PinKey(keySize, shape, if (key == "1") Modifier.focusRequester(first) else Modifier, onClick = { onDigit(key) }) {
                     Text(key, style = MaterialTheme.typography.headlineMedium)
                 }
             }
@@ -231,7 +263,7 @@ private fun Keypad(keySize: Dp, canDelete: Boolean, onDigit: (String) -> Unit, o
 
 /** A faint disc in the haze that brightens when it's tapped. [plain]: only the icon, until then. */
 @Composable
-private fun PinKey(size: Dp, modifier: Modifier = Modifier, plain: Boolean = false, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun PinKey(size: DpSize, shape: Shape, modifier: Modifier = Modifier, plain: Boolean = false, onClick: () -> Unit, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val scope = rememberCoroutineScope()
     val focused by source.collectIsFocusedAsState()
@@ -240,10 +272,10 @@ private fun PinKey(size: Dp, modifier: Modifier = Modifier, plain: Boolean = fal
     val on = MaterialTheme.colorScheme.onSurface
     val rest = if (plain) 0f else 0.07f
     Box(
-        modifier.size(size).clip(CircleShape)
+        modifier.size(size).clip(shape)
             .drawBehind { drawRect(on.copy(alpha = rest + 0.22f * flash.value)) }
             // The remote's focus on TVs.
-            .then(if (focused) Modifier.border(3.dp, on, CircleShape) else Modifier)
+            .then(if (focused) Modifier.border(3.dp, on, shape) else Modifier)
             .clickable(source, null, role = Role.Button) {
                 scope.launch { flash.snapTo(1f); flash.animateTo(0f, tween(450)) }
                 onClick()

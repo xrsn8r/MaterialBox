@@ -1,27 +1,55 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.BookmarkRemove
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.saveable.listSaver
+import app.materialbox.ui.components.withHalo
+import app.materialbox.ui.components.rememberTmdbArt
+import app.materialbox.ui.components.left
+import app.materialbox.ui.components.TitleLogo
+import app.materialbox.ui.components.RoundButton
+import app.materialbox.ui.components.ProgressLine
+import app.materialbox.ui.components.Pick
+import app.materialbox.ui.components.MediaLine
+import app.materialbox.ui.rememberArtworkSeed
+import app.materialbox.ui.colourSource
+import app.materialbox.ui.Tones
+import app.materialbox.ui.LocalDarkTheme
+import app.materialbox.ui.GlassSheet
+import app.materialbox.ui.KeepLight
 import app.materialbox.data.historyDays
 import app.materialbox.data.historyLine
 import app.materialbox.data.attempt
-import app.materialbox.ui.components.selectedColors
 import androidx.compose.foundation.shape.CircleShape
 import app.materialbox.ui.components.ScreenTitle
 import app.materialbox.ui.components.rememberResumer
-import app.materialbox.ui.components.ContinueCard
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedVisibility
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -32,12 +60,10 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import app.materialbox.ui.components.EmptyState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.ui.graphics.Color
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.setWatchlisted
@@ -47,7 +73,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import android.net.Uri
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,7 +105,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,22 +123,39 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalAppContainer
-import app.materialbox.ui.components.PosterCard
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.ui.graphics.vector.ImageVector
 
 
+/** What the Library shows of what you saved. */
+private class SavedView {
+    var kind by mutableStateOf<MediaKind?>(null)
+    var unwatched by mutableStateOf(false)
+    var sort by mutableStateOf(WatchlistSort.ADDED)
+    val changed get() = kind != null || unwatched || sort != WatchlistSort.ADDED
+
+    companion object {
+        val Saver = listSaver<SavedView, Any?>(
+            { listOf(it.kind?.name, it.unwatched, it.sort.name) },
+            { SavedView().apply { kind = (it[0] as String?)?.let(MediaKind::valueOf); unwatched = it[1] as Boolean; sort = WatchlistSort.valueOf(it[2] as String) } },
+        )
+    }
+}
+
 @Composable
 fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, onPlay: () -> Unit) {
+    KeepLight()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val view = rememberSaveable(saver = SavedView.Saver) { SavedView() }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        ScreenTitle("Library", Modifier.padding(horizontal = 16.dp))
-        LibraryTabs(tab) { tab = it }
+        ScreenTitle("Library", Modifier.padding(horizontal = 16.dp)) { if (tab == 0) ViewMenu(view) }
+        LazyRow(
+            Modifier.padding(bottom = 14.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) { items(libraryTabs.size) { i -> Pick(libraryTabs[i], i == tab, { tab = i }) } }
         when (tab) {
-            0 -> SavedTab(contentPadding, onOpen)
+            0 -> SavedTab(view, contentPadding, onOpen)
             1 -> HistoryTab(contentPadding, onOpen)
             2 -> CalendarTab(contentPadding, onOpen)
             else -> DownloadsTab(contentPadding, onPlay)
@@ -122,162 +163,167 @@ fun LibraryScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit, on
     }
 }
 
-private data class LibraryTab(val label: String, val icon: ImageVector)
+private val libraryTabs = listOf("Saved", "History", "Calendar", "Downloads")
 
-private val libraryTabs = listOf(
-    LibraryTab("Saved", Icons.Rounded.Bookmarks),
-    LibraryTab("History", Icons.Rounded.History),
-    LibraryTab("Calendar", Icons.Rounded.CalendarMonth),
-    LibraryTab("Downloads", Icons.Rounded.Download),
-)
+/** Everything you're watching or saved, each on a banner in its own colour. */
+@Composable
+private fun SavedTab(view: SavedView, contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
+    val container = LocalAppContainer.current
+    val history by container.library.history.collectAsStateWithLifecycle(initialValue = null)
+    val watchlist by container.library.watchlist.collectAsStateWithLifecycle(initialValue = null)
+    val watchedAll by container.library.watched.collectAsStateWithLifecycle(initialValue = emptySet())
+    val resumer = rememberResumer()
+    val watching = history ?: return
+    val saved = watchlist ?: return
+    // Started titles: anything in progress or with a watched episode.
+    val started = remember(watching, watchedAll) { watching.map { it.item.id }.toSet() + watchedAll.map { it.substringBefore('|') } }
+    if (watching.isEmpty() && saved.isEmpty()) {
+        EmptyState(
+            Icons.Rounded.VideoLibrary,
+            "Your library is empty",
+            "Things you start watching show up here so you can pick up where you left off. " +
+                "Tap the bookmark on any title to save it to your watchlist.",
+        )
+        return
+    }
+    val entries = watching.associateBy { it.item.id }
+    val savedIds = saved.map { it.id }.toSet()
+    // What you're watching leads, unless you asked for another order.
+    val list = view.sort.apply((watching.map { it.item } + saved).distinctBy { it.id })
+        .filter { (view.kind == null || it.kind == view.kind) && (!view.unwatched || it.id !in started) }
 
-/**
- * M3 Expressive connected button group: the selected tab grows into a pill with its label,
- * the others shrink to icons, and the shapes morph as you switch.
- */
+    var more by remember { mutableStateOf<MediaItem?>(null) }
+    more?.let { item ->
+        SavedSheet(
+            item, entries[item.id]?.episodeLabel, item.id in savedIds, watching = item.id in entries,
+            onOpen = { onOpen(item) },
+            onToggleSaved = { container.appScope.launch { container.setWatchlisted(item, item.id !in savedIds) } },
+            onStopWatching = { container.appScope.launch { container.library.remove(item.id) } },
+            onDismiss = { more = null },
+        )
+    }
+    LazyVerticalGrid(
+        GridCells.Adaptive(340.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("Nothing here matches.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(list, key = { it.id }) { item ->
+            val entry = entries[item.id]
+            Banner(
+                item, entry,
+                under = entry?.let { e -> listOfNotNull(e.episodeLabel.ifBlank { null }, e.left()).joinToString(" · ") }
+                    ?: listOfNotNull(item.year?.take(4), if (item.id in started) null else "Not started").joinToString(" · "),
+                onOpen = { onOpen(item) }, onPlay = entry?.let { { resumer.play(it) } }, busy = resumer.busyId == item.id,
+                onMore = { more = item }, modifier = Modifier.animateItem(),
+            )
+        }
+    }
+}
+
+/** A title in its own colour, its picture coming in from the right. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LibraryTabs(selected: Int, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-    ) {
-        libraryTabs.forEachIndexed { i, t ->
-            val on = i == selected
-            val weight by animateFloatAsState(if (on) 2.2f else 1f, label = "tab weight")
-            ToggleButton(
-                colors = selectedColors(),
-                checked = on,
-                onCheckedChange = { onSelect(i) },
-                shapes = when (i) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    libraryTabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.weight(weight).height(52.dp).semantics { contentDescription = t.label },
-            ) {
-                Icon(t.icon, null, Modifier.size(20.dp))
-                AnimatedVisibility(on) {
-                    Text(t.label, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SavedTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
-    val container = LocalAppContainer.current
-    val history by container.library.history.collectAsStateWithLifecycle(initialValue = emptyList())
-    val watchlist by container.library.watchlist.collectAsStateWithLifecycle(initialValue = emptyList())
-    val scope = rememberCoroutineScope()
-    val resumer = rememberResumer()
-    val watchedAll by container.library.watched.collectAsStateWithLifecycle(initialValue = emptySet())
-    var kindFilter by rememberSaveable { mutableStateOf<MediaKind?>(null) }
-    var unwatchedOnly by rememberSaveable { mutableStateOf(false) }
-    var sort by rememberSaveable { mutableStateOf(WatchlistSort.ADDED) }
-    // Started titles: anything in progress or with a watched episode.
-    val started = remember(history, watchedAll) { history.map { it.item.id }.toSet() + watchedAll.map { it.substringBefore('|') } }
-    fun List<MediaItem>.filtered() = filter { (kindFilter == null || it.kind == kindFilter) && (!unwatchedOnly || it.id !in started) }
-    val combinedWatchlist = sort.apply(watchlist.filtered())
-
-    val nothing = history.isEmpty() && combinedWatchlist.isEmpty()
-    var removing by remember { mutableStateOf<MediaItem?>(null) }
-    removing?.let { item ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove from watchlist?") },
-            text = { Text(item.title) },
-            confirmButton = {
-                TextButton(onClick = {
-                    removing = null
-                    container.appScope.launch { container.setWatchlisted(item, false) }
-                }) { Text("Remove") }
-            },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
-        )
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        if (nothing) {
-            EmptyState(
-                Icons.Rounded.VideoLibrary,
-                "Your library is empty",
-                "Things you start watching show up here so you can pick up where you left off. " +
-                    "Tap the bookmark on any title to save it to your watchlist.",
+private fun Banner(
+    item: MediaItem, entry: WatchEntry?, under: String, onOpen: () -> Unit, onPlay: (() -> Unit)?, busy: Boolean, onMore: () -> Unit, modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val dark = LocalDarkTheme.current
+    val seed = rememberArtworkSeed(item.colourSource)
+    val ground by animateColorAsState(if (seed != null) Tones.of(seed, black = false, dark = dark).lit else MaterialTheme.colorScheme.surfaceContainerHigh, label = "ground")
+    val art = rememberTmdbArt(item)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(136.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .drawBehind { drawRect(ground) }
+            .combinedClickable(
+                onClick = onOpen, onLongClickLabel = "More options",
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onMore() },
             )
-            return@Column
-        }
-        LibraryFilters(
-            kind = kindFilter, onKind = { kindFilter = it },
-            unwatched = unwatchedOnly, onUnwatched = { unwatchedOnly = it },
-            sort = sort, onSort = { sort = it },
+            .semantics { contentDescription = item.title },
+    ) {
+        AsyncImage(
+            item.background ?: art?.backdrop ?: item.poster, null, contentScale = ContentScale.Crop,
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.78f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.75f to Color.Black), blendMode = BlendMode.DstIn)
+                },
         )
-        val haptics = LocalHapticFeedback.current
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(108.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        Column(Modifier.fillMaxHeight().fillMaxWidth(0.62f).padding(start = 20.dp, top = 16.dp, bottom = 16.dp)) {
+            Box(Modifier.weight(1f)) {
+                TitleLogo(
+                    item, item.logo ?: art?.logo, maxHeight = 54.dp, textStyle = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Start, alignment = Alignment.TopStart, modifier = Modifier.widthIn(max = 150.dp),
+                )
+            }
+            Text(under, style = MaterialTheme.typography.labelLarge.withHalo(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (entry != null) ProgressLine(entry.progress, Modifier.padding(top = 9.dp).width(150.dp))
+        }
+        if (onPlay != null) Box(
+            Modifier.align(Alignment.BottomEnd).padding(14.dp).size(46.dp).clip(CircleShape).background(Color.White)
+                .clickable(enabled = !busy, role = Role.Button, onClick = onPlay),
+            contentAlignment = Alignment.Center,
         ) {
-            if (combinedWatchlist.isEmpty() && (kindFilter != null || unwatchedOnly)) {
-                item(span = { GridItemSpan(maxLineSpan) }) { SyncNote("Nothing matches these filters.") }
-            }
-            if (history.isNotEmpty() && kindFilter == null && !unwatchedOnly) {
-                item(span = { GridItemSpan(maxLineSpan) }) { Header("Continue watching", history.size) }
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    // Bleed to the screen edges so cards scroll off the side, like Home.
-                    LazyRow(
-                        Modifier.layout { m, c ->
-                            val extra = 16.dp.roundToPx() * 2
-                            val p = m.measure(c.copy(maxWidth = c.maxWidth + extra))
-                            layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
-                        },
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(history, key = { it.item.id }) { entry ->
-                            ContinueCard(
-                                entry,
-                                onOpen = { onOpen(entry.item) },
-                                onPlay = { resumer.play(entry) },
-                                busy = resumer.busyId == entry.item.id,
-                                onRemove = { scope.launch { container.library.remove(entry.item.id) } },
-                            )
-                        }
-                    }
-                }
-            }
-            if (combinedWatchlist.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) { Header("Watchlist", combinedWatchlist.size) }
-                items(combinedWatchlist, key = { it.id }) { item ->
-                    PosterCard(
-                        item,
-                        onClick = { onOpen(item) },
-                        width = Dp.Unspecified,
-                        modifier = Modifier.fillMaxWidth(),
-                        onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); removing = item },
-                    )
-                }
-            }
+            if (busy) LoadingIndicator(Modifier.size(32.dp), color = Color.Black)
+            else Icon(Icons.Rounded.PlayArrow, "Continue ${item.title}", Modifier.size(28.dp), tint = Color.Black)
         }
     }
 }
 
+/** What you can do with a title in the Library. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SyncNote(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-    )
+private fun SavedSheet(
+    item: MediaItem, episode: String?, saved: Boolean, watching: Boolean, onOpen: () -> Unit, onToggleSaved: () -> Unit, onStopWatching: () -> Unit, onDismiss: () -> Unit,
+) {
+    GlassSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+            Text(item.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
+            if (!episode.isNullOrBlank()) Text(episode, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp))
+            Spacer(Modifier.height(8.dp))
+            @Composable
+            fun Action(icon: ImageVector, label: String, onClick: () -> Unit) = Row(
+                Modifier.fillMaxWidth().clickable { onDismiss(); onClick() }.padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) { Icon(icon, null); Text(label, style = MaterialTheme.typography.bodyLarge) }
+            Action(Icons.Rounded.Info, "Open its page", onOpen)
+            Action(if (saved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd, if (saved) "Remove from watchlist" else "Add to watchlist", onToggleSaved)
+            if (watching) Action(Icons.Rounded.Close, "Remove from Continue watching", onStopWatching)
+        }
+    }
+}
+
+/** Order and filters, in one menu. The button is lit while something other than the usual is picked. */
+@Composable
+private fun ViewMenu(view: SavedView) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        RoundButton(Icons.AutoMirrored.Rounded.Sort, "Sort and filter", { open = true }, on = view.changed, size = 48.dp)
+        DropdownMenu(open, { open = false }) {
+            @Composable
+            fun Option(label: String, on: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+                { Text(label) }, { onClick(); open = false }, trailingIcon = { if (on) Icon(Icons.Rounded.Check, "Chosen") },
+            )
+            WatchlistSort.entries.forEach { Option(it.label, view.sort == it) { view.sort = it } }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            listOf(null to "Everything", MediaKind.ANIME to "Anime", MediaKind.SERIES to "Shows", MediaKind.MOVIE to "Films")
+                .forEach { (kind, label) -> Option(label, view.kind == kind) { view.kind = kind } }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Option("Not started", view.unwatched) { view.unwatched = !view.unwatched }
+        }
+    }
 }
 
 @Composable
 private fun Header(text: String, count: Int? = null) {
-    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(text, style = MaterialTheme.typography.titleLarge)
         if (count != null) Text("$count", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -314,18 +360,10 @@ private fun CalendarTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Un
                         )
                     }
                     items(day, key = { "${it.item.id}|${it.episode.videoId}" }) { e ->
-                        ListItem(
-                            onClick = { onOpen(e.item) },
-                            leadingContent = {
-                                AsyncImage(
-                                    model = e.item.poster,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.width(48.dp).height(72.dp).clip(MaterialTheme.shapes.medium),
-                                )
-                            },
-                            supportingContent = { Text("${e.label} · ${e.episode.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        ) { Text(e.item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        MediaLine(
+                            e.episode.thumbnail ?: e.item.background ?: e.item.poster, e.item.title, "${e.label} · ${e.episode.title}",
+                            { onOpen(e.item) }, dim = date < today,
+                        )
                     }
                 }
             }
@@ -360,9 +398,11 @@ private fun DownloadsTab(contentPadding: PaddingValues, onPlay: () -> Unit) {
         items(records, key = { it.id }) { r ->
             val st = statuses[r.id]
             val done = st?.state == DownloadStatus.State.DONE
-            ListItem(
+            MediaLine(
+                r.item.background ?: r.item.poster, r.item.title,
+                listOfNotNull(listOfNotNull(r.episodeLabel, r.episodeTitle).joinToString(" · ").ifBlank { null }, st?.text).joinToString("\n"),
                 onClick = {
-                    if (!done) return@ListItem
+                    if (!done) return@MediaLine
                     scope.launch {
                         val engine = container.settings.engines.first()[r.item.kind] ?: container.settings.defaultEngine(r.item.kind)
                         PlaybackHandoff.current = PlaybackRequest(
@@ -379,29 +419,12 @@ private fun DownloadsTab(contentPadding: PaddingValues, onPlay: () -> Unit) {
                         onPlay()
                     }
                 },
-                leadingContent = {
-                    AsyncImage(
-                        model = r.item.poster,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(48.dp).height(72.dp).clip(MaterialTheme.shapes.medium),
-                    )
-                },
-                supportingContent = {
-                    Column {
-                        Text(listOfNotNull(r.episodeLabel, r.episodeTitle).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(st?.let { if (done) "${it.text} · tap to play" else it.text }.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (st?.active == true) {
-                            LinearProgressIndicator(progress = { st.progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                        }
-                    }
-                },
-                trailingContent = {
-                    IconButton(onClick = { scope.launch { container.downloads.delete(r) } }) {
-                        Icon(Icons.Rounded.Delete, if (done) "Delete download" else "Cancel download")
-                    }
-                },
-            ) { Text(r.item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                progress = st?.takeIf { it.active }?.progress,
+            ) {
+                IconButton(onClick = { scope.launch { container.downloads.delete(r) } }) {
+                    Icon(Icons.Rounded.Delete, if (done) "Delete download" else "Cancel download")
+                }
+            }
         }
     }
 }
@@ -414,46 +437,6 @@ enum class WatchlistSort(val label: String) {
         ADDED -> items
         TITLE -> items.sortedBy { it.title.lowercase() }
         YEAR -> items.sortedByDescending { it.year?.take(4)?.toIntOrNull() ?: 0 }
-    }
-}
-
-@Composable
-private fun LibraryFilters(
-    kind: MediaKind?, onKind: (MediaKind?) -> Unit,
-    unwatched: Boolean, onUnwatched: (Boolean) -> Unit,
-    sort: WatchlistSort, onSort: (WatchlistSort) -> Unit,
-) {
-    var menu by remember { mutableStateOf(false) }
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(bottom = 8.dp),
-    ) {
-        item {
-            Box {
-                FilterChip(
-                    shape = CircleShape,
-                    selected = sort != WatchlistSort.ADDED,
-                    onClick = { menu = true },
-                    label = { Text(sort.label) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(18.dp)) },
-                )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    WatchlistSort.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            onClick = { onSort(option); menu = false },
-                            trailingIcon = { if (option == sort) Icon(Icons.Rounded.Check, null) },
-                        )
-                    }
-                }
-            }
-        }
-        val kinds = listOf(null to "All", MediaKind.ANIME to "Anime", MediaKind.SERIES to "Shows", MediaKind.MOVIE to "Movies")
-        items(kinds, key = { it.second }) { (k, label) ->
-            FilterChip(shape = CircleShape, selected = kind == k, onClick = { onKind(k) }, label = { Text(label) })
-        }
-        item { FilterChip(shape = CircleShape, selected = unwatched, onClick = { onUnwatched(!unwatched) }, label = { Text("Not started") }) }
     }
 }
 
@@ -494,30 +477,8 @@ private fun HistoryTab(contentPadding: PaddingValues, onOpen: (MediaItem) -> Uni
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HistoryRow(entry: WatchEntry, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Remove from history")
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-            AsyncImage(model = entry.item.background ?: entry.item.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.4f))) {
-                Box(Modifier.fillMaxWidth(entry.progress).height(4.dp).background(MaterialTheme.colorScheme.primary))
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(entry.item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                historyLine(entry),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
+private fun HistoryRow(entry: WatchEntry, onClick: () -> Unit, onLongClick: () -> Unit) = MediaLine(
+    entry.item.background ?: entry.item.poster, entry.item.title, historyLine(entry), onClick,
+    progress = entry.progress, onLongClick = onLongClick, longClickLabel = "Remove from history",
+)

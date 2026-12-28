@@ -1,6 +1,7 @@
 package app.materialbox.ui
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import com.materialkolor.hct.Hct
@@ -119,25 +120,35 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-/** DM Sans, bold weights only: used for headers; body text keeps the system font. */
-val HeaderFont = FontFamily(
-    Font(R.font.dm_sans_semibold, FontWeight.SemiBold),
-    Font(R.font.dm_sans_bold, FontWeight.Bold),
+/** MB Round, the apps' own font: Outfit with its corners rounded (scripts/make-font.py). */
+val AppFont = FontFamily(
+    Font(R.font.mb_round_regular, FontWeight.Normal),
+    Font(R.font.mb_round_medium, FontWeight.Medium),
+    Font(R.font.mb_round_semibold, FontWeight.SemiBold),
+    Font(R.font.mb_round_bold, FontWeight.Bold),
 )
 
-/**
- * Display, headline and large title styles (screen titles, catalog rows, section headers,
- * sheet titles) use bold DM Sans. Everything else is the Material default.
- */
+/** Everything is in MB Round. Headings (display, headline, large titles) are bold. */
 private val AppTypography: Typography = Typography().let { base ->
-    fun TextStyle.header(weight: FontWeight) = copy(fontFamily = HeaderFont, fontWeight = weight)
+    fun TextStyle.round(weight: FontWeight? = null) = copy(fontFamily = AppFont, fontWeight = weight ?: fontWeight, letterSpacing = 0.sp)
     base.copy(
-        displayLarge = base.displayLarge.header(FontWeight.Bold),
-        displayMedium = base.displayMedium.header(FontWeight.Bold),
-        displaySmall = base.displaySmall.header(FontWeight.Bold),
-        headlineLarge = base.headlineLarge.header(FontWeight.Bold),
-        headlineMedium = base.headlineMedium.header(FontWeight.Bold),
-        headlineSmall = base.headlineSmall.header(FontWeight.Bold),
-        titleLarge = base.titleLarge.header(FontWeight.Bold),
+        displayLarge = base.displayLarge.round(FontWeight.Bold),
+        displayMedium = base.displayMedium.round(FontWeight.Bold),
+        displaySmall = base.displaySmall.round(FontWeight.Bold),
+        headlineLarge = base.headlineLarge.round(FontWeight.Bold),
+        headlineMedium = base.headlineMedium.round(FontWeight.Bold),
+        headlineSmall = base.headlineSmall.round(FontWeight.Bold),
+        titleLarge = base.titleLarge.round(FontWeight.Bold),
+        titleMedium = base.titleMedium.round(FontWeight.SemiBold),
+        titleSmall = base.titleSmall.round(FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.round(),
+        bodyMedium = base.bodyMedium.round(),
+        bodySmall = base.bodySmall.round(),
+        labelLarge = base.labelLarge.round(FontWeight.SemiBold),
+        labelMedium = base.labelMedium.round(),
+        labelSmall = base.labelSmall.round(),
     )
 }
+
+/** Digits of one width, so a running clock doesn't wobble. */
+fun TextStyle.clock() = copy(fontFeatureSettings = "tnum")

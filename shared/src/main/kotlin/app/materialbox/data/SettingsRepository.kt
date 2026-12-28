@@ -26,8 +26,6 @@ enum class PlayerEngine(val label: String) { MPV("mpv"), EXOPLAYER("ExoPlayer") 
 data class PlayerPrefs(
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     val mpvConfig: String = "",
-    /** Glow the picture's colours into the black bars around it, like YouTube's ambient mode. */
-    val ambient: Boolean = true,
 )
 
 /**
@@ -168,10 +166,8 @@ open class SettingsRepository(protected val store: PrefStore) {
     val mpvConfig: Flow<String> = text(mpvConfigKey)
     suspend fun setMpvConfig(text: String) = put(mpvConfigKey, text)
 
-    private val ambientKey = booleanKey("ambient_mode")
-    suspend fun setAmbient(on: Boolean) = put(ambientKey, on)
 
-    val playerPrefs: Flow<PlayerPrefs> = combine(subtitleStyle, mpvConfig, flag(ambientKey, true), ::PlayerPrefs)
+    val playerPrefs: Flow<PlayerPrefs> = combine(subtitleStyle, mpvConfig, ::PlayerPrefs)
 
     // Languages
 

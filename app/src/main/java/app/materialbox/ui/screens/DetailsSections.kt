@@ -1,18 +1,20 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.CheckCircle
+import java.time.format.DateTimeFormatter
+import java.time.LocalDate
+import app.materialbox.ui.components.left
+import app.materialbox.ui.components.MediaLine
+import app.materialbox.data.WatchEntry
 import app.materialbox.ui.PersonShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.toShape
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.font.FontWeight
 import app.materialbox.data.model.Company
@@ -81,8 +83,9 @@ internal fun ExpandableText(text: String, modifier: Modifier = Modifier) {
     Column(modifier.animateContentSize()) {
         Text(
             text,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = if (expanded) Int.MAX_VALUE else 4,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
         )
@@ -97,96 +100,39 @@ internal fun ExpandableText(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** One episode of the season. [next] is the one the page's button plays. */
 @Composable
-internal fun EpisodeCard(
+internal fun EpisodeLine(
     episode: EpisodeItem,
-    label: String,
-    progress: Float?,
+    entry: WatchEntry?,
     watched: Boolean,
     downloaded: Boolean,
+    next: Boolean,
+    runtime: String?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onDownload: () -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
-    val shape = MaterialTheme.shapes.large
-    Column(
-        Modifier
-            .width(312.dp)
-            .clip(shape)
-            // Long-press opens the watched options.
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() },
-                onLongClickLabel = "Watched options",
-            )
+    MediaLine(
+        episode.thumbnail, "${episode.number}. ${episode.title}",
+        when {
+            entry != null -> entry.left() ?: "Started"
+            watched -> "Watched"
+            else -> airs(episode.released) ?: runtime
+        },
+        onClick, progress = entry?.progress, on = next, dim = watched && entry == null,
+        onLongClick = onLongClick, longClickLabel = "Watched options",
     ) {
-        Box {
-            AsyncImage(
-                model = episode.thumbnail,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            )
-            // The title sits on the picture, over a soft shade.
-            Column(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
-                    .padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 14.dp),
-            ) {
-                Text(label, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
-                Text(episode.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!watched) progress?.let { done ->
-                    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
-                        Box(Modifier.fillMaxWidth(done.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primaryFixed, CircleShape))
-                    }
-                }
-            }
-            if (downloaded) {
-                Icon(
-                    Icons.Rounded.DownloadDone,
-                    contentDescription = "Downloaded",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp)
-                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
-                        .padding(6.dp)
-                        .size(18.dp),
-                )
-            }
-            if (watched) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = "Watched",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape)
-                        .padding(6.dp)
-                        .size(18.dp),
-                )
-            }
-        }
-        episode.overview?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            )
-        }
+        if (watched && entry == null) Icon(Icons.Rounded.CheckCircle, null, Modifier.padding(end = 10.dp).size(24.dp).graphicsLayer { alpha = 0.7f })
+        else if (downloaded) Icon(Icons.Rounded.DownloadDone, "Downloaded", Modifier.padding(end = 10.dp).size(24.dp))
+        else IconButton(onDownload) { Icon(Icons.Rounded.Download, "Download episode ${episode.number}", Modifier.size(24.dp)) }
     }
+}
+
+/** "Airs 12 Jan" for an episode that isn't out yet. */
+private fun airs(released: String?): String? {
+    val day = released?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    return if (day > LocalDate.now()) "Airs ${day.format(DateTimeFormatter.ofPattern("d MMM"))}" else null
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

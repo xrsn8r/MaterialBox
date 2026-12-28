@@ -147,7 +147,7 @@ fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
     val dark = LocalDarkTheme.current
     val black = LocalPureBlack.current
     val target = remember(seed, dark, black, base) {
-        seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s } } ?: base
+        seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s.onPage(it, dark) } } ?: base
     }
     MaterialExpressiveTheme(
         colorScheme = animateScheme(target),
@@ -155,6 +155,18 @@ fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
         shapes = MaterialTheme.shapes,
         typography = MaterialTheme.typography,
         content = content,
+    )
+}
+
+/** The scheme with its surfaces in the steps of a page lit by the same picture (see [Tones]). */
+private fun ColorScheme.onPage(seed: Int, dark: Boolean): ColorScheme {
+    val page = Tones.of(seed, black = false, dark = dark).page
+    if (!dark) return copy(background = page, surface = page)
+    val hue = Hct.fromInt(seed)
+    fun tone(t: Double) = Color(Hct.from(hue.hue, 20.0, t).toInt())
+    return copy(
+        background = page, surface = page, surfaceContainerLow = tone(13.0), surfaceContainer = tone(15.0),
+        surfaceContainerHigh = tone(19.0), surfaceContainerHighest = tone(25.0),
     )
 }
 

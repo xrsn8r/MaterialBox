@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.ui.PageLight
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertCountEquals
@@ -143,7 +144,7 @@ class TvLightTest {
 
     /** Wide pictures never arrive. */
     @Volatile private var slow = false
-    private val light = TvLight()
+    private val light = PageLight()
     private lateinit var back: androidx.activity.OnBackPressedDispatcher
 
     private fun show(black: Boolean) {

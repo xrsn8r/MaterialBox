@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.ui.PageLight
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.performTextInput
@@ -114,7 +115,7 @@ class TvTest {
         var opened: String? = null
         tv {
             Box(Modifier.fillMaxSize()) {
-                TvBackdrop(TvLight())
+                TvBackdrop(PageLight())
                 Column {
                     Spacer(Modifier.height(150.dp))
                     TvRow("Continue watching", items.take(3), key = { it.id }) { m ->

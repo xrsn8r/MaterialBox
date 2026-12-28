@@ -2,6 +2,7 @@ package app.materialbox.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ class FloatingNavBarTest {
 
     private val items = listOf(
         NavBarItem("Home", Icons.Outlined.Home, Icons.Outlined.Home),
+        NavBarItem("Search", Icons.Outlined.Search, Icons.Outlined.Search),
         NavBarItem("Library", Icons.Outlined.VideoLibrary, Icons.Outlined.VideoLibrary),
         NavBarItem("Settings", Icons.Outlined.Settings, Icons.Outlined.Settings),
     )
@@ -44,12 +46,10 @@ class FloatingNavBarTest {
                     items = items,
                     selectedIndex = selected,
                     onSelect = { selected = it },
-                    searchSelected = selected < 0,
-                    onSearch = {},
                     hazeState = rememberHazeState(),
                     compact = compact,
                     onExpand = { compact = false },
-                    lastIndex = 1,
+                    lastIndex = 2,
                 )
             }
         }
@@ -71,9 +71,9 @@ class FloatingNavBarTest {
     fun swipingSelectsTheTabUnderTheFinger() {
         setUp()
         swipe("Home", "Settings")
-        assertEquals(2, selected)
+        assertEquals(3, selected)
         swipe("Settings", "Library")
-        assertEquals(1, selected)
+        assertEquals(2, selected)
     }
 
     @Test
@@ -81,7 +81,7 @@ class FloatingNavBarTest {
         // Regression: the gesture kept the selection from first composition, so this did nothing.
         setUp()
         swipe("Home", "Settings")
-        assertEquals(2, selected)
+        assertEquals(3, selected)
         swipe("Settings", "Home")
         assertEquals(0, selected)
     }
@@ -91,13 +91,13 @@ class FloatingNavBarTest {
         setUp()
         compose.onNodeWithContentDescription("Library").performClick()
         compose.waitForIdle()
-        assertEquals(1, selected)
+        assertEquals(2, selected)
     }
 
     /** It showed a second search button there. */
     @Test fun compactBarOnSearchLeadsBackToTheLastTab() {
         setUp()
-        selected = -1
+        selected = 1
         compact = true
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -110,7 +110,7 @@ class FloatingNavBarTest {
         }
         compose.onNodeWithContentDescription("Library").performClick()
         compose.waitForIdle()
-        assertEquals(1, selected)
+        assertEquals(2, selected)
     }
 
     @Test fun compactBarShowsOneTabButtonThatExpandsIt() {

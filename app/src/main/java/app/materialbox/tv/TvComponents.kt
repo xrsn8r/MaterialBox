@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.shine
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawOutline
@@ -81,7 +83,7 @@ val TvTopMargin = 27.dp
 private fun focusModifier(shape: Shape, scale: Float, glow: Boolean, onFocus: (Boolean) -> Unit, onClick: () -> Unit): Modifier {
     var focused by remember { mutableStateOf(false) }
     val on by animateFloatAsState(if (focused) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 700f), label = "focus")
-    val light = LocalTvLight.current.takeIf { glow }
+    val light = LocalPageLight.current.takeIf { glow }
     val outline = MaterialTheme.colorScheme.onSurface
     val source = remember { MutableInteractionSource() }
     return Modifier
@@ -113,20 +115,9 @@ fun Modifier.tvFocus(
     onClick: () -> Unit,
 ): Modifier = this.then(focusModifier(shape, scale, glow, onFocus, onClick))
 
-/** Light around [shape]: outlines that get fainter further out. */
-private fun DrawScope.shine(shape: Shape, colour: Color, on: Float) {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    for (i in SHINE downTo 1) {
-        val near = 1f - (i - 1f) / SHINE
-        drawOutline(outline, colour, alpha = 0.13f * near * near * on, style = Stroke((i * 4).dp.toPx()))
-    }
-}
-
-private const val SHINE = 8
-
 /** What controls are filled with: a veil over a lit page, a solid grey elsewhere. */
 @Composable
-internal fun tvFill(): Color = if (LocalTvLight.current != null) Color.White.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surfaceContainerHighest
+internal fun tvFill(): Color = if (LocalPageLight.current != null) Color.White.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surfaceContainerHighest
 
 /** A pill button for the remote: filled when [primary], softer when [selected] (a choice); inverts when focused. */
 @Composable
@@ -217,7 +208,7 @@ fun TvContinueCard(entry: WatchEntry, onFocus: () -> Unit, onClick: () -> Unit) 
 
 @Composable
 fun ProgressLine(progress: Float, modifier: Modifier = Modifier, height: Dp = 4.dp) {
-    val light = LocalTvLight.current; val primary = MaterialTheme.colorScheme.primary
+    val light = LocalPageLight.current; val primary = MaterialTheme.colorScheme.primary
     Box(modifier.height(height).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
         Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(height).drawBehind { drawRect(light?.now?.glow ?: primary) })
     }

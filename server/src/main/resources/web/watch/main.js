@@ -74,7 +74,7 @@ async function playbackSettings() {
   const pick = await dialog('Playback', (close) => choices([
     ['Play the next episode by itself', 'auto', auto, 'Also applies to your other devices'],
     ['Skip openings and endings', 'skip', null, `Anime only · ${SKIP_MODES[library.setting('skip_mode', 'BUTTON')] || 'Button'}`],
-    ['Ambient mode', 'glow', glow, "The video's colours glow around it. Also applies to your other devices"],
+    ['Ambient mode', 'glow', glow, "The video's colours glow around it"],
     ['Stream filters', 'filters', null, 'File size, resolution and order'],
     ['Play blocked files through your server', 'relay', relay, "For sites that don't let browsers read their files. Uses your server's data, in this browser only."],
   ], close));

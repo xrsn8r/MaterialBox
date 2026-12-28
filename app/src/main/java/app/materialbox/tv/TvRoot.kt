@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.PageLight
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.core.animateFloatAsState
@@ -92,7 +94,7 @@ sealed interface TvPage {
 }
 
 @Composable
-fun TvRoot(light: TvLight = remember { TvLight() }) {
+fun TvRoot(light: PageLight = remember { PageLight() }) {
     val container = LocalAppContainer.current
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val addons by container.addons.addons.collectAsStateWithLifecycle(initialValue = null)
@@ -128,7 +130,7 @@ fun TvRoot(light: TvLight = remember { TvLight() }) {
                 val top = stack.lastOrNull()
                 Box(Modifier.fillMaxSize()) {
                     if (top !is TvPage.Player) {
-                        CompositionLocalProvider(LocalTvLight provides light, LocalTvPlace provides place) {
+                        CompositionLocalProvider(LocalPageLight provides light, LocalTvPlace provides place) {
                             // Closing a title comes back to the same rows; another tab starts at its top.
                             if (top == null) TvTabs(tab, saved, onTab = { if (it != tab) { saved.removeState(tab); tab = it } }, onOpen = open, onPlay = play)
                         }
@@ -136,7 +138,7 @@ fun TvRoot(light: TvLight = remember { TvLight() }) {
                     stack.forEachIndexed { i, page ->
                         if (i == stack.lastIndex) {
                             when (page) {
-                                is TvPage.Details -> CompositionLocalProvider(LocalTvLight provides light) { TvDetails(page.item, onOpen = open, onPlay = play, onBack = { stack.removeAt(stack.lastIndex) }) }
+                                is TvPage.Details -> CompositionLocalProvider(LocalPageLight provides light) { TvDetails(page.item, onOpen = open, onPlay = play, onBack = { stack.removeAt(stack.lastIndex) }) }
                                 is TvPage.Player -> TvPlayer(page.request, onExit = { stack.removeAll { it is TvPage.Player } })
                             }
                         }
@@ -177,7 +179,7 @@ private fun TvTabs(
             }
             Unit
         }
-        LocalTvLight.current?.let { TvBackdrop(it, art = tab == TvTab.HOME) }
+        LocalPageLight.current?.let { TvBackdrop(it, art = tab == TvTab.HOME) }
         Box(Modifier.fillMaxSize().padding(start = TvRailWidth)) {
             saved.SaveableStateProvider(tab) {
                 when (tab) {
@@ -215,7 +217,7 @@ private fun TvSideRail(tab: TvTab, onTab: (TvTab) -> Unit, refreshing: Boolean, 
     val railFocused = hasFocus && LocalTvPlace.current?.settling != true
     val width by animateDpAsState(if (railFocused) 220.dp else TvRailWidth, label = "rail")
     val open by animateFloatAsState(if (railFocused) 1f else 0f, label = "open")
-    val light = LocalTvLight.current
+    val light = LocalPageLight.current
     val cs = MaterialTheme.colorScheme
     Box(Modifier.fillMaxHeight().width(width), contentAlignment = Alignment.CenterStart) {
     Column(

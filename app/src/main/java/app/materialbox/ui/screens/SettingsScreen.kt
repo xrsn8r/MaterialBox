@@ -1,5 +1,15 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import app.materialbox.ui.ProfilePickerTrigger
+import app.materialbox.ui.ProfileAvatar
+import app.materialbox.ui.KeepLight
 import app.materialbox.data.attempt
 import androidx.compose.material.icons.rounded.AutoAwesome
 import app.materialbox.ui.components.ScreenTitle
@@ -23,9 +33,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
@@ -50,10 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,7 +68,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -73,7 +77,6 @@ import app.materialbox.data.PlayerEngine
 import app.materialbox.data.SkipMode
 import app.materialbox.data.ThemeMode
 import app.materialbox.data.model.MediaKind
-import app.materialbox.ui.HeaderFont
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.statusText
 import app.materialbox.update.UpdateState
@@ -82,7 +85,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
-import androidx.compose.ui.text.style.TextAlign
 import app.materialbox.data.Backup
 import app.materialbox.player.DefaultLanguages
 import app.materialbox.player.LanguageOptions
@@ -104,6 +106,8 @@ fun SettingsScreen(
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
     val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
     val scope = rememberCoroutineScope()
+    if (category == SettingsCategory.SUBTITLES) { SubtitlePage(contentPadding, onBack); return }
+    KeepLight()
     var input by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -114,56 +118,20 @@ fun SettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { ScreenTitle(category?.title ?: "Settings", onBack = onBack.takeIf { category != null }) }
+        item { ScreenTitle(category?.title ?: "Settings", onBack = onBack.takeIf { category != null }) { if (category == null) Watching() } }
         when (category) {
             null -> item { CategoryList(onOpenCategory) }
-            SettingsCategory.APPEARANCE -> {
-            item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    ThemeMode.entries.forEachIndexed { i, mode ->
-                        SegmentedButton(
-                            selected = themeMode == mode,
-                            onClick = { scope.launch { container.settings.setThemeMode(mode) } },
-                            shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
-                        ) { Text(mode.label) }
-                    }
-                }
-            }
-                item {
-                    val pureBlack by container.settings.pureBlack.collectAsStateWithLifecycle(initialValue = false)
-                    Row(
-                        Modifier.fillMaxWidth().clickable { scope.launch { container.settings.setPureBlack(!pureBlack) } },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Pure black", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "True black backgrounds whenever the app is dark, including System mode at night. Saves power on AMOLED screens.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = pureBlack, onCheckedChange = { on -> scope.launch { container.settings.setPureBlack(on) } })
-                    }
+            SettingsCategory.APPEARANCE -> item {
+                val pureBlack by container.settings.pureBlack.collectAsStateWithLifecycle(initialValue = false)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ThemeTiles(themeMode, pureBlack) { scope.launch { container.settings.setThemeMode(it) } }
+                    SettingSwitch("Pure black", "The page stays black whenever the app is dark, and only the artwork and buttons have colour. Saves power on AMOLED screens.", pureBlack, { scope.launch { container.settings.setPureBlack(it) } })
                 }
             }
             SettingsCategory.HOME -> {
             item {
                 val trailers by container.settings.heroTrailers.collectAsStateWithLifecycle(initialValue = false)
-                Row(
-                    Modifier.fillMaxWidth().clickable { scope.launch { container.settings.setHeroTrailers(!trailers) } },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Trailer previews", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "A muted trailer plays in the banner after a few seconds. Wi-Fi only; needs your TMDB key.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = trailers, onCheckedChange = { on -> scope.launch { container.settings.setHeroTrailers(on) } })
-                }
+                SettingSwitch("Trailer previews", "A muted trailer plays behind a featured title after a few seconds. Wi-Fi only; needs your TMDB key.", trailers, { scope.launch { container.settings.setHeroTrailers(it) } })
             }
             item { SectionTitle("Rows") }
             item {
@@ -193,10 +161,10 @@ fun SettingsScreen(
                     Switch(checked = shown, onCheckedChange = { on -> scope.launch { container.settings.setRowShown(key, on) } })
                 }
             }
-            item { SectionTitle("Banner") }
+            item { SectionTitle("Featured") }
             item {
                 Text(
-                    "Choose which catalogs the big rotating banner on Home picks titles from. Their rows still appear below it.",
+                    "Choose which catalogs the cards at the top of Home come from, after what you're watching. Their rows still appear below.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -212,99 +180,30 @@ fun SettingsScreen(
             }
             items(catalogs, key = { "hero:" + it.first }) { (key, title) ->
                 val shown = key !in heroHidden
-                Row(
-                    Modifier.fillMaxWidth().clickable { scope.launch { container.settings.setInHero(key, !shown) } },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Switch(checked = shown, onCheckedChange = { on -> scope.launch { container.settings.setInHero(key, on) } })
-                }
+                SettingSwitch(title, null, shown, { scope.launch { container.settings.setInHero(key, it) } })
             }
             }
             SettingsCategory.SUGGESTIONS -> item { SuggestionSettings() }
             SettingsCategory.PLAYBACK -> {
             item { SectionTitle("Players") }
             items(MediaKind.entries) { kind ->
-                val selected = engines[kind] ?: container.settings.defaultEngine(kind)
-                Column(Modifier.fillMaxWidth()) {
-                    Text(
-                        when (kind) {
-                            MediaKind.ANIME -> "Anime"
-                            MediaKind.MOVIE -> "Movies"
-                            MediaKind.SERIES -> "TV series"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        PlayerEngine.entries.forEachIndexed { i, engine ->
-                            SegmentedButton(
-                                selected = selected == engine,
-                                onClick = { scope.launch { container.settings.setEngine(kind, engine) } },
-                                shape = SegmentedButtonDefaults.itemShape(i, PlayerEngine.entries.size),
-                            ) { Text(engine.label) }
-                        }
-                    }
-                }
-            }
-            item {
-                Text(
-                    "mpv handles styled anime subtitles and more codecs; ExoPlayer is lighter and integrates best with Android.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                SettingChoice(
+                    when (kind) { MediaKind.ANIME -> "Anime"; MediaKind.MOVIE -> "Films"; MediaKind.SERIES -> "Shows" },
+                    PlayerEngine.entries.map { it to it.label }, engines[kind] ?: container.settings.defaultEngine(kind),
+                    { scope.launch { container.settings.setEngine(kind, it) } },
                 )
             }
+            item { SettingNote("mpv handles styled anime subtitles and more codecs; ExoPlayer is lighter and integrates best with Android.") }
             item { SectionTitle("Streams") }
             item { StreamSettings() }
             item { SectionTitle("While watching") }
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Autoplay next episode", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Up Next appears at the credits; with autoplay it starts after a 10-second countdown.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = autoplay, onCheckedChange = { on -> scope.launch { container.settings.setAutoplayNext(on) } })
-                }
-            }
-            item {
-                Column(Modifier.fillMaxWidth()) {
-                    Text("Skip anime openings and endings", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 6.dp))
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        SkipMode.entries.forEachIndexed { i, mode ->
-                            SegmentedButton(
-                                selected = skipMode == mode,
-                                onClick = { scope.launch { container.settings.setSkipMode(mode) } },
-                                shape = SegmentedButtonDefaults.itemShape(i, SkipMode.entries.size),
-                            ) { Text(mode.label) }
-                        }
-                    }
-                }
-            }
+            item { SettingSwitch("Autoplay next episode", "Up Next appears at the credits; with autoplay it starts after a 10-second countdown.", autoplay, { scope.launch { container.settings.setAutoplayNext(it) } }) }
+            item { SettingChoice("Skip anime openings and endings", SkipMode.entries.map { it to it.label }, skipMode, { scope.launch { container.settings.setSkipMode(it) } }) }
             item { AnimeSkipSettings() }
             item { SectionTitle("Default languages") }
             item { DefaultLanguageSettings() }
-            item {
-                val prefs by container.playerPrefs.collectAsStateWithLifecycle()
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Ambient mode", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Softly glows the picture's colours into the black bars, and over the page under the player.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = prefs.ambient, onCheckedChange = { on -> scope.launch { container.settings.setAmbient(on) } })
-                }
             }
-            }
-            SettingsCategory.SUBTITLES -> {
-            item { SubtitleStyleSettings() }
-            }
+            SettingsCategory.SUBTITLES -> Unit
             SettingsCategory.ADDONS -> {
             item {
                 Text(
@@ -425,9 +324,9 @@ fun SettingsScreen(
 
 enum class SettingsCategory(val title: String, val summary: String, val icon: ImageVector) {
     APPEARANCE("Appearance", "Theme and pure black", Icons.Rounded.Palette),
-    HOME("Home screen", "Which catalogs feed the hero", Icons.Rounded.Home),
+    HOME("Home screen", "Rows and featured titles", Icons.Rounded.Home),
     SUGGESTIONS("Suggestions", "AI picks through OpenRouter", Icons.Rounded.AutoAwesome),
-    PLAYBACK("Playback", "Players, autoplay, skipping, ambient mode", Icons.Rounded.PlayCircle),
+    PLAYBACK("Playback", "Players, autoplay and skipping", Icons.Rounded.PlayCircle),
     SUBTITLES("Subtitles", "Size, colour, edge and position", Icons.Rounded.ClosedCaption),
     ADDONS("Addons", "Catalogs and streams", Icons.Rounded.Extension),
     ACCOUNTS("Accounts", "Sync, Simkl, TMDB and MDBList", Icons.Rounded.AccountCircle),
@@ -435,64 +334,73 @@ enum class SettingsCategory(val title: String, val summary: String, val icon: Im
     ABOUT("About & updates", "Version and app updates", Icons.Rounded.Info),
 }
 
-/** Groups on the main page, Android 16 style: rounded group cards with tight gaps. */
-private val categoryGroups = listOf(
-    listOf(SettingsCategory.APPEARANCE, SettingsCategory.HOME, SettingsCategory.SUGGESTIONS),
-    listOf(SettingsCategory.PLAYBACK, SettingsCategory.SUBTITLES),
-    listOf(SettingsCategory.ADDONS, SettingsCategory.ACCOUNTS),
-    listOf(SettingsCategory.ADVANCED, SettingsCategory.ABOUT),
-)
+/** Who's watching, at the top of Settings. Tapping it asks again. */
+@Composable
+private fun Watching() {
+    val sync = LocalAppContainer.current.sync
+    val account by sync.state.collectAsStateWithLifecycle()
+    val profiles by sync.cachedProfiles.collectAsStateWithLifecycle(initialValue = emptyList())
+    val me = profiles.firstOrNull { it.id == account.profileId } ?: return
+    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Switch profile", role = Role.Button) { ProfilePickerTrigger.request() }.semantics { contentDescription = me.name }) {
+        ProfileAvatar(me, 48.dp)
+    }
+}
 
+/** No boxes, only words on the page's colour, and what each is set to. */
 @Composable
 private fun CategoryList(onOpen: (SettingsCategory) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        categoryGroups.forEach { group ->
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                group.forEachIndexed { i, cat ->
-                    val big = 20.dp
-                    val small = 6.dp
-                    val shape = RoundedCornerShape(
-                        topStart = if (i == 0) big else small, topEnd = if (i == 0) big else small,
-                        bottomStart = if (i == group.lastIndex) big else small, bottomEnd = if (i == group.lastIndex) big else small,
-                    )
-                    Surface(
-                        onClick = { onOpen(cat) },
-                        shape = shape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Icon(cat.icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Column(Modifier.weight(1f)) {
-                                Text(cat.title, style = MaterialTheme.typography.titleMedium)
-                                Text(cat.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+    val now = settingValues()
+    Column {
+        SettingsCategory.entries.forEach { cat ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button) { onOpen(cat) }.padding(horizontal = 4.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Icon(cat.icon, null, Modifier.size(27.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(cat.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
+                    Text(now[cat] ?: cat.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 }
             }
         }
-        Text(
-            "MaterialBox ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            textAlign = TextAlign.Center,
-        )
     }
+}
+
+/** What each category is set to right now, in a few words. */
+@Composable
+private fun settingValues(): Map<SettingsCategory, String> {
+    val c = LocalAppContainer.current
+    val theme by c.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+    val black by c.settings.pureBlack.collectAsStateWithLifecycle(initialValue = false)
+    val addons by c.addons.addons.collectAsStateWithLifecycle(initialValue = emptyList())
+    val hidden by c.settings.rowsHidden.collectAsStateWithLifecycle(initialValue = emptySet())
+    val engines by c.settings.engines.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val autoplay by c.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
+    val model by c.suggestions.model.collectAsStateWithLifecycle(initialValue = null)
+    val key by c.suggestions.key.collectAsStateWithLifecycle(initialValue = "")
+    val account by c.sync.state.collectAsStateWithLifecycle()
+    val style = c.playerPrefs.collectAsStateWithLifecycle().value.subtitleStyle
+    val update by c.updates.state.collectAsStateWithLifecycle()
+    val rows = c.content.homeCatalogs(addons).count { it.first !in hidden }
+    val names = MediaKind.entries.map { (engines[it] ?: c.settings.defaultEngine(it)).label }.distinct()
+    return mapOf(
+        SettingsCategory.APPEARANCE to theme.label + if (black) ", pure black" else "",
+        SettingsCategory.HOME to if (rows == 1) "1 row" else "$rows rows",
+        SettingsCategory.SUGGESTIONS to if (key.isBlank()) "Off" else model?.name?.substringAfter(": ") ?: "On",
+        SettingsCategory.PLAYBACK to names.joinToString(" and ") + if (autoplay) ", autoplay" else "",
+        SettingsCategory.SUBTITLES to "${style.color.label}, ${style.sizePercent}%, ${style.edge.label.lowercase()}",
+        SettingsCategory.ADDONS to if (addons.isEmpty()) "None yet" else addons.joinToString(", ") { it.manifest.name },
+        SettingsCategory.ACCOUNTS to if (account.signedIn) "Signed in and synced" else "Not signed in",
+        SettingsCategory.ABOUT to if (update is UpdateState.Available) "An update is ready" else "Version ${BuildConfig.VERSION_NAME}",
+    )
 }
 
 @Composable
 private fun SectionTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium.copy(fontFamily = HeaderFont, fontWeight = FontWeight.Bold),
-        modifier = Modifier.padding(top = 16.dp),
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.padding(top = 20.dp),
     )
 }
 

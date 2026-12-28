@@ -87,6 +87,14 @@ class GlassAndShapesTest {
         }
         compose.waitForIdle()
         save("streams", compose.onNode(isDialog()).captureToImage().asAndroidBitmap())
+        // It starts on what one-tap play would choose.
+        compose.onNodeWithText("Play").performClick()
+        assertEquals(options[1], chosen)
+        compose.onNodeWithText("Data", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Play").performClick()
+        assertEquals(options[2], chosen)
+        compose.onNodeWithText("All 3 files").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Other streams").assertIsDisplayed()
         compose.onNodeWithText("Best match").performClick()
         assertEquals(options[1], chosen)

@@ -1,5 +1,25 @@
 package app.materialbox.ui
 
+import kotlin.math.roundToInt
+import kotlin.math.absoluteValue
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.SizeTransform
+import app.materialbox.ui.components.MainButton
+import app.materialbox.data.sync.SyncManager.PinResult
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.SideEffect
 import app.materialbox.data.attempt
@@ -152,7 +172,10 @@ fun ProfilePickerAtLaunch() {
             val chosen = pinProfile ?: profiles.firstOrNull { it.id == switching }
             ProfileBackground(chosen?.let(::listOf) ?: profiles)
             val biometricOn by LocalAppContainer.current.settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
-            AnimatedContent(
+            val screen = LocalConfiguration.current
+            if (!LocalAppContainer.current.isTv && screen.screenHeightDp > screen.screenWidthDp) ProfilePager(
+                profiles, state.profileId, switching, biometricOn, check = { p, pin -> sync.checkPin(p.id, pin) }, onOpen = ::open,
+            ) else AnimatedContent(
                 pinProfile,
                 transitionSpec = { (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f)) togetherWith fadeOut(tween(150)) },
                 label = "picker",
@@ -174,6 +197,71 @@ fun ProfilePickerAtLaunch() {
                 }
             }
           } }
+        }
+    }
+}
+
+/** One person at a time: swipe between them, and a PIN is asked for right here. The page takes their colour. */
+@Composable
+internal fun ProfilePager(
+    profiles: List<SyncProfile>,
+    currentId: String?,
+    switching: String?,
+    biometric: Boolean,
+    check: suspend (SyncProfile, String) -> PinResult,
+    onOpen: (SyncProfile) -> Unit,
+) {
+    val pager = rememberPagerState(profiles.indexOfFirst { it.id == currentId }.coerceAtLeast(0)) { profiles.size }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val here = profiles[pager.currentPage.coerceAtMost(profiles.lastIndex)]
+    val roomy = LocalConfiguration.current.screenHeightDp >= 760
+    val face = if (roomy) 206.dp else 148.dp
+    ProfileBackground(listOf(here))
+    Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        BoxWithConstraints {
+            HorizontalPager(
+                pager, pageSize = PageSize.Fixed(face), pageSpacing = 30.dp, contentPadding = PaddingValues(horizontal = (maxWidth - face) / 2), beyondViewportPageCount = 1,
+                key = { profiles[it].id },
+            ) { page ->
+                val p = profiles[page]
+                Box(
+                    Modifier
+                        .graphicsLayer {
+                            val away = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+                            scaleX = 1f - 0.27f * away; scaleY = scaleX; alpha = 1f - 0.6f * away
+                        }
+                        .clip(CircleShape)
+                        .clickable(enabled = switching == null, role = Role.Button) {
+                            if (page != pager.currentPage) scope.launch { pager.animateScrollToPage(page) } else if (!p.locked) onOpen(p)
+                        }
+                        .semantics { contentDescription = p.name + if (p.locked) ", locked" else "" },
+                ) { ProfileAvatar(p, face, busy = switching == p.id) }
+            }
+        }
+        // The name and what's under it change together. A keypad takes more room, and the rest moves up for it.
+        AnimatedContent(
+            here, contentKey = { it.id }, contentAlignment = Alignment.TopCenter, label = "person",
+            transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) },
+        ) { p ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(p.name, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 20.dp))
+                if (!p.locked) MainButton("Start watching", { onOpen(p) }, Modifier.padding(top = 28.dp), enabled = switching == null) else {
+                    val pad = rememberPinPad(p, p.id == currentId, { check(p, it) }) { onOpen(p) }
+                    val context = LocalContext.current
+                    val finger = biometric && remember { Biometrics.available(context) }
+                    // Only for whoever the app opened on: not for everyone you swipe past.
+                    LaunchedEffect(finger) { if (finger && p.id == currentId) pad.askBiometric(context) }
+                    PinDots(pad.pin.length, pad.wrong, Modifier.padding(top = 26.dp).offset { IntOffset(pad.shake.value.roundToInt(), 0) })
+                    Text(pad.message.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = if (roomy) 14.dp else 8.dp))
+                    Keypad(
+                        if (roomy) DpSize(88.dp, 72.dp) else DpSize(80.dp, 58.dp), RoundedCornerShape(28.dp), pad.canDelete,
+                        onDigit = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); pad.press(it) },
+                        onDelete = { if (pad.canDelete) { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); pad.delete() } },
+                        onFingerprint = if (finger) ({ pad.askBiometric(context) }) else null,
+                    )
+                }
+            }
         }
     }
 }

@@ -2,10 +2,18 @@
 
 package app.materialbox.player
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.WindowInsetsSides
+import app.materialbox.ui.components.rememberTmdbArt
+import app.materialbox.ui.components.TitleLogo
+import app.materialbox.ui.LocalPureBlack
+import app.materialbox.ui.rememberArtworkSeed
+import app.materialbox.ui.colourSource
+import app.materialbox.ui.Tones
+import android.view.SurfaceView
 import androidx.compose.ui.unit.DpSize
 import app.materialbox.data.Downloads
 import app.materialbox.ui.glassTint
-import app.materialbox.ui.LocalPowerSave
 import androidx.compose.foundation.layout.widthIn
 import app.materialbox.ui.playOn
 import app.materialbox.ui.rememberOtherDevices
@@ -37,9 +45,6 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
-import android.view.TextureView
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
@@ -85,7 +90,6 @@ import app.materialbox.ui.LocalAppContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.abs
 import androidx.compose.ui.graphics.lerp
 import androidx.lifecycle.Lifecycle
 import app.materialbox.data.StreamFacts
@@ -157,20 +161,12 @@ fun PlayerScreen(
         ui.toast = "Switched to ${engine.label}"
     }
 
-    val powerSave = LocalPowerSave.current
-    // Read once: it decides what kind of view the video is drawn in.
-    val ambient = remember { container.playerPrefs.value.ambient }
     // Read once per player: changing it mid-playback would rebuild the video view.
     val subtitleStyle = remember(controller) { container.playerPrefs.value.subtitleStyle }
-    var textureView by remember { mutableStateOf<TextureView?>(null) }
-    val haze = rememberHazeState()
+    var surface by remember { mutableStateOf<SurfaceView?>(null) }
     var videoAspect by remember(controller) { mutableStateOf<Float?>(null) }
     val lifecycleState by activity.lifecycle.currentStateFlow.collectAsState()
     val onScreen = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
-    // Only sampled where the glow shows (not in the mini-player), while the app is on screen.
-    val glow = rememberAmbientGlow(controller, textureView, active = ambient && !powerSave && !motion.isMini && !motion.inPip && onScreen)
-    MatchFrameRate(controller, textureView)
-
     val autoplay by container.settings.autoplayNext.collectAsStateWithLifecycle(initialValue = true)
     val skipMode by container.settings.skipMode.collectAsStateWithLifecycle(initialValue = SkipMode.BUTTON)
 
@@ -279,6 +275,7 @@ fun PlayerScreen(
             val season = d.seasons.firstOrNull { it.number == ep.season }?.episodes.orEmpty().sortedBy { it.number }
             EpisodeActionsSheet(
                 title = Episodes.label(d, ep) + " · " + ep.title,
+                about = ep.overview,
                 marks = episodeMarks(ep, season, info.progress.watched),
                 onMark = { mark -> container.appScope.launch { container.progress.setWatched(d.item, mark.episodes, mark.watched) } },
                 onDismiss = { episodeActions = null },
@@ -303,13 +300,23 @@ fun PlayerScreen(
         onDispose { PlayerSession.covering = false }
     }
 
+    val inRoom = container.live.room.collectAsStateWithLifecycle().value != null
+    val others = rememberOtherDevices()
+    val frost = rememberFrost(surface, active = onScreen && motion.miniProgress == 0f && !motion.inPip && (upNextVisible || activeSegment != null && skipMode == SkipMode.BUTTON))
+    // The show's own colour, on the line and beside the picture.
+    val seed = rememberArtworkSeed(request.item.colourSource)
+    val pureBlack = LocalPureBlack.current
+    val tones = remember(seed, pureBlack) { Tones.of(seed, pureBlack, phone = true) }
+
     val density = LocalDensity.current
+    // How far the picture has moved over for the episodes.
+    val aside = if (motion.full && !motion.inPip) motion.reveal.value else 0f
     // How far towards the mini-player (0 in settled fullscreen).
     val m = motion.miniProgress
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 1f - m))
+            .background(lerp(Color.Black, tones.page, aside).copy(alpha = 1f - m))
             // Fullscreen covers the app: keep touches from reaching it. The mini-player leaves
             // everything around it usable.
             .then(if (motion.isMini) Modifier else Modifier.pointerInput(Unit) {
@@ -326,10 +333,19 @@ fun PlayerScreen(
         val miniH = 64.dp
         val miniY = screenH - miniBottomAnimated - miniH
         fun lerpDp(a: Dp, b: Dp): Dp = a + (b - a) * m
-        val boxX = lerpDp(0.dp, miniSideAnimated)
-        val boxY = lerpDp(0.dp, miniY)
-        val boxW = lerpDp(screenW, screenW - miniSideAnimated * 2)
-        val boxH = lerpDp(screenH, miniH)
+        // With the episodes open the picture has the left of the screen (or the top, on an upright one).
+        val wide = screenW > screenH
+        val margin = videoSide()
+        val asideW = if (wide) minOf(screenW * 0.6f, (screenH - 48.dp) * 16f / 9f) else screenW - 32.dp
+        val asideH = asideW * 9f / 16f
+        val asideX = if (wide) margin else 16.dp
+        val asideY = if (wide) (screenH - asideH) / 2 else 48.dp
+        fun open(a: Dp, b: Dp): Dp = a + (b - a) * aside
+        val boxX = lerpDp(open(0.dp, asideX), miniSideAnimated)
+        val boxY = lerpDp(open(0.dp, asideY), miniY)
+        val boxW = lerpDp(open(screenW, asideW), screenW - miniSideAnimated * 2)
+        val boxH = lerpDp(open(screenH, asideH), miniH)
+        val corner = 20.dp * m + 24.dp * aside
         val videoW = lerpDp(boxW, miniH * 16f / 9f)
         val miniRangePx = with(density) { miniY.toPx() }.coerceAtLeast(1f)
         SideEffect { motion.miniRangePx = miniRangePx }
@@ -347,10 +363,9 @@ fun PlayerScreen(
                         // A mini-player being swiped away.
                         translationX = motion.dismissX.value
                         translationY = motion.dismissY.value
-                        alpha = 1f - (abs(motion.dismissX.value) / size.width.coerceAtLeast(1f)).coerceIn(0f, 0.8f)
                     }
-                    .shadow(8.dp * m, RoundedCornerShape(20.dp * m))
-                    .clip(RoundedCornerShape(20.dp * m))
+                    .shadow(8.dp * m, RoundedCornerShape(corner))
+                    .clip(RoundedCornerShape(corner))
                     .then(
                         if (glass && m > 0f) Modifier.hazeBlur(
                             HazeInput.Sources(appHaze!!),
@@ -358,30 +373,30 @@ fun PlayerScreen(
                         ) else Modifier
                     )
                     .background(lerp(Color.Black, if (glass) Color.Transparent else miniCard, m))
-                    .then(if (m > 0f) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(20.dp * m)) else Modifier)
+                    .then(if (m > 0f) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(corner)) else Modifier)
                     .background(lerp(Color.Black, Color.Transparent, m))
                     .clipToBounds()
             ) {
                 // The picture (and glow) are the blur source for the glass controls. In the
                 // mini-player it narrows to the card's left edge; it's never moved or rebuilt.
                 Box(
-                    Modifier.width(videoW).fillMaxHeight().background(Color.Black).hazeSource(haze)
-                        .pictureInPictureSource(activity, settled = m == 0f || m == 1f)
+                    Modifier.width(videoW).fillMaxHeight().background(Color.Black)
+                        .pictureInPictureSource(activity, settled = (m == 0f || m == 1f) && (aside == 0f || aside == 1f))
                 ) {
-                    if (ambient && !powerSave && m < 1f) AmbientGlow(glow, visible = 1f - m)
                     // While the player moves, the video keeps one size and is scaled to fit instead of resized: a
                     // resize every frame makes mpv rebuild its output each time, which stutters badly
                     // while it's playing. The real size is applied once the player settles.
                     val stillH = if (screenW > screenH) screenH else screenW * 9f / 16f
-                    Box(Modifier.fillMaxSize().scaledInsteadOfResized(m > 0f && m < 1f, screenW, stillH)) {
+                    Box(Modifier.fillMaxSize().scaledInsteadOfResized(m > 0f && m < 1f || aside > 0f && aside < 1f, screenW, stillH)) {
                         // A view of its own for every video: mpv only loads one once it gets a surface.
                         key(controller) {
-                            VideoSurface(controller, subtitleStyle, ambient, videoAspect, { textureView = it }) { if (textureView === it) textureView = null }
+                            VideoSurface(controller, subtitleStyle) { surface = it }
                         }
                     }
                 }
 
                 if (!motion.inPip) when {
+                    aside == 1f -> Unit
                     motion.full -> FullscreenGestures(activity, controller, motion, ui, videoAspect, DpSize(screenW, screenH), info.hasEpisodes)
                     else -> MiniPlayerGestures(controller, motion, onExit)
                 }
@@ -401,36 +416,41 @@ fun PlayerScreen(
                     )
                 }
 
+                if (aside > 0f && state.error == null) SmallControls(state, tones.glow, aside, controller::togglePlay, controller::seekTo, motion::closeOverlay)
+
                 ui.feedback?.let { FeedbackBubble(it, Modifier.align(Alignment.Center)) }
-                if (m == 0f) RoomBubbles(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 56.dp).widthIn(max = 260.dp))
+                if (m == 0f && aside == 0f) RoomBubbles(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 56.dp).widthIn(max = 260.dp))
 
                 ui.toast?.takeIf { m == 0f }?.let {
                     PlayerToast(it, Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
                 }
 
+                // Out of the way of the controls while they're up.
+                val showControls = ui.controlsVisible && !motion.inPip && state.error == null && ui.feedback == null && motion.reveal.value == 0f && m == 0f
+                val lift by animateDpAsState(if (showControls) 124.dp else 28.dp, label = "lift")
                 val cornerPadding = Modifier
                     .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(end = 24.dp, bottom = 112.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                    .padding(end = margin, bottom = lift)
 
                 // Bottom right above the seek bar.
                 SkipButton(
                     segment = activeSegment,
-                    visible = activeSegment != null && skipMode == SkipMode.BUTTON && !motion.inPip && !upNextVisible && m == 0f,
-                    haze = haze,
+                    visible = activeSegment != null && skipMode == SkipMode.BUTTON && !motion.inPip && !upNextVisible && m == 0f && aside == 0f,
+                    frost = frost,
                     onSkip = { activeSegment?.let { controller.seekTo(it.endMs) } },
                     onDismiss = { activeSegment?.let(skip::dismiss) },
                     modifier = cornerPadding,
                 )
 
                 AnimatedVisibility(
-                    visible = upNextVisible && !motion.inPip && m == 0f,
+                    visible = upNextVisible && !motion.inPip && m == 0f && aside == 0f,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = cornerPadding,
                 ) {
                     UpNextCard(
-                        haze = haze,
+                        frost = frost,
                         episode = upNext.episode,
                         label = upNext.label,
                         loading = upNext.loading,
@@ -442,19 +462,19 @@ fun PlayerScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = ui.controlsVisible && !motion.inPip && state.error == null && ui.feedback == null && motion.reveal.value == 0f && m == 0f,
+                    visible = showControls,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Controls(
                         title = request.title,
-                        subtitle = request.episodeLabel,
-                        engine = activeEngine,
+                        episode = request.episode?.title,
+                        label = request.episodeLabel,
+                        logo = { PlayingLogo(request.item) },
                         state = state,
-                        speed = speed,
-                        sleepActive = sleep.timer != null,
-                        haze = haze,
+                        glow = tones.glow,
+                        moreOn = speed != 1f || sleep.timer != null || inRoom,
                         onMinimise = motion::minimise,
                         // Its page opens in the app, with this one playing on in the mini-player.
                         onTitle = { motion.minimise(); onOpen(info.details?.item ?: request.item) },
@@ -478,13 +498,15 @@ fun PlayerScreen(
             }
         }
 
-        if (motion.full && !motion.inPip && motion.reveal.value > 0f) EpisodeOverlay(
-            motion, info,
-            currentVideoId = request.videoId,
-            loadingVideoId = loadingEpisode,
-            onPlayEpisode = ::playEpisode,
-            onEpisodeActions = { episodeActions = it },
-        )
+        if (aside > 0f) info.details?.let { d ->
+            EpisodeList(
+                d, request.videoId, loadingEpisode, info.progress, tones.lit, ::playEpisode, motion::closeOverlay,
+                (if (wide) Modifier.padding(start = asideX + asideW + 20.dp, top = asideY.coerceAtMost(28.dp)) else Modifier.padding(top = asideY + asideH + 16.dp))
+                    .fillMaxSize().padding(horizontal = if (wide) 0.dp else 16.dp).padding(end = if (wide) margin else 0.dp)
+                    .graphicsLayer { alpha = aside; if (wide) translationX = (1f - aside) * 120.dp.toPx() else translationY = (1f - aside) * 120.dp.toPx() },
+                onEpisodeActions = { episodeActions = it },
+            )
+        }
     }
 
     when (ui.sheet) {
@@ -493,7 +515,6 @@ fun PlayerScreen(
         Sheet.SPEED -> SpeedSheet(speed, onPick = { speed = it; ui.sheet = null }) { ui.sheet = null }
         Sheet.TOGETHER -> WatchTogetherSheet { ui.sheet = null }
         Sheet.PLAY_ON -> {
-            val others = rememberOtherDevices()
             val sendTo: (LiveDevice) -> Unit = { d ->
                 val src = request.source
                 val facts = src?.let { StreamFacts.of(it) }
@@ -509,6 +530,17 @@ fun PlayerScreen(
         }
         Sheet.SLEEP -> SleepSheet(sleep.timer, sleep.leftMs, isShow = request.episode != null, onPick = { ui.toast = sleep.set(it); ui.sheet = null }) { ui.sheet = null }
         Sheet.ENGINE -> EngineSheet(activeEngine, onPick = { switchEngine(it); ui.sheet = null }) { ui.sheet = null }
+        Sheet.MORE -> MoreSheet(activeEngine, speed, sleep.leftMs, sleep.timer != null, inRoom, others.isNotEmpty(), onOpen = { ui.sheet = it }) { ui.sheet = null }
         null -> Unit
     }
+}
+
+/** The title's logo, small, or its name. */
+@Composable
+private fun PlayingLogo(item: MediaItem) {
+    val art = rememberTmdbArt(item)
+    TitleLogo(
+        item, item.logo ?: art?.logo, maxHeight = 44.dp, textStyle = MaterialTheme.typography.headlineSmall.copy(color = Color.White), textAlign = TextAlign.Start,
+        alignment = Alignment.BottomStart, modifier = Modifier.widthIn(max = 190.dp),
+    )
 }

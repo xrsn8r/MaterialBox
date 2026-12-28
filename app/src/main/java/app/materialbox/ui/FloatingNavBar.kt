@@ -38,8 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -71,81 +69,71 @@ val NavBarGap = 12.dp
  */
 val NavBarCompactInset = NavBarSideMargin + NavBarControlHeight + NavBarGap
 
+/** Where Search sits in the pill. */
+const val SEARCH_TAB = 1
+
+private val TabWidth = 62.dp
+
 /**
- * Duet-style floating navigation: a pill of icon tabs and a separate round search button,
- * both frosted with Haze blur on Android 16+ (a translucent surface on older versions).
+ * The floating navigation: one glass pill of icon tabs, tinted with the page's colour. Scrolled down
+ * ([compact]) it shrinks to one button for the current tab and one for Search, with room between them.
+ * [items] has Search at [SEARCH_TAB].
  */
 @Composable
 fun FloatingNavBar(
     items: List<NavBarItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    searchSelected: Boolean,
-    onSearch: () -> Unit,
     hazeState: HazeState,
     modifier: Modifier = Modifier,
-    /** Scrolled down: the tabs shrink to one button for the current tab, leaving room in the middle. */
+    tint: Color = glassTint(),
     compact: Boolean = false,
     onExpand: () -> Unit = {},
     /** The tab open before Search. The compact button leads back to it, as Search has its own button. */
     lastIndex: Int = 0,
 ) {
     val p by animateFloatAsState(if (compact) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "compact")
-    BoxWithConstraints(modifier.navigationBarsPadding().padding(horizontal = NavBarSideMargin, vertical = 12.dp)) {
-    val fullPill = maxWidth - NavBarControlHeight - NavBarGap
-    val pillW = fullPill + (NavBarControlHeight - fullPill) * p
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(pillW)) {
-            if (p < 1f) SwipeablePill(items, selectedIndex, onSelect, hazeState, Modifier.fillMaxWidth().graphicsLayer { alpha = (1f - p * 2f).coerceIn(0f, 1f) })
+    val glass by animateColorAsState(tint, MaterialTheme.motionScheme.slowEffectsSpec(), label = "glass")
+    val onSearch = selectedIndex == SEARCH_TAB
+    BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = NavBarSideMargin, vertical = 12.dp)) {
+        val full = (TabWidth * items.size + 12.dp).coerceAtMost(maxWidth)
+        val by = p.coerceIn(0f, 1f)
+        Box(Modifier.padding(start = (maxWidth - full) / 2 * (1f - by)).width(full + (NavBarControlHeight - full) * by)) {
+            if (p < 1f) SwipeablePill(items, selectedIndex, onSelect, hazeState, glass, Modifier.fillMaxWidth().graphicsLayer { alpha = (1f - p * 2f).coerceIn(0f, 1f) })
             if (p > 0f) {
-                val current = items.getOrNull(selectedIndex)
+                val current = items.getOrNull(selectedIndex)?.takeIf { !onSearch }
                 val last = items[lastIndex]
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(NavBarControlHeight)
-                        .graphicsLayer { alpha = (p * 2f - 1f).coerceIn(0f, 1f) }
-                        .frosted(hazeState)
-                        .padding(6.dp)
-                        .clip(CircleShape)
-                        .background(if (current != null) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .clickable(role = Role.Button) { if (current != null) onExpand() else onSelect(lastIndex) }
-                        .semantics { contentDescription = if (current != null) "Show tabs" else last.label },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (current != null) Icon(current.selectedIcon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    else Icon(last.icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                RoundTab(
+                    current ?: last, current != null, if (current != null) "Show tabs" else last.label, hazeState, glass,
+                    Modifier.fillMaxWidth().graphicsLayer { alpha = (p * 2f - 1f).coerceIn(0f, 1f) },
+                ) { if (current != null) onExpand() else onSelect(lastIndex) }
             }
         }
-        Spacer(Modifier.weight(1f))
-
-        val searchBg by animateColorAsState(
-            if (searchSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-            MaterialTheme.motionScheme.defaultEffectsSpec(),
-            label = "search",
-        )
-        Box(
-            Modifier
-                .size(NavBarControlHeight)
-                .frosted(hazeState)
-                .padding(6.dp)
-                .clip(CircleShape)
-                .background(searchBg)
-                .clickable(role = Role.Tab, onClick = onSearch)
-                .semantics { contentDescription = "Search"; selected = searchSelected },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (searchSelected) Icons.Rounded.Search else Icons.Outlined.Search,
-                contentDescription = null,
-                tint = if (searchSelected) MaterialTheme.colorScheme.onSecondaryContainer
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+        if (p > 0.5f) RoundTab(
+            items[SEARCH_TAB], onSearch, items[SEARCH_TAB].label, hazeState, glass,
+            Modifier.align(Alignment.CenterEnd).width(NavBarControlHeight).graphicsLayer { alpha = (p * 2f - 1f).coerceIn(0f, 1f) },
+        ) { onSelect(SEARCH_TAB) }
     }
 }
+
+/** One tab on its own, for the compact bar. */
+@Composable
+private fun RoundTab(item: NavBarItem, on: Boolean, label: String, hazeState: HazeState, glass: Color, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(NavBarControlHeight)
+            .frosted(hazeState, tint = glass)
+            .padding(6.dp)
+            .clip(CircleShape)
+            .background(if (on) picked() else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label; selected = on },
+        contentAlignment = Alignment.Center,
+    ) { Icon(if (on) item.selectedIcon else item.icon, null, tint = if (on) MaterialTheme.colorScheme.onSurface else resting()) }
+}
+
+@Composable private fun picked() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.17f)
+@Composable private fun resting() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f)
 
 /**
  * The tab pill. One highlight slides between tabs. Dragging along the pill makes the highlight
@@ -158,6 +146,7 @@ private fun SwipeablePill(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     hazeState: HazeState,
+    glass: Color,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -188,7 +177,7 @@ private fun SwipeablePill(
     BoxWithConstraints(
         modifier
             .height(NavBarControlHeight)
-            .frosted(hazeState)
+            .frosted(hazeState, tint = glass)
             .padding(6.dp)
             .pointerInput(count) {
                 val tabW = size.width.toFloat() / count
@@ -225,13 +214,13 @@ private fun SwipeablePill(
                 .fillMaxHeight()
                 .graphicsLayer { alpha = indicatorAlpha }
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .background(picked())
         )
         Row(Modifier.fillMaxSize()) {
             items.forEachIndexed { index, item ->
                 val active = index == shown
                 val tint by animateColorAsState(
-                    if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (active) MaterialTheme.colorScheme.onSurface else resting(),
                     MaterialTheme.motionScheme.fastEffectsSpec(),
                     label = "tint",
                 )

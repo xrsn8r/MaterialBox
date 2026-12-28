@@ -1,6 +1,7 @@
 package app.materialbox.desktop.ui
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
@@ -96,13 +97,19 @@ private val AppShapes = Shapes(
     large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp),
 )
 
-/** Headings in bold DM Sans, body text in the system font, like the phone. */
+/** Everything in MB Round, headings in bold, like the phone. */
 private val AppTypography: Typography = Typography().let { b ->
-    val font = FontFamily(Font("font/dm_sans_semibold.ttf", FontWeight.SemiBold), Font("font/dm_sans_bold.ttf", FontWeight.Bold))
-    fun TextStyle.header() = copy(fontFamily = font, fontWeight = FontWeight.Bold)
+    val font = FontFamily(
+        Font("font/mb_round_regular.ttf", FontWeight.Normal), Font("font/mb_round_medium.ttf", FontWeight.Medium),
+        Font("font/mb_round_semibold.ttf", FontWeight.SemiBold), Font("font/mb_round_bold.ttf", FontWeight.Bold),
+    )
+    fun TextStyle.round(weight: FontWeight? = null) = copy(fontFamily = font, fontWeight = weight ?: fontWeight, letterSpacing = 0.sp)
+    fun TextStyle.header() = round(FontWeight.Bold)
     b.copy(
         displayLarge = b.displayLarge.header(), displayMedium = b.displayMedium.header(), displaySmall = b.displaySmall.header(),
         headlineLarge = b.headlineLarge.header(), headlineMedium = b.headlineMedium.header(), headlineSmall = b.headlineSmall.header(),
-        titleLarge = b.titleLarge.header(),
+        titleLarge = b.titleLarge.header(), titleMedium = b.titleMedium.round(FontWeight.SemiBold), titleSmall = b.titleSmall.round(FontWeight.SemiBold),
+        bodyLarge = b.bodyLarge.round(), bodyMedium = b.bodyMedium.round(), bodySmall = b.bodySmall.round(),
+        labelLarge = b.labelLarge.round(FontWeight.SemiBold), labelMedium = b.labelMedium.round(), labelSmall = b.labelSmall.round(),
     )
 }

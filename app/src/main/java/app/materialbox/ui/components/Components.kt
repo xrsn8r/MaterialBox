@@ -1,9 +1,10 @@
 package app.materialbox.ui.components
 
+import app.materialbox.ui.veil
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.FilledTonalIconButton
 import app.materialbox.ui.LocalPowerSave
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -58,25 +58,26 @@ sealed interface UiState<out T> {
     data class Ready<T>(val data: T) : UiState<T>
 }
 
-/** How a picked option looks in button groups: the same soft accent as chips and the navigation bar. */
+/** How a picked option looks in button groups: white, like every choice (see [Pick]). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun selectedColors() = ToggleButtonDefaults.colors(
-    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    containerColor = veil(0.1f),
+    checkedContainerColor = MaterialTheme.colorScheme.onSurface,
+    checkedContentColor = MaterialTheme.colorScheme.surface,
 )
 
 /** The title at the top of every screen, with a back button on pages you went into. */
 @Composable
-fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
+fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: (@Composable RowScope.() -> Unit)? = null) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 72.dp).padding(top = 16.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (onBack != null) FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        Text(text, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (onBack != null) RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, size = 48.dp)
+        Text(text, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        actions?.invoke(this)
     }
 }
 
@@ -109,7 +110,7 @@ fun ErrorBox(
         )
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        if (onRetry != null) Button(onClick = onRetry) { Text("Try again") }
+        if (onRetry != null) MainButton("Try again", onRetry, height = 48.dp)
     }
 }
 

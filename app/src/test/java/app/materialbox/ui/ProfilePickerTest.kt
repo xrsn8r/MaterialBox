@@ -129,6 +129,29 @@ class ProfilePickerTest {
         shot("pin-dark")
     }
 
+    /** The phone's page: no other page for the PIN, and swiping to someone without one leads straight in. */
+    @Test fun onePersonAtATime() {
+        var opened: String? = null
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    ProfilePager(profiles, "b", null, biometric = false, check = { _, pin -> if (pin == "1234") PinResult.OK else PinResult.WRONG }) { opened = it.name }
+                }
+            }
+        }
+        compose.waitForIdle(); shot("person-locked")
+        for (d in "9999") compose.onNodeWithText(d.toString()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Wrong PIN").assertExists()
+        for (d in "1234") compose.onNodeWithText(d.toString()).performClick()
+        compose.waitForIdle()
+        assertEquals("Kids", opened)
+        compose.onNodeWithContentDescription("Alex").performClick()
+        compose.waitForIdle(); shot("person-open")
+        compose.onNodeWithText("Start watching").performClick()
+        assertEquals("Alex", opened)
+    }
+
     @Test fun eightProfilesAllFitAndCanBePicked() {
         val many = listOf("Alex", "Kids", "Sam", "Robin", "Charlie", "Guest", "Grandma", "Living room")
             .mapIndexed { i, n -> SyncProfile("$i", n, listOf(0xFF3B82F6, 0xFF0E9F6E, 0xFFC2410C, 0xFFA855F7)[i % 4], locked = i % 3 == 1) }

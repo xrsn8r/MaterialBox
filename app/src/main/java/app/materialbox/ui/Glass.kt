@@ -22,11 +22,10 @@ internal fun glassTint(): Color = with(MaterialTheme.colorScheme) { if (LocalPur
 
 /** Frosted glass over the app: Haze blur on Android 16+ (API 36), a translucent surface elsewhere and in Battery Saver. */
 @Composable
-internal fun Modifier.frosted(hazeState: HazeState, shape: Shape = CircleShape): Modifier {
-    val tint = glassTint()
+internal fun Modifier.frosted(hazeState: HazeState, shape: Shape = CircleShape, tint: Color = glassTint()): Modifier {
     val base = clip(shape)
     val filled = if (Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current) base.hazeBlur(HazeInput.Sources(hazeState), HazeMaterials.thin(tint))
     else base.background(tint.copy(alpha = 0.94f))
     // A thin light edge, so it stands out from what's behind it.
-    return filled.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f), shape)
+    return filled.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), shape)
 }

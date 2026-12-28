@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterExitState
@@ -125,7 +126,7 @@ internal fun rememberPageSlides(tabIndex: (NavBackStackEntry) -> Int): PageSlide
  * ([tab]) also carry the nav bar in and out with them.
  */
 @Composable
-internal fun AnimatedContentScope.Page(slides: PageSlides, tab: String? = null, content: @Composable () -> Unit) {
+internal fun AnimatedContentScope.Page(slides: PageSlides, light: PageLight, tab: String? = null, content: @Composable () -> Unit) {
     // Rounded within the first quarter of the slide, and square again only at the very end.
     val quarter = PageSlides.SLIDE_MS / 4
     val corner by transition.animateDp(
@@ -144,9 +145,9 @@ internal fun AnimatedContentScope.Page(slides: PageSlides, tab: String? = null, 
         Modifier
             .fillMaxSize()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.background)
+            .lit(light)
     ) {
-        content()
+        CompositionLocalProvider(LocalPageShown provides (transition.targetState == EnterExitState.Visible)) { content() }
         // A hairline so the moving page stands out on dark, plain screens.
         if (corner > 0.dp) Box(Modifier.fillMaxSize().border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), shape))
     }

@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import app.materialbox.ui.LocalPageLight
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -57,7 +58,7 @@ data class TvFeature(val item: MediaItem, val subtitle: String? = null, val note
 
 @Composable
 fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
-    val light = LocalTvLight.current
+    val light = LocalPageLight.current
     val container = LocalAppContainer.current
     val vm = viewModel { HomeViewModel(container) }
     val rows by vm.rows.collectAsStateWithLifecycle()
@@ -205,7 +206,7 @@ private fun TvHeroText(feature: TvFeature?, modifier: Modifier = Modifier) {
         val meta = listOfNotNull(feature.subtitle, item.year, item.genres.take(3).joinToString(" · ").ifBlank { null })
         if (meta.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
-            val glow = LocalTvLight.current?.tones?.glow ?: MaterialTheme.colorScheme.primary
+            val glow = LocalPageLight.current?.tones?.glow ?: MaterialTheme.colorScheme.primary
             Text(
                 buildAnnotatedString {
                     meta.forEachIndexed { i, part ->

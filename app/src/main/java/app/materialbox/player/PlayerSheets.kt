@@ -2,6 +2,14 @@
 
 package app.materialbox.player
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.ListItemDefaults
 import app.materialbox.ui.GlassSheet
@@ -137,6 +145,28 @@ internal fun EngineSheet(current: PlayerEngine, onPick: (PlayerEngine) -> Unit, 
         }
     }
 }
+
+/** Everything that isn't needed every time. Each line says what it's set to. */
+@Composable
+internal fun MoreSheet(engine: PlayerEngine, speed: Float, sleepLeftMs: Long?, sleepOn: Boolean, inRoom: Boolean, canSwitch: Boolean, onOpen: (Sheet) -> Unit, onDismiss: () -> Unit) {
+    PlayerSheet("More", onDismiss) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { MoreRow(Icons.Rounded.Speed, "Playback speed", if (speed == 1f) "Normal" else speedLabel(speed)) { onOpen(Sheet.SPEED) } }
+            item { MoreRow(Icons.Rounded.Bedtime, "Sleep timer", if (sleepLeftMs != null) "${sleepLeftMs / 60_000 + 1} min left" else if (sleepOn) "On" else "Off") { onOpen(Sheet.SLEEP) } }
+            item { MoreRow(Icons.Rounded.Groups, "Watch Together", if (inRoom) "In a room" else "Off") { onOpen(Sheet.TOGETHER) } }
+            if (canSwitch) item { MoreRow(Icons.Rounded.CastConnected, "Switch device", "This phone") { onOpen(Sheet.PLAY_ON) } }
+            item { MoreRow(Icons.Rounded.SwapHoriz, "Player", engine.label) { onOpen(Sheet.ENGINE) } }
+        }
+    }
+}
+
+@Composable
+private fun MoreRow(icon: ImageVector, label: String, value: String, onClick: () -> Unit) = ListItem(
+    onClick = onClick,
+    leadingContent = { Icon(icon, null) },
+    trailingContent = { Text(value, style = MaterialTheme.typography.bodyMedium) },
+    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+) { Text(label) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

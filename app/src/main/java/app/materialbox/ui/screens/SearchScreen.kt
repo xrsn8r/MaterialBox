@@ -1,5 +1,36 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import app.materialbox.ui.components.rememberTmdbArt
+import app.materialbox.ui.components.RoundButton
+import app.materialbox.ui.components.Pick
+import app.materialbox.ui.components.MainButton
+import app.materialbox.ui.glowColour
+import app.materialbox.ui.glassTint
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.LitBy
+import app.materialbox.player.PlayerSession
+import app.materialbox.data.setWatchlisted
 import app.materialbox.data.attempt
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -9,7 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import app.materialbox.data.ai.Pick
+import app.materialbox.data.ai.Pick as AiPick
 import app.materialbox.ui.components.ScreenTitle
 import kotlinx.coroutines.flow.map
 import app.materialbox.data.HomeLayout
@@ -31,10 +62,7 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
-import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import app.materialbox.data.model.MediaKind
 import androidx.compose.foundation.layout.Arrangement
@@ -110,8 +138,8 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Whether questions can be put to the user's AI model, and the answer to the last one. */
     val canAsk: StateFlow<Boolean> = container.suggestions.ready.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    private val _answer = MutableStateFlow<UiState<List<Pick>>?>(null)
-    val answer: StateFlow<UiState<List<Pick>>?> = _answer
+    private val _answer = MutableStateFlow<UiState<List<AiPick>>?>(null)
+    val answer: StateFlow<UiState<List<AiPick>>?> = _answer
     private var asking: Job? = null
 
     fun ask() {
@@ -140,6 +168,11 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         rows.firstOrNull(HomeLayout::isChart)?.let { it.copy(title = "Popular now", items = it.items.take(HomeLayout.TOP)) }
             ?: rows.firstOrNull()?.let { it.copy(items = it.items.take(HomeLayout.TOP - 1)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** A poster for each genre, from the same rows. */
+    val genrePosters: StateFlow<Map<String, String>> = container.addons.addons.map { list ->
+        SearchFilters.genrePosters(container.homeCache.read(list.map { it.manifestUrl }).orEmpty().flatMap { it.items })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     init {
         viewModelScope.launch {
@@ -188,6 +221,8 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val browse by vm.browse.collectAsStateWithLifecycle()
     val canAsk by vm.canAsk.collectAsStateWithLifecycle()
     val answer by vm.answer.collectAsStateWithLifecycle()
+    val posters by vm.genrePosters.collectAsStateWithLifecycle()
+    val watchlist by container.library.watchlist.collectAsStateWithLifecycle(emptyList())
     val open: (MediaItem) -> Unit = { vm.commit(); onOpen(it) }
     val context = LocalContext.current
     // Voice search through Android's speech recogniser (Google on a Pixel); no microphone permission
@@ -210,114 +245,147 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     }
 
     val browsing = browseGenre?.takeIf { results == null }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        ScreenTitle(
-            browsing ?: "Search",
-            Modifier.padding(horizontal = 16.dp),
-            onBack = browsing?.let { { vm.browseGenre.value = null } },
-        )
-        TextField(
-            value = query,
-            onValueChange = { vm.closeAnswer(); vm.query.value = it },
-            placeholder = { Text(if (canAsk) "Titles, or what you're in the mood for" else "Anime, movies and series", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { vm.closeAnswer(); vm.query.value = "" }) { Icon(Icons.Rounded.Close, "Clear") }
-                } else {
-                    IconButton(onClick = startVoice) { Icon(Icons.Rounded.Mic, "Voice search") }
+    val found = (results as? UiState.Ready)?.data?.takeIf { answer == null }
+    val rows = remember(found, kind, genre) { found?.let { SearchFilters.apply(it, kind, genre) }.orEmpty() }
+    // The best match takes the page, and its colour.
+    val best = remember(rows, query) { SearchFilters.best(rows, query) }
+    val light = LocalPageLight.current
+    val before = remember { light?.item }
+    LitBy(best ?: before)
+    if (found == null && answer == null && browsing != null) BackHandler { vm.browseGenre.value = null }
+
+    // The field sits where your thumb is: above the navigation, or above the keyboard while you type.
+    val lift = contentPadding.calculateBottomPadding() - 14.dp + if (PlayerSession.active && !PlayerSession.covering) 76.dp else 0.dp
+    val bottom = lift + FIELD + 16.dp
+    Box(Modifier.fillMaxSize()) {
+        when {
+            answer != null -> Column(Modifier.statusBarsPadding()) {
+                BackHandler { vm.closeAnswer() }
+                ScreenTitle("Suggestions", Modifier.padding(horizontal = 16.dp), onBack = vm::closeAnswer)
+                AnswerPage(answer!!, bottom, onRetry = vm::ask, onOpen = onOpen)
+            }
+            found != null && found.isNotEmpty() -> Found(
+                best, rows, SearchFilters.kinds(found), SearchFilters.genres(found.flatMap { it.items }, kind), kind, genre, bottom,
+                saved = watchlist.any { it.id == best?.id },
+                onKind = { vm.kindFilter.value = it; vm.genreFilter.value = null }, onGenre = { vm.genreFilter.value = it },
+                onSave = { item, on -> container.appScope.launch { container.setWatchlisted(item, on) } },
+                onPlay = { PlayOnOpen.ask(it); open(it) }, onOpen = open,
+            )
+            results == null && browsing == null && (recent.isNotEmpty() || trending != null || genres.isNotEmpty()) -> BrowsePage(
+                recent, trending, genres, posters, bottom,
+                onPick = { vm.query.value = it }, onForget = vm::forget, onClear = vm::clearRecent, onGenre = { vm.browseGenre.value = it }, onOpen = onOpen,
+            )
+            else -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                ScreenTitle(browsing ?: "Search", Modifier.padding(horizontal = 16.dp), onBack = browsing?.let { { vm.browseGenre.value = null } })
+                when (val r = results) {
+                    null -> if (browsing != null) GenrePage(browsing, browse, bottom, onRetry = vm::retry, onOpen = onOpen)
+                    else Hint("Search the catalogs of your addons.")
+                    UiState.Loading -> PosterRowsPlaceholder(Modifier.padding(top = 8.dp), rows = 2)
+                    is UiState.Error -> ErrorBox(r, onRetry = vm::retry)
+                    is UiState.Ready -> EmptyState(Icons.Rounded.SearchOff, "No results", "Nothing in your addons' catalogs matches \"${query.trim()}\". Try a different spelling or a shorter name.")
                 }
-            },
-            singleLine = true,
-            shape = CircleShape,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { vm.commit() }),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-        )
-        if (canAsk && answer == null && query.trim().length >= 3) NoteCard(
-            "Ask AI", "“${query.trim()}”", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), onClick = vm::ask,
-        )
-        answer?.let {
-            BackHandler { vm.closeAnswer() }
-            AnswerPage(it, contentPadding.calculateBottomPadding(), onRetry = vm::ask, onOpen = onOpen)
-            return@Column
+            }
         }
-        when (val r = results) {
-            null -> {
-                if (browsing != null) {
-                    BackHandler { vm.browseGenre.value = null }
-                    GenrePage(browsing, browse, contentPadding.calculateBottomPadding(), onRetry = vm::retry, onOpen = onOpen)
-                } else if (recent.isEmpty() && trending == null && genres.isEmpty()) {
-                    Hint("Search the catalogs of your addons.")
-                } else BrowsePage(
-                    recent, trending, genres,
-                    bottom = contentPadding.calculateBottomPadding(),
-                    onPick = { vm.query.value = it },
-                    onForget = vm::forget,
-                    onClear = vm::clearRecent,
-                    onGenre = { vm.browseGenre.value = it },
-                    onOpen = onOpen,
+        Column(
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets(bottom = lift).union(WindowInsets.ime.add(WindowInsets(bottom = 12.dp)))).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (canAsk && answer == null && query.trim().length >= 3) Row(
+                Modifier.clip(CircleShape).background(light?.tones?.lit ?: glassTint()).clickable(role = Role.Button, onClick = vm::ask).padding(horizontal = 18.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(20.dp), tint = glowColour())
+                Text("Ask AI about “${query.trim()}”", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            SearchField(
+                query, if (canAsk) "Titles, or what you're in the mood for" else "Anime, films and shows",
+                onChange = { vm.closeAnswer(); vm.query.value = it }, onDone = vm::commit, onVoice = startVoice,
+            )
+        }
+    }
+}
+
+private val FIELD = 58.dp
+
+@Composable
+private fun SearchField(query: String, hint: String, onChange: (String) -> Unit, onDone: () -> Unit, onVoice: () -> Unit) {
+    val ground by animateColorAsState(LocalPageLight.current?.tones?.lit ?: MaterialTheme.colorScheme.surfaceContainerHigh, label = "field")
+    val keyboard = LocalSoftwareKeyboardController.current
+    TextField(
+        value = query,
+        onValueChange = onChange,
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.padding(start = 6.dp)) },
+        trailingIcon = {
+            if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Clear") }
+            else IconButton(onClick = onVoice) { Icon(Icons.Rounded.Mic, "Voice search") }
+        },
+        singleLine = true,
+        shape = CircleShape,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onDone(); keyboard?.hide() }),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = ground, unfocusedContainerColor = ground,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            cursorColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        modifier = Modifier.fillMaxWidth().height(FIELD),
+    )
+}
+
+/** What a search found: the best match as a page of its own, everything else under it. */
+@Composable
+internal fun Found(
+    best: MediaItem?,
+    rows: List<HomeRow>,
+    kinds: List<MediaKind>,
+    genres: List<String>,
+    kind: MediaKind?,
+    genre: String?,
+    bottom: Dp,
+    saved: Boolean,
+    onKind: (MediaKind?) -> Unit,
+    onGenre: (String?) -> Unit,
+    onSave: (MediaItem, Boolean) -> Unit,
+    onPlay: (MediaItem) -> Unit,
+    onOpen: (MediaItem) -> Unit,
+) {
+    val rest = remember(rows, best) { rows.map { r -> r.copy(items = r.items.filter { it.id != best?.id }) }.filter { it.items.isNotEmpty() } }
+    val list = rememberLazyListState()
+    LaunchedEffect(best?.id) { list.scrollToItem(0) }
+    LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottom), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (best != null) item(key = "best") {
+            val art = rememberTmdbArt(best)
+            Column {
+                TitleTop(
+                    best, best.background ?: art?.backdrop ?: best.poster, best.logo ?: art?.logo, lit = listOf("Best match"),
+                    facts = listOfNotNull(best.year, best.runtime, best.rating?.let { "IMDb $it" }), about = best.description,
                 )
+                Row(Modifier.padding(horizontal = 16.dp).padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MainButton("Play", { onPlay(best) }, icon = Icons.Rounded.PlayArrow)
+                    RoundButton(
+                        if (saved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd, if (saved) "Remove from watchlist" else "Add to watchlist",
+                        { onSave(best, !saved) }, on = saved,
+                    )
+                    RoundButton(Icons.Rounded.Info, "Open ${best.title}", { onOpen(best) })
+                }
             }
-            UiState.Loading -> PosterRowsPlaceholder(Modifier.padding(top = 8.dp), rows = 2)
-            is UiState.Error -> ErrorBox(r, onRetry = vm::retry)
-            is UiState.Ready -> if (r.data.isEmpty()) {
-                EmptyState(Icons.Rounded.SearchOff, "No results", "Nothing in your addons' catalogs matches \"${query.trim()}\". Try a different spelling or a shorter name.")
-            } else {
-                val all = r.data.flatMap { it.items }
-                val kinds = MediaKind.entries.filter { k -> all.any { it.kind == k } }
-                val found = SearchFilters.genres(all, kind)
-                val rows = SearchFilters.apply(r.data, kind, genre)
-                if (kinds.size > 1) {
-                    FilterRow {
-                        FilterChip(shape = CircleShape, selected = kind == null, onClick = { vm.kindFilter.value = null; vm.genreFilter.value = null }, label = { Text("All") })
-                        kinds.forEach { k ->
-                            FilterChip(
-                                shape = CircleShape,
-                                selected = kind == k,
-                                onClick = { vm.kindFilter.value = if (kind == k) null else k; vm.genreFilter.value = null },
-                                label = { Text(SearchFilters.kindLabel(k)) },
-                            )
-                        }
-                    }
-                }
-                if (found.size > 1) {
-                    FilterRow {
-                        found.forEach { g ->
-                            FilterChip(
-                                shape = CircleShape,
-                                selected = genre == g,
-                                onClick = { vm.genreFilter.value = if (genre == g) null else g },
-                                label = { Text(g) },
-                            )
-                        }
-                    }
-                }
-                if (rows.isEmpty()) {
-                    Hint("Nothing matches these filters.")
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(top = 8.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        items(rows, key = { it.title }) { row -> MediaRow(row, open) }
-                    }
-                }
+        } else item(key = "none") { Text("Nothing matches these filters.", Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 24.dp), style = MaterialTheme.typography.bodyLarge) }
+        if (kinds.size > 1 || genres.size > 1) item(key = "filters") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { Pick("All", kind == null && genre == null, { onKind(null) }) }
+                if (kinds.size > 1) items(kinds, key = { it.name }) { k -> Pick(SearchFilters.kindLabel(k), kind == k, { onKind(if (kind == k) null else k) }) }
+                items(genres, key = { "g:$it" }) { g -> Pick(g, genre == g, { onGenre(if (genre == g) null else g) }) }
             }
         }
+        items(rest, key = { it.key + it.title }) { row -> MediaRow(if (rest.size == 1) row.copy(title = "Also found") else row, onOpen) }
     }
 }
 
 /** What the model came up with for a question, best match first. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun AnswerPage(state: UiState<List<Pick>>, bottom: Dp, onRetry: () -> Unit, onOpen: (MediaItem) -> Unit) = when (state) {
+internal fun AnswerPage(state: UiState<List<AiPick>>, bottom: Dp, onRetry: () -> Unit, onOpen: (MediaItem) -> Unit) = when (state) {
     UiState.Loading -> Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -337,20 +405,31 @@ internal fun AnswerPage(state: UiState<List<Pick>>, bottom: Dp, onRetry: () -> U
     }
 }
 
-@Composable
-private fun FilterRow(content: @Composable () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) { content() }
-}
-
 /** Client-side filters over search results. Pure; unit-tested. */
 object SearchFilters {
     fun kindLabel(kind: MediaKind) = when (kind) {
-        MediaKind.MOVIE -> "Movies"
-        MediaKind.SERIES -> "Series"
+        MediaKind.MOVIE -> "Films"
+        MediaKind.SERIES -> "Shows"
         MediaKind.ANIME -> "Anime"
+    }
+
+    fun kinds(rows: List<HomeRow>) = MediaKind.entries.filter { k -> rows.any { r -> r.items.any { it.kind == k } } }
+
+    /** The result that fits [query] best: its exact name, then one that starts with it, then the first. */
+    fun best(rows: List<HomeRow>, query: String): MediaItem? {
+        val all = rows.flatMap { it.items }
+        val q = query.trim()
+        return all.firstOrNull { it.title.equals(q, true) } ?: all.firstOrNull { it.title.startsWith(q, true) } ?: all.firstOrNull()
+    }
+
+    /** A poster for each genre, each title used once where there are enough. */
+    fun genrePosters(items: List<MediaItem>): Map<String, String> {
+        val used = mutableSetOf<String>()
+        val withPoster = items.filter { it.poster != null }.distinctBy { it.id }
+        return withPoster.flatMap { it.genres }.distinct().associateWith { g ->
+            val of = withPoster.filter { g in it.genres }
+            (of.firstOrNull { it.id !in used } ?: of.first()).also { used += it.id }.poster!!
+        }
     }
 
     /** Genres in the results (of the chosen type), most common first. */

@@ -1,5 +1,7 @@
 package app.materialbox.tv
 
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.PageLight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -88,15 +90,15 @@ import app.materialbox.ui.components.rememberTmdbArt
 
 @Composable
 fun TvDetails(item: MediaItem, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit, onBack: () -> Unit) {
-    val light = LocalTvLight.current ?: remember { TvLight() }
+    val light = LocalPageLight.current ?: remember { PageLight() }
     LaunchedEffect(item.id) { light.item = item }
-    CompositionLocalProvider(LocalTvLight provides light) {
+    CompositionLocalProvider(LocalPageLight provides light) {
         ArtworkTheme(light.seed) { DetailsPage(item, light, onOpen, onPlay, onBack) }
     }
 }
 
 @Composable
-private fun DetailsPage(item: MediaItem, light: TvLight, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit, onBack: () -> Unit) {
+private fun DetailsPage(item: MediaItem, light: PageLight, onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit, onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val vm = viewModel(key = "tv-" + item.id) { DetailsViewModel(container, item) }
     val state by vm.details.collectAsStateWithLifecycle()
@@ -149,7 +151,7 @@ private fun DetailsPage(item: MediaItem, light: TvLight, onOpen: (MediaItem) -> 
 private fun DetailsBody(
     details: Details,
     vm: DetailsViewModel,
-    light: TvLight,
+    light: PageLight,
     scroll: ScrollState,
     onPickEpisode: (EpisodeItem) -> Unit,
     onRelated: (RelatedTitle) -> Unit,
@@ -325,7 +327,7 @@ private fun StreamPanel(
     noAddons: Boolean,
     onPick: (StreamOption) -> Unit,
 ) {
-    val light = LocalTvLight.current
+    val light = LocalPageLight.current
     Box(Modifier.fillMaxSize().drawBehind {
         val bg = light?.now?.page ?: Color.Black
         drawRect(Brush.horizontalGradient(0f to bg.copy(alpha = 0.4f), 0.45f to bg.copy(alpha = 0.92f), 0.6f to bg))

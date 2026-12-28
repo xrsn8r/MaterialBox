@@ -1,8 +1,5 @@
 package app.materialbox.ui.screens
 
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.lazy.rememberLazyListState
 import app.materialbox.ui.PasskeyTip
 import app.materialbox.data.attempt
 import kotlinx.coroutines.delay
@@ -12,10 +9,7 @@ import app.materialbox.ui.LocalPowerSave
 import app.materialbox.data.setWatchlisted
 import app.materialbox.data.HomeLayout
 import app.materialbox.ui.components.rememberResumer
-import app.materialbox.ui.components.Resumer
 import app.materialbox.ui.components.ContinueSheet
-import app.materialbox.ui.components.ContinueCard
-import app.materialbox.ui.components.RowTitle
 import app.materialbox.ui.LiveHomeSection
 import app.materialbox.ui.BatteryTip
 import app.materialbox.ui.components.PosterRowsPlaceholder
@@ -40,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,7 +61,8 @@ import app.materialbox.data.model.HomeRow
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.ErrorBox
-import app.materialbox.ui.components.HeroPager
+import app.materialbox.ui.components.Deck
+import app.materialbox.ui.components.deckOf
 import app.materialbox.ui.components.MediaRow
 import app.materialbox.ui.components.UiState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -187,26 +181,24 @@ fun HomeScreen(
             onRefresh = { vm.load(pullToRefresh = true) },
             modifier = Modifier.fillMaxSize(),
         ) {
-            val list = rememberLazyListState()
+            val hiddenContinue by container.library.continueHidden.collectAsStateWithLifecycle(initialValue = emptySet())
+            val cards = remember(history, hiddenContinue, s.data, heroHidden) {
+                deckOf(
+                    history.filter { it.item.id !in hiddenContinue }.take(MAX_WATCHING),
+                    featuredItems(s.data.filter { it.key !in heroHidden }),
+                )
+            }
             LazyColumn(
-                state = list,
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                val featured = featuredItems(s.data.filter { it.key !in heroHidden })
-                if (featured.isNotEmpty()) {
-                    item(key = "hero") {
-                        val tall = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() * 0.72f }
-                        HeroPager(
-                            featured, onOpen, trailers = heroTrailers && !powerSave && !PlayerSession.active,
-                            scrolled = { if (list.firstVisibleItemIndex > 0) 1f else list.firstVisibleItemScrollOffset / tall },
-                        )
-                    }
-                } else {
-                    item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
-                }
+                if (cards.isNotEmpty()) item(key = "deck") {
+                    Deck(
+                        cards, onOpen, onPlay = { resumer.play(it) }, onMore = { menuFor = it }, busyId = resumer.busyId,
+                        trailers = heroTrailers && !powerSave && !PlayerSession.active,
+                    )
+                } else item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
                 item(key = "live") { LiveHomeSection() }
-                if (history.isNotEmpty()) item { ContinueWatchingRow(history, onOpen, resumer, onMore = { menuFor = it }) }
                 if (aiReady && aiOnHome) suggestionRows(aiSaved, aiStatus, onOpen, onForYou)
                 if (s.data.isEmpty()) {
                     item {
@@ -262,28 +254,4 @@ private fun Onboarding(onOpenSettings: () -> Unit) {
     }
 }
 
-@Composable
-private fun ContinueWatchingRow(
-    history: List<WatchEntry>,
-    onOpen: (MediaItem) -> Unit,
-    resumer: Resumer,
-    onMore: (WatchEntry) -> Unit,
-) {
-    Column {
-        RowTitle("Continue watching")
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(history, key = { it.item.id }) { entry ->
-                ContinueCard(
-                    entry,
-                    onOpen = { onOpen(entry.item) },
-                    onPlay = { resumer.play(entry) },
-                    busy = resumer.busyId == entry.item.id,
-                    onLongClick = { onMore(entry) },
-                )
-            }
-        }
-    }
-}
+private const val MAX_WATCHING = 12
