@@ -1,4 +1,4 @@
-// The page around the video: title, buttons, episodes, details, what to watch next, and the glow.
+// The page around the video: title, buttons, episodes, details, and what to watch next.
 import { library } from './store.js';
 import * as addons from './addons.js';
 import { choices, dialog, el, icon, img, pill, toast } from './ui.js';
@@ -67,22 +67,4 @@ export function watchPage({ details: d, episode: ep }, { playNow, link, streams 
     more.hidden = false;
   };
   return { head, about, box, more, reveal, loadMore };
-}
-
-/** The video's own colours, drifting slowly around it. A few dozen pixels, stretched and blurred by CSS. */
-export function glow(video, active, signal) {
-  const canvas = el('canvas', { width: 32, height: 18 }), g = canvas.getContext('2d');
-  // Safari ignores blending when it draws a video, so each frame is taken here first.
-  const frame = el('canvas', { width: 32, height: 18 }), f = frame.getContext('2d');
-  const box = el('div', { class: 'glow', 'aria-hidden': 'true' }, canvas);
-  let any = false;
-  const timer = setInterval(() => {
-    box.hidden = library.setting('ambient_mode', true) === false;
-    if (box.hidden || document.hidden || video.readyState < 2 || !video.videoWidth || (video.paused && any) || !active()) return;
-    // About five seconds to settle on a new scene; straight away for the first picture.
-    g.globalAlpha = any ? 0.07 : 1;
-    try { f.drawImage(video, 0, 0, 32, 18); g.drawImage(frame, 0, 0); any = true; } catch { /* no picture yet */ }
-  }, 250);
-  signal.addEventListener('abort', () => clearInterval(timer));
-  return box;
 }

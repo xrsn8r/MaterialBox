@@ -331,7 +331,6 @@ const SETTINGS = [
   { title: "Playback", items: [
     { key: "autoplay_next", label: "Autoplay next episode", type: "bool", def: true },
     { key: "skip_mode", label: "Skip openings and endings", type: "choice", def: "BUTTON", options: [["OFF", "Off"], ["BUTTON", "Button"], ["AUTO", "Automatic"]] },
-    { key: "ambient_mode", label: "Ambient glow (web player)", type: "bool", def: true },
   ] },
   { title: "Player", items: [
     { key: "player_anime", label: "Anime", type: "choice", def: "MPV", options: [["MPV", "mpv"], ["EXOPLAYER", "ExoPlayer"]] },

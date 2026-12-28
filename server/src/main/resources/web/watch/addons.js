@@ -121,6 +121,43 @@ export async function suggestions(d, limit = 12) {
   return rows.flatMap((r) => r?.items || []).filter((x) => !seen.has(x.id) && seen.add(x.id)).slice(0, limit);
 }
 
+// ---------- genres: the same rules as the apps (Content.kt) ----------
+
+const NOT_GENRES = new Set(['none', 'all', 'any', 'default', 'top', 'popular', 'new', 'trending', 'rating', 'year']);
+const genreOptions = (c) => ([...required(c)].every((r) => r === 'genre') && (c.extra || []).find((e) => e.name === 'genre')?.options?.map(String)) || [];
+const catalogs = (all) => all.flatMap((a) => (resource(a, 'catalog') ? (a.m.catalogs || []).map((c) => [a, c]) : []));
+
+/** Genres the catalogs can be browsed by, the ones most of them share first. */
+export async function genres(limit = 24) {
+  const seen = new Map();
+  for (const [, c] of catalogs(await installed())) {
+    for (const g of new Map(genreOptions(c).map((x) => [x.trim().toLowerCase(), x.trim()])).values()) {
+      // Some catalogs put years, sort orders or "None" in the same list.
+      if (g.length < 3 || g.length > 24 || /\d/.test(g) || NOT_GENRES.has(g.toLowerCase())) continue;
+      const hit = seen.get(g.toLowerCase());
+      hit ? hit.count++ : seen.set(g.toLowerCase(), { name: g, count: 1 });
+    }
+  }
+  return [...seen.values()].sort((a, b) => b.count - a.count).slice(0, limit).map((g) => g.name);
+}
+export async function browse(genre) {
+  const all = await installed();
+  const rows = await Promise.all(catalogs(all).map(([a, c]) => {
+    const option = genreOptions(c).find((o) => o.trim().toLowerCase() === genre.toLowerCase());
+    return option && row(a, c, all.length, { genre: option });
+  }));
+  return rows.filter(Boolean);
+}
+
+/** A row that says it's a chart, and is long enough for one, gets numbers. */
+export const isChart = (r) => /\b(top|popular|trending|most watched|charts?)\b/i.test(r.title) && r.items.length >= 10;
+
+/** The result that fits best: its exact name, then one that starts with it, then the first. */
+export function best(items, query) {
+  const q = query.trim().toLowerCase();
+  return items.find((i) => i.title.toLowerCase() === q) || items.find((i) => i.title.toLowerCase().startsWith(q)) || items[0];
+}
+
 export async function search(query) {
   const all = await installed();
   const rows = await Promise.all(all.flatMap((a) => (resource(a, 'catalog') ? (a.m.catalogs || []).filter(searchable).map((c) => row(a, c, all.length, { search: query })) : [])));

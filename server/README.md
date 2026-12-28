@@ -87,11 +87,14 @@ and streams come straight from your addons to the browser, not through this serv
 - **What plays:** MP4 and MKV with H.264, and with HEVC or AV1 if the browser and device support them. AAC, Opus, FLAC,
   MP3 and Dolby Digital (AC-3, E-AC-3) sound. DTS and TrueHD don't play in browsers.
 - **Files a site won't let browsers read:** the player offers to pass them through this server. It's off until you
-  choose it, per browser (your profile picture → **Playback**). It uses about twice the file's size in server traffic,
+  choose it, per browser (**Settings → Playback**). It uses about twice the file's size in server traffic,
   and your debrid service sees the server's address as well as yours, which some don't allow. Only signed-in devices
   can use it, and it never reaches addresses on the server's own network.
-- **The watch page:** the video's colours glow around it (Ambient mode, in your profile picture → **Playback**), with
-  the title's buttons, episodes and what to watch next below or beside it. Go back, or swipe down on a phone, and the
+- **The look:** the phone app's. Each page takes its colour from the title's poster. If the poster's site doesn't let
+  browsers read it, that one picture comes through this server once, and the browser remembers the colour.
+- **Play and Streams:** Play starts the best file by itself. The button with the sliders opens the quality dial, with the
+  whole list one tap further.
+- **The watch page:** the title's buttons, episodes and what to watch next are below or beside the video. Go back, or swipe down on a phone, and the
   video keeps playing small while you look around.
 - **Skipping, languages and filters:** skip buttons for anime, Up next, the audio and subtitles picked for each show,
   and your stream filters are the same as in the apps, and sync with them.
@@ -131,7 +134,7 @@ Open `https://<your domain>` in any browser and sign in. For each profile:
 - **Profile & addons:** rename it, choose its character and colour, or delete it; add and remove its addons, or copy addons
   from another profile.
 - **Library:** see Continue watching, the watchlist and watch history, and remove anything.
-- **Settings:** theme, pure black, trailer previews, autoplay, skipping, ambient mode, and which
+- **Settings:** theme, pure black, trailer previews, autoplay, skipping, and which
   player (mpv or ExoPlayer) to use for anime, shows and movies.
 
 **Sign-in & security** has your passkeys and recovery codes. Under **Account** you can sign in a device with a code and

@@ -11,7 +11,8 @@ import * as filters from './filters.js';
 import * as skips from './skips.js';
 import { RemuxPlayer, Unplayable, canRemux } from './remux.js';
 import { MkvSubtitles, parseFile } from './mkvsubs.js';
-import { glow, watchPage } from './watch.js';
+import { light } from './colour.js';
+import { watchPage } from './watch.js';
 import { choices, clock, dialog, el, icon, iconButton, img, pill, toast } from './ui.js';
 
 /** Seconds before the next episode plays by itself, as on the phone. */
@@ -125,8 +126,8 @@ class Session {
     const { signal } = this.abort, p = (this.around = watchPage(this, { ...hooks, streams: () => this.another() }, signal));
     this.miniPlay = iconButton('pause', 'Pause', () => this.toggle()); this.line = el('small', { text: label || 'Movie' });
     const bar = el('div', { class: 'mini-bar' }, el('button', { class: 'open', 'aria-label': 'Open the player', onclick: () => { location.hash = addressOf(this); } }, el('b', { text: this.details.item.title }), this.line), this.miniPlay, iconButton('close', 'Close player', () => close()));
-    root.replaceChildren(glow(v, () => watching() && !body.contains('full'), signal),
-      el('div', { class: 'left' }, stage, p.head, p.about), el('div', { class: 'right' }, p.box, p.more), bar);
+    light(this.details.item);
+    root.replaceChildren(el('div', { class: 'left' }, stage, p.head, p.about), el('div', { class: 'right' }, p.box, p.more), bar);
     root.hidden = false; root.scrollTop = 0; body.add('playing');
     p.reveal();
     this.bar.addEventListener('input', () => { this.dragging = true; this.time.textContent = clock((this.bar.value / 1000) * this.duration); this.wake(); });

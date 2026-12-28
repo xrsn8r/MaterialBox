@@ -59,5 +59,9 @@ The same rules, with these differences:
   Side margins are 32dp.
 - **Windows:** pages have 40dp margins (`PageMargin`). Use `ScreenTitle`, `Pill` and `SearchField` from `Components.kt`.
 
+- **Web** (`server/…/web/watch`): the phone's pages, with a side rail from 800px up. `colour.js` finds a title's hue and
+  `style.css` makes the shades from it (`--page`, `--foot`, `--lit`, `--glow`), so nothing else sets colours. Use
+  `light(item)` to light a page, or a card with the class `tinted`; `picture()` for wide artwork; `.glass` for glass.
+
 ## Motion
 Things move when touched or when something changes. Nothing drifts or spins on its own.

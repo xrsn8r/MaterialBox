@@ -29,6 +29,27 @@ export const apply = (options, p = prefs()) => sorted(options.filter((o) => pass
 /** For playing without asking: within the filters, unless nothing is. */
 export const allowed = (options) => { const kept = apply(options); return kept.length ? kept : options; };
 
+/** "WEB-DL, HEVC, Dolby Vision, Atmos 5.1", from what the addon wrote. */
+export function about(o) {
+  const all = `${o.label}\n${o.detail || ''}`, first = (list) => list.find(([re]) => new RegExp(`(?<![A-Za-z0-9])(${re})(?![A-Za-z0-9])`, 'i').test(all))?.[1];
+  const sound = first([['atmos', 'Atmos'], ['truehd', 'TrueHD'], ['dts-?hd( ?ma)?', 'DTS-HD'], ['dts', 'DTS'], ['eac3|dd\\+|ddp(?:[257]\\.[01])?', 'EAC3'], ['ac3|dd(?:[257]\\.[01])', 'AC3'], ['flac', 'FLAC'], ['opus', 'Opus'], ['aac', 'AAC']]);
+  const channels = /(?<![0-9.])([257]\.[01])(?![0-9])/.exec(all)?.[1];
+  return [source(all), facts(o).codec, first([['dolby vision|dovi|dv', 'Dolby Vision'], ['hdr10\\+', 'HDR10+'], ['hdr10|hdr', 'HDR']]), [sound, channels].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+}
+const source = (all) => [['remux', 'Remux'], ['blu-?ray|bdrip', 'BluRay'], ['web-?dl', 'WEB-DL'], ['webrip', 'WEBRip'], ['web', 'WEB'], ['hdtv', 'HDTV'], ['dvd(rip)?', 'DVD']]
+  .find(([re]) => new RegExp(`(?<![A-Za-z0-9])(${re})(?![A-Za-z0-9])`, 'i').test(all))?.[1];
+
+/** The quality dial (QualityDial.kt): a long list of files as a few qualities, lowest first, and the file each would play. */
+const STEPS = [['Other', 'Unknown'], ['480p', 'Tiny'], ['720p', 'Data'], ['1080p', 'Good'], ['1440p', 'Sharp'], ['4K', 'Best'], ['4K', 'Remux']];
+const stepOf = (o) => { const q = o.quality; return !q ? 0 : q >= 2160 ? (source(`${o.label}\n${o.detail || ''}`) === 'Remux' ? 6 : 5) : q >= 1440 ? 4 : q >= 1080 ? 3 : q >= 720 ? 2 : 1; };
+export function dial(options, hard = () => false) {
+  return STEPS.map(([label, word], i) => {
+    const files = options.filter((o) => stepOf(o) === i);
+    const ready = files.filter((o) => facts(o).cached !== false);
+    return files.length && { label, word, files, pick: ready.find((o) => !hard(o)) || files.find((o) => !hard(o)) || ready[0] || files[0] };
+  }).filter(Boolean);
+}
+
 const name = (q) => (q === 2160 ? '4K' : q + 'p');
 /** The settings, saved as they're changed. */
 export function editor() {

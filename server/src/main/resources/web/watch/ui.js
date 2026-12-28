@@ -1,3 +1,5 @@
+import { isClosed, readable } from './colour.js';
+
 // Small building blocks. Text from addons is only ever set as text, never as HTML.
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -31,6 +33,14 @@ const ICONS = {
   muted: 'M3 15V9h4l5-5v16l-5-5zm12.400.600L14 14.200l2.200-2.200L14 9.800l1.400-1.400 2.200 2.200 2.200-2.200 1.400 1.400L19 12l2.200 2.200-1.400 1.400-2.200-2.200z',
   erase: 'M22 3H7q-.7 0-1.200.700L0 12l5.800 8.300q.5.700 1.200.700h15a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-3 12.600L17.600 17 14 13.400 10.400 17 9 15.600 12.600 12 9 8.400 10.400 7 14 10.600 17.600 7 19 8.400 15.400 12z',
   lock: 'M6 22q-.8 0-1.400-.600T4 20V10q0-.8.600-1.400T6 8h1V6a5 5 0 0 1 10 0v2h1q.8 0 1.400.600T20 10v10q0 .8-.600 1.400T18 22zM9 8h6V6a3 3 0 0 0-6 0z',
+  info: 'M11 17h2v-6h-2zm1-8a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm0 13a10 10 0 1 1 0-20 10 10 0 0 1 0 20zm0-2a8 8 0 1 0 0-16 8 8 0 0 0 0 16z',
+  palette: 'M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z',
+  playback: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 14.500v-9l6 4.500z',
+  refresh: 'M17.650 6.350A7.960 7.960 0 0 0 12 4a8 8 0 1 0 7.730 10h-2.080A6 6 0 1 1 12 6c1.660 0 3.140.690 4.220 1.780L13 11h7V4z',
+  devices: 'M20 18a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2H0v2h24v-2zM4 6h16v10H4z',
+  people: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.330 0-7 1.170-7 3.500V19h14v-2.500C15 14.170 10.330 13 8 13zm8 0c-.290 0-.620.020-.970.050 1.160.840 1.970 1.970 1.970 3.450V19h6v-2.500c0-2.330-4.670-3.500-7-3.500z',
+  out: 'm17 7-1.410 1.410L18.170 11H8v2h10.170l-2.580 2.580L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z',
+  history: 'M13 3a9 9 0 0 0-9 9H1l3.890 3.890.070.140L9 12H6a7 7 0 1 1 2.050 4.950l-1.420 1.420A9 9 0 1 0 13 3zm-1 5v5l4.280 2.540.720-1.210-3.500-2.080V8z',
   more: 'M12 20a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0-6a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0-6a2 2 0 1 1 0-4 2 2 0 0 1 0 4z',
 };
 export function icon(name) {
@@ -52,6 +62,20 @@ export function img(src, cls, alt = '') {
   return i;
 }
 
+/** A wide picture, asked for so that its colour can be read too, where its site allows that. */
+export function picture(src, cls) {
+  const i = img(src, cls);
+  if (!i || !readable(i.src)) return i;
+  const url = i.src, plain = i.cloneNode();
+  i.crossOrigin = 'anonymous'; i.src = url;
+  plain.addEventListener('error', () => plain.remove());
+  // In place of the listener img() added, which would take it away.
+  i.addEventListener('error', (e) => { e.stopImmediatePropagation(); isClosed(url); i.replaceWith(plain); }, { capture: true });
+  return i;
+}
+
+export const message = (title, text, ...more) => el('section', { class: 'message' }, el('h2', { text: title }), el('p', { text }), more);
+
 export function toast(text) {
   const t = document.getElementById('toast');
   t.textContent = text; t.classList.add('show');
@@ -60,14 +84,14 @@ export function toast(text) {
 }
 
 /** A sheet of choices or anything else; resolves with what [close] was given, or undefined. */
-export function dialog(title, build) {
+export function dialog(title, build, note) {
   const d = document.getElementById('dialog');
   if (d.open) d.close();
   return new Promise((resolve) => {
     let result, done = false;
     // An answer that comes after it was closed mustn't close whatever is open by then.
     const close = (v) => { if (done) return; result = v; d.close(); };
-    d.replaceChildren(el('header', {}, el('h2', { text: title }), iconButton('close', 'Close', () => close())), el('div', { class: 'content' }, build(close)));
+    d.replaceChildren(el('header', {}, el('div', {}, el('h2', { text: title }), note && el('p', { text: note })), iconButton('close', 'Close', () => close())), el('div', { class: 'content' }, build(close)));
     d.onclick = (e) => { if (e.target === d) close(); };
     d.onclose = () => { done = true; d.replaceChildren(); resolve(result); };
     d.showModal();
@@ -75,6 +99,12 @@ export function dialog(title, build) {
 }
 export const choices = (list, close) => list.map(([label, value, on, detail]) => el('button', { class: 'choice', 'aria-pressed': on == null ? null : String(!!on), onclick: () => close(value) },
   el('span', {}, el('b', { text: label }), detail && el('small', { text: detail })), on && icon('check')));
+
+/** "9 min left", as everywhere in the apps. */
+export function left(e) {
+  const m = Math.max(1, Math.round((e.durationMs - e.positionMs) / 60_000));
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min left` : `${m} min left`;
+}
 
 export function clock(s) {
   s = Math.max(0, Math.floor(s || 0));
