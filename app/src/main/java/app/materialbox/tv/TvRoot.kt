@@ -183,7 +183,7 @@ private fun TvTabs(
         Box(Modifier.fillMaxSize().padding(start = TvRailWidth)) {
             saved.SaveableStateProvider(tab) {
                 when (tab) {
-                    TvTab.HOME -> TvHome(onOpen = onOpen, onPlay = onPlay)
+                    TvTab.HOME -> TvHome(onOpen = onOpen)
                     TvTab.SEARCH -> TvSearch(onOpen = onOpen)
                     TvTab.LIBRARY -> TvLibrary(onOpen = onOpen)
                     TvTab.SETTINGS -> TvSettings()

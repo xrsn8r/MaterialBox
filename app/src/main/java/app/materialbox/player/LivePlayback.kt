@@ -169,7 +169,7 @@ fun LiveBridge(
         }
     }
 
-    WatchTogetherSync(controller, request, onSwitch, onToast)
+    WatchTogetherSync(controller, request, onToast)
 }
 
 /**
@@ -180,7 +180,6 @@ fun LiveBridge(
 private fun WatchTogetherSync(
     controller: VideoController,
     request: PlaybackRequest,
-    onSwitch: (PlaybackRequest) -> Unit,
     onToast: (String) -> Unit,
 ) {
     val container = LocalAppContainer.current

@@ -62,7 +62,6 @@ p { margin: 0; }
 .row.end { justify-content: flex-end; }
 .grow { flex: 1; min-width: 0; }
 .stack { display: grid; gap: 16px; }
-.hidden { display: none !important; }
 
 /* Buttons */
 button {
@@ -223,8 +222,6 @@ dialog p { color: var(--muted); margin-bottom: 24px; }
   .item.setting:has(.segmented) .segmented { width: 100%; }
   .item.setting:has(.segmented) .segmented button { flex: 1; }
 }
-.check { display: flex; gap: 10px; align-items: center; font-size: 15px; }
-.check input { width: 20px; height: 20px; accent-color: var(--primary); }
 
 /* PIN lock */
 .avatar-wrap { position: relative; display: inline-block; }

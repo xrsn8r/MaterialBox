@@ -240,11 +240,11 @@ jobs:
           case "$VERSION" in *-*) PRERELEASE="--prerelease";; esac
           # --target creates the tag at this commit when it doesn't exist yet.
           # Universal APK first, so it's the first .apk listed for updaters before 0.18.4.
-          # Notes: the commit messages since the previous release (the app shows them as "What's new").
+          # Notes: the commit messages since the previous release, without drafts (the app shows them as "What's new").
           PREV=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
           NOTES_ARGS=(--generate-notes)
           if [ -n "$PREV" ] && git rev-parse -q --verify "refs/tags/$PREV" > /dev/null; then
-            git log --no-merges --invert-grep --grep='^CI:' --format='### %s%n%n%b' "$PREV..$GITHUB_SHA" \
+            git log --no-merges --invert-grep --grep='^CI:' --grep='^WIP' --format='### %s%n%n%b' "$PREV..$GITHUB_SHA" \
               | grep -v -E '^(Co-Authored-By|Claude-Session|Signed-off-by):' > notes.md || true
             if [ -s notes.md ]; then
               printf '\n**Full Changelog**: https://github.com/%s/compare/%s...v%s\n' "$GITHUB_REPOSITORY" "$PREV" "$VERSION" >> notes.md

@@ -306,7 +306,7 @@ class TvTest {
             val rows = (1..4).map { r -> HomeRow("Catalog $r", (1..8).map { MediaItem("r${r}i$it", "movie", MediaKind.MOVIE, "Row $r title $it") }, "k$r") }
             app.container.homeCache.write(listOf(url), rows)
         }
-        tv { TvHome(onOpen = {}, onPlay = {}) }
+        tv { TvHome(onOpen = {}) }
         val ok = runCatching { compose.waitUntil(10_000) { runCatching { compose.onNodeWithText("Catalog 1").assertExists() }.isSuccess } }
         if (ok.isFailure) {
             val texts = compose.onAllNodes(androidx.compose.ui.test.isRoot().not().or(androidx.compose.ui.test.isRoot()), useUnmergedTree = true)
@@ -388,7 +388,7 @@ class TvTest {
         tv {
             androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                 when (page) {
-                    0 -> TvHome(onOpen = {}, onPlay = {})
+                    0 -> TvHome(onOpen = {})
                     1 -> TvSearch(onOpen = {})
                     2 -> TvSettings()
                     else -> Column { picks.take(4).forEach { TvPickCard(it) {}; Spacer(Modifier.height(12.dp)) } }

@@ -4,9 +4,6 @@ import app.materialbox.ui.LocalPageLight
 import app.materialbox.ui.shine
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import app.materialbox.data.ai.Pick
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.ExperimentalFoundationApi

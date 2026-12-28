@@ -99,15 +99,12 @@ data class StremioStream(
     val description: String? = null,
     val url: String? = null,
     val infoHash: String? = null,
-    val fileIdx: Int? = null,
-    val externalUrl: String? = null,
     val behaviorHints: BehaviorHints? = null,
     val subtitles: List<StremioSubtitle> = emptyList(),
 ) {
     @Serializable
     data class BehaviorHints(
         val filename: String? = null,
-        val bingeGroup: String? = null,
         val proxyHeaders: ProxyHeaders? = null,
     )
 

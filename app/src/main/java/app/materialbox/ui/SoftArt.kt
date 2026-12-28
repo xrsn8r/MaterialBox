@@ -1,15 +1,11 @@
 package app.materialbox.ui
 
-import app.materialbox.data.attempt
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.scale
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -71,14 +67,4 @@ object SoftArt {
         }
         return out
     }
-}
-
-/** [SoftArt] for an image URL; null until it's ready. */
-@Composable
-fun rememberSoftArt(url: String?): ImageBitmap? {
-    val context = LocalContext.current
-    val art by produceState(SoftArt.cached(url), url) {
-        if (url != null) attempt { SoftArt.load(context, url) }.getOrNull()?.let { value = it }
-    }
-    return art
 }

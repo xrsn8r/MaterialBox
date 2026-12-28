@@ -19,6 +19,7 @@ app's "What's new" sheet.
 - A font of our own, MB Round, in the phone, TV, Windows and web versions.
 - A new app icon.
 - Search no longer opens part-way down the page.
+- Unused code and styles are gone from all versions.
 
 ## 1.29.4: a smooth ambient glow
 

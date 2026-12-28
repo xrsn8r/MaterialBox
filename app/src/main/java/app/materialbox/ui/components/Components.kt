@@ -1,8 +1,6 @@
 package app.materialbox.ui.components
 
-import app.materialbox.ui.veil
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import app.materialbox.ui.LocalPowerSave
@@ -26,8 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,15 +54,6 @@ sealed interface UiState<out T> {
     data class Ready<T>(val data: T) : UiState<T>
 }
 
-/** How a picked option looks in button groups: white, like every choice (see [Pick]). */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun selectedColors() = ToggleButtonDefaults.colors(
-    containerColor = veil(0.1f),
-    checkedContainerColor = MaterialTheme.colorScheme.onSurface,
-    checkedContentColor = MaterialTheme.colorScheme.surface,
-)
-
 /** The title at the top of every screen, with a back button on pages you went into. */
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: (@Composable RowScope.() -> Unit)? = null) {
@@ -78,14 +65,6 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit
         if (onBack != null) RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, size = 48.dp)
         Text(text, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         actions?.invoke(this)
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun LoadingBox(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        LoadingIndicator(Modifier.size(56.dp))
     }
 }
 

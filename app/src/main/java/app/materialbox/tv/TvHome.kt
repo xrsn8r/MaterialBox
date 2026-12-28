@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.materialbox.data.model.MediaItem
-import app.materialbox.player.PlaybackRequest
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.components.UiState
 import app.materialbox.ui.screens.HomeViewModel
@@ -57,7 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 data class TvFeature(val item: MediaItem, val subtitle: String? = null, val note: String? = null)
 
 @Composable
-fun TvHome(onOpen: (MediaItem) -> Unit, onPlay: (PlaybackRequest) -> Unit) {
+fun TvHome(onOpen: (MediaItem) -> Unit) {
     val light = LocalPageLight.current
     val container = LocalAppContainer.current
     val vm = viewModel { HomeViewModel(container) }
