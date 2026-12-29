@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Box
 import app.materialbox.ui.ProfilePickerTrigger
 import app.materialbox.ui.ProfileAvatar
 import app.materialbox.ui.KeepLight
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.material.icons.rounded.AutoAwesome
 import app.materialbox.ui.components.ScreenTitle
 import app.materialbox.ui.BatterySettings

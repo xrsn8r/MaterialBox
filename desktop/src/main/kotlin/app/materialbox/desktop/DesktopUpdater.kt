@@ -1,6 +1,6 @@
 package app.materialbox.desktop
 
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.update.Releases
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

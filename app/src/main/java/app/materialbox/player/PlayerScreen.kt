@@ -2,6 +2,8 @@
 
 package app.materialbox.player
 
+import app.materialbox.common.FeedbackBubble
+import app.materialbox.common.scaledInsteadOfResized
 import app.materialbox.ui.screens.StreamPickerSheet
 import app.materialbox.ui.screens.DetailsViewModel
 import app.materialbox.ui.components.UiState
@@ -421,7 +423,7 @@ fun PlayerScreen(
 
                 if (aside > 0f && state.error == null) SmallControls(state, tones.glow, aside, controller::togglePlay, controller::seekTo, motion::closeOverlay)
 
-                ui.feedback?.let { FeedbackBubble(it, Modifier.align(Alignment.Center)) }
+                ui.feedback?.let { FeedbackBubble(it, Modifier.background(Color.Black.copy(alpha = 0.65f), MaterialTheme.shapes.large), Modifier.align(Alignment.Center)) }
                 if (m == 0f && aside == 0f) RoomBubbles(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 56.dp).widthIn(max = 260.dp))
 
                 ui.toast?.takeIf { m == 0f }?.let {

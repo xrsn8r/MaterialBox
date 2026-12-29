@@ -2,7 +2,7 @@ package app.materialbox.desktop
 
 import app.materialbox.data.ANY_AGE
 import app.materialbox.data.stremio.AddonCache
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.flow.takeWhile
 import app.materialbox.data.CalendarRepository
 import app.materialbox.data.ai.SuggestionsRepository

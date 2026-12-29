@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.materialbox.AppContainer
 import app.materialbox.data.StreamRepository
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.data.explain
 import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem

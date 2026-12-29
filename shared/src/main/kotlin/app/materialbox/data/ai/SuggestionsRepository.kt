@@ -1,6 +1,7 @@
 package app.materialbox.data.ai
 
-import app.materialbox.data.attempt
+import app.materialbox.data.get
+import app.materialbox.common.attempt
 import app.materialbox.data.ContentRepository
 import app.materialbox.data.LibraryRepository
 import app.materialbox.data.PrefStore
@@ -30,7 +31,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
-import app.materialbox.data.get
 import java.io.File
 import java.io.IOException
 

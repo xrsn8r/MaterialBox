@@ -27,6 +27,9 @@ val versionCodeValue = versionNameValue.split(".", "-").take(3)
 android {
     // Code shared with the Windows app (desktop/): addon client, models, sync.
     sourceSets.getByName("main").kotlin.srcDir("../shared/src/main/kotlin")
+    // Code all three of my apps use (common/README.md).
+    for (part in listOf("core", "ui", "glass", "android", "pages", "player")) sourceSets.getByName("main").kotlin.srcDir("../common/$part")
+    sourceSets.getByName("test").kotlin.srcDir("../common/tests")
 
     namespace = "app.materialbox"
     compileSdk = 37

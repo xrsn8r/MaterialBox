@@ -1,6 +1,5 @@
-package app.materialbox.ui
+package app.materialbox.common
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterExitState
@@ -22,11 +21,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,9 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+
+/** Whether the page this is on is the one you're on, or on your way to. */
+val LocalPageShown = staticCompositionLocalOf { true }
 
 private typealias PageScope = AnimatedContentTransitionScope<NavBackStackEntry>
 
@@ -121,11 +125,11 @@ internal fun rememberPageSlides(tabIndex: (NavBackStackEntry) -> Int): PageSlide
 }
 
 /**
- * One NavHost destination: an opaque page whose corners round off while it moves. Tab pages
+ * One NavHost destination: a page, opaque through its [background], whose corners round off while it moves. Tab pages
  * ([tab]) also carry the nav bar in and out with them.
  */
 @Composable
-internal fun AnimatedContentScope.Page(slides: PageSlides, light: PageLight, tab: String? = null, content: @Composable () -> Unit) {
+internal fun AnimatedContentScope.SlidingPage(slides: PageSlides, background: Modifier, tab: String? = null, content: @Composable () -> Unit) {
     // Rounded within the first quarter of the slide, and square again only at the very end.
     val quarter = PageSlides.SLIDE_MS / 4
     val corner by transition.animateDp(
@@ -144,7 +148,7 @@ internal fun AnimatedContentScope.Page(slides: PageSlides, light: PageLight, tab
         Modifier
             .fillMaxSize()
             .clip(shape)
-            .lit(light)
+            .then(background)
     ) {
         CompositionLocalProvider(LocalPageShown provides (transition.targetState == EnterExitState.Visible)) { content() }
         // A hairline so the moving page stands out on dark, plain screens.

@@ -28,7 +28,7 @@ import app.materialbox.ui.ProfileAvatar
 import app.materialbox.ui.ProfileCharacters
 import app.materialbox.ui.ProfileLookPicker
 import app.materialbox.ui.ProfilePicture
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.rounded.Lock
 import app.materialbox.data.sync.SyncManager

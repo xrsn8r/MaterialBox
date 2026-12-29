@@ -1,4 +1,4 @@
-package app.materialbox.data
+package app.materialbox.common
 
 import kotlin.coroutines.cancellation.CancellationException
 

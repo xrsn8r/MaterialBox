@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.common.NavBarItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search

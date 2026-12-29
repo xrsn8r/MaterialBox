@@ -3,7 +3,7 @@ package app.materialbox.desktop.ui
 import androidx.compose.material.icons.rounded.Close
 import app.materialbox.data.historyLine
 import app.materialbox.data.historyDays
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

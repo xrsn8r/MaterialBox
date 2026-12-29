@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.common.pureBlack
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding

@@ -1,5 +1,6 @@
 package app.materialbox.data
 
+import app.materialbox.common.attempt
 import app.materialbox.data.stremio.AddonTroubleException
 import app.materialbox.data.ai.RawPick
 import app.materialbox.data.ai.TitleMatch

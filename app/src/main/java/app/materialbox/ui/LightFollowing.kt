@@ -1,9 +1,9 @@
 package app.materialbox.ui
 
+import app.materialbox.common.LocalPageShown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.data.model.MediaItem
 
 /** Keeps [light] on the colour of the title it's on. */
@@ -31,9 +31,6 @@ internal fun FollowTitle(light: PageLight, phone: Boolean = true) {
         light.shine(seed, Tones.of(seed, black, dark, phone))
     }
 }
-
-/** Whether the page this is on is the one you're on, or on your way to. */
-val LocalPageShown = staticCompositionLocalOf { true }
 
 /** Puts the app in [item]'s colour while this page shows. */
 @Composable

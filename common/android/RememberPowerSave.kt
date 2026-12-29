@@ -1,4 +1,4 @@
-package app.materialbox.ui
+package app.materialbox.common
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,12 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 
-/** True while Battery Saver is on: blur, trailers and idle animations stop. */
-val LocalPowerSave = staticCompositionLocalOf { false }
-
+/** Whether Battery Saver is on. */
 @Composable
 fun rememberPowerSave(): Boolean {
     val context = LocalContext.current.applicationContext

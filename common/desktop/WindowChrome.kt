@@ -1,4 +1,4 @@
-package app.materialbox.desktop.ui
+package app.materialbox.common
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.FilterNone
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,10 +45,10 @@ import java.awt.Rectangle
 import java.awt.Toolkit
 
 /**
- * The window has no system frame (so the app's top bar is the title bar); this supplies what the
+ * The window has no system frame (the app reaches to the top of the window); this supplies what the
  * frame did: dragging, double-click to maximise, the three buttons and resizable edges.
  */
-class WindowChrome(val window: Frame, val state: WindowState, val onClose: () -> Unit) {
+class WindowChrome(val window: Frame, val state: WindowState, val onClose: () -> Unit, /** Null without a mini player. */ val onMini: (() -> Unit)? = null) {
     val maximized get() = state.placement == WindowPlacement.Maximized
 
     fun toggleMaximized() {
@@ -112,28 +113,29 @@ fun Modifier.windowDrag(chrome: WindowChrome?): Modifier = if (chrome == null) t
 
 /** Minimise, maximise/restore and close, Windows-style (close turns red on hover). */
 @Composable
-fun WindowButtons(chrome: WindowChrome, modifier: Modifier = Modifier) {
+fun WindowButtons(chrome: WindowChrome, modifier: Modifier = Modifier, /** White, on the dark player page. */ light: Boolean = false) {
     Row(modifier.height(40.dp)) {
-        CaptionButton(Icons.Rounded.Remove, "Minimise", onClick = chrome::minimize)
-        CaptionButton(if (chrome.maximized) Icons.Rounded.FilterNone else Icons.Rounded.CropSquare, if (chrome.maximized) "Restore" else "Maximise", onClick = chrome::toggleMaximized)
-        CaptionButton(Icons.Rounded.Close, "Close", close = true, onClick = chrome.onClose)
+        chrome.onMini?.let { CaptionButton(Icons.Rounded.PictureInPictureAlt, "Mini player", light = light, onClick = it) }
+        CaptionButton(Icons.Rounded.Remove, "Minimise", light = light, onClick = chrome::minimize)
+        CaptionButton(if (chrome.maximized) Icons.Rounded.FilterNone else Icons.Rounded.CropSquare, if (chrome.maximized) "Restore" else "Maximise", light = light, onClick = chrome::toggleMaximized)
+        CaptionButton(Icons.Rounded.Close, "Close", close = true, light = light, onClick = chrome.onClose)
     }
 }
 
 @Composable
-private fun CaptionButton(icon: ImageVector, label: String, close: Boolean = false, onClick: () -> Unit) {
+private fun CaptionButton(icon: ImageVector, label: String, close: Boolean = false, light: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val bg = when {
         hovered && close -> Color(0xFFC42B1C)
-        hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        hovered -> (if (light) Color.White else MaterialTheme.colorScheme.onSurface).copy(alpha = 0.08f)
         else -> Color.Transparent
     }
     Box(
         Modifier.width(46.dp).fillMaxHeight().background(bg).hoverable(interaction).clickable(interaction, null, onClick = onClick),
         Alignment.Center,
     ) {
-        Icon(icon, label, Modifier.size(16.dp), tint = if (hovered && close) Color.White else MaterialTheme.colorScheme.onSurface)
+        Icon(icon, label, Modifier.size(16.dp), tint = if (light || hovered && close) Color.White else MaterialTheme.colorScheme.onSurface)
     }
 }
 

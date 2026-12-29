@@ -31,7 +31,7 @@ import app.materialbox.ui.LocalPageLight
 import app.materialbox.ui.LitBy
 import app.materialbox.player.PlayerSession
 import app.materialbox.data.setWatchlisted
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.foundation.layout.size

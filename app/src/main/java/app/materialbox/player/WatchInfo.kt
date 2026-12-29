@@ -2,14 +2,13 @@
 
 package app.materialbox.player
 
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.foundation.layout.only
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.data.model.Details
 import app.materialbox.ui.LocalAppContainer

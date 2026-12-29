@@ -77,7 +77,7 @@ import app.materialbox.player.PlayerSession
 import app.materialbox.ui.LitBy
 import app.materialbox.ui.LocalAppContainer
 import app.materialbox.ui.LocalPageLight
-import app.materialbox.ui.LocalPowerSave
+import app.materialbox.common.LocalPowerSave
 import app.materialbox.ui.glowColour
 import app.materialbox.ui.melt
 import app.materialbox.ui.shine

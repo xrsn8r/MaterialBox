@@ -1,8 +1,8 @@
 package app.materialbox
 
 import androidx.compose.runtime.remember
-import app.materialbox.ui.SheetBackdrop
-import app.materialbox.ui.LocalSheetBackdrop
+import app.materialbox.common.SheetBackdrop
+import app.materialbox.common.LocalSheetBackdrop
 import android.content.Intent
 import android.os.Bundle
 import app.materialbox.ui.LocalDarkTheme

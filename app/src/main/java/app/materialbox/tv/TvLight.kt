@@ -24,7 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.ArtworkColors
 import app.materialbox.ui.FollowTitle

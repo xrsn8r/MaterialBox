@@ -1,5 +1,6 @@
 package app.materialbox.data
 
+import app.materialbox.common.attempt
 import app.materialbox.data.stremio.StremioClient
 import app.materialbox.data.stremio.StremioManifest
 import kotlinx.coroutines.flow.Flow

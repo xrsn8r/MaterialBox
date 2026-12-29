@@ -19,6 +19,8 @@ version = appVersion
 kotlin {
     jvmToolchain(21)
     sourceSets.main { kotlin.srcDir("../shared/src/main/kotlin") }
+    // Code all three apps use (common/README.md).
+    sourceSets.main { for (part in listOf("core", "ui", "desktop")) kotlin.srcDir("../common/$part") }
     // A passkey made in software, for trying the sync code against a real server.
     sourceSets.test { kotlin.srcDir("../server/src/testFixtures/kotlin") }
 }

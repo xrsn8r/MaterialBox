@@ -1,6 +1,6 @@
 package app.materialbox.update
 
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName

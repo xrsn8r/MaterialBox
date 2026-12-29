@@ -1,6 +1,6 @@
 package app.materialbox.desktop.ui
 
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column

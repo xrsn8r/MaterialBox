@@ -1,5 +1,11 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.common.LocalWindowChrome
+import app.materialbox.common.ResizeEdges
+import app.materialbox.common.WindowButtons
+import app.materialbox.common.WindowChrome
+import app.materialbox.common.pureBlack
+import app.materialbox.common.windowDrag
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.PointerMatcher
@@ -23,7 +29,7 @@ import app.materialbox.ui.veil
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.data.ThemeMode
 import androidx.compose.foundation.layout.fillMaxHeight
 import app.materialbox.desktop.VideoSurface

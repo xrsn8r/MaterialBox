@@ -12,7 +12,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.materialbox.desktop.ui.App
-import app.materialbox.desktop.ui.WindowChrome
+import app.materialbox.common.WindowChrome
 import androidx.compose.ui.res.painterResource
 import java.awt.Dimension
 

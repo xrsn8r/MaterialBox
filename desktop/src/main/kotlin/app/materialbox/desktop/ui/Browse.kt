@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.common.LocalWindowChrome
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -7,7 +8,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import app.materialbox.ui.LocalPageLight
 import app.materialbox.ui.glowColour
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import app.materialbox.desktop.AppContainer

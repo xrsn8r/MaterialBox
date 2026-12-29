@@ -6,7 +6,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
 import app.materialbox.ui.PASSKEY_WHY
 import app.materialbox.ui.ProfilePickerTrigger
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.key.KeyEventType

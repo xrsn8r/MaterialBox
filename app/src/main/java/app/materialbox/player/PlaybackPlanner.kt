@@ -1,6 +1,6 @@
 package app.materialbox.player
 
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.data.Downloads
 import app.materialbox.AppContainer
 import app.materialbox.data.model.Details

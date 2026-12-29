@@ -2,7 +2,7 @@ package app.materialbox
 
 import app.materialbox.data.RetryPictures
 import app.materialbox.data.stremio.AddonCache
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.player.ProgressRecorder
 import app.materialbox.data.PhoneSettings
 import kotlinx.coroutines.flow.first
@@ -41,6 +41,7 @@ import coil3.request.crossfade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import app.materialbox.data.live.LiveClient
 import app.materialbox.player.LiveOpener
@@ -67,9 +68,13 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        // Pick up addon config changes (e.g. a re-configured debrid URL) without blocking startup.
-        container.appScope.launch { attempt { container.addons.refresh() }.onFailure { it.printStackTrace() } }
-        container.updates.checkOnLaunch()
+        container.appScope.launch {
+            // The first screen has the phone and its connection to itself for a moment.
+            delay(2_000)
+            container.updates.checkOnLaunch()
+            // Pick up addon config changes (e.g. a re-configured debrid URL).
+            attempt { container.addons.refresh() }.onFailure { it.printStackTrace() }
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -91,12 +96,13 @@ class AppContainer(app: Application) {
         .build()
 
     val stremio = StremioClient(http, AddonCache(File(app.cacheDir, "addons")))
+    // What the first screen can do without is made once it's asked for, so the app opens sooner.
     /** Everything saved in preferences goes through this one store, as on Windows. */
     private val prefs = DataStorePrefStore(app.dataStore)
     val addons = AddonRepository(prefs, stremio)
     val content = ContentRepository(stremio, addons)
     val homeCache = HomeCache(app, stremio.json)
-    val detailsCache = DetailsCache(app, stremio.json)
+    val detailsCache by lazy { DetailsCache(app, stremio.json) }
     val network = NetworkMonitor(app)
     val sync = SyncManager(
         prefs, app.filesDir,
@@ -106,18 +112,18 @@ class AppContainer(app: Application) {
     val isTv: Boolean = app.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     /** Live link to the account's other devices: the remote, Play on TV, Watch Together. */
     val live = LiveClient(http, stremio.json, appScope, if (isTv) "tv" else "phone") { sync.liveCredentials() }
-    val streams = StreamRepository(stremio)
+    val streams by lazy { StreamRepository(stremio) }
     val settings = PhoneSettings(prefs)
     val library = LibraryRepository(prefs, stremio.json)
-    val mdblist = MdbListRepository(prefs, http)
-    val anime = AnimeMapping(http)
-    val tmdb = TmdbRepository(prefs, http, anime)
-    val simkl = SimklRepository(prefs, http, anime, BuildConfig.SIMKL_CLIENT_ID)
-    val progress = ProgressRecorder(library, simkl)
-    val skips = SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() }
-    val suggestions = SuggestionsRepository(prefs, OpenRouterClient(http, stremio.json), content, library, app.filesDir, stremio.json, appScope)
-    val calendar = CalendarRepository(content, library)
-    val downloads = DownloadRepository(app)
+    val mdblist by lazy { MdbListRepository(prefs, http) }
+    val anime by lazy { AnimeMapping(http) }
+    val tmdb by lazy { TmdbRepository(prefs, http, anime) }
+    val simkl by lazy { SimklRepository(prefs, http, anime, BuildConfig.SIMKL_CLIENT_ID) }
+    val progress by lazy { ProgressRecorder(library, simkl) }
+    val skips by lazy { SkipTimesRepository(http, anime) { settings.animeSkipClientId.first() } }
+    val suggestions by lazy { SuggestionsRepository(prefs, OpenRouterClient(http, stremio.json), content, library, app.filesDir, stremio.json, appScope) }
+    val calendar by lazy { CalendarRepository(content, library) }
+    val downloads by lazy { DownloadRepository(app) }
     /** Kept loaded so players can read it synchronously when they start. */
     val playerPrefs = settings.playerPrefs.stateIn(appScope, SharingStarted.Eagerly, PlayerPrefs())
     val updates = UpdateController(app, Updater(app, http), appScope)

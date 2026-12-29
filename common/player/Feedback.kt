@@ -1,13 +1,10 @@
-@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+package app.materialbox.common
 
-package app.materialbox.player
-
-import androidx.compose.foundation.layout.height
 import android.media.AudioManager
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** What a swipe is doing, shown in the middle of the picture. */
 internal data class GestureFeedback(val icon: ImageVector?, val text: String, val level: Float?)
 
 /** Per-gesture scratch values shared by the gesture zones. */
@@ -41,13 +38,12 @@ internal class DragHolder {
     var startVolume = 0
 
     /** Scrub preview: a full-width swipe moves 90 seconds. */
-    fun seekFeedback(controller: VideoController, fraction: Float): GestureFeedback {
-        val s = controller.state.value
+    fun seekFeedback(fraction: Float, lengthMs: Long, clock: (Long) -> String): GestureFeedback {
         val delta = (fraction * 90_000).toLong()
-        val end = if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE
+        val end = lengthMs.takeIf { it > 0 } ?: Long.MAX_VALUE
         seekTarget = (seekBase + delta).coerceIn(0, end)
         val sign = if (delta >= 0) "+" else "−"
-        return GestureFeedback(null, "$sign${abs(delta) / 1000} s  ·  ${formatTime(seekTarget)}", null)
+        return GestureFeedback(null, "$sign${abs(delta) / 1000} s  ·  ${clock(seekTarget)}", null)
     }
 }
 
@@ -62,12 +58,13 @@ internal fun Modifier.levelDrag(
     brightness: Boolean,
     holder: DragHolder,
     topEdgePx: Float,
+    allowed: () -> Boolean = { true },
     onFeedback: (GestureFeedback?) -> Unit,
 ): Modifier {
     val maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     return axisLockedDrag(
         key = brightness,
-        accept = { start, axis, _ -> axis == DragAxis.VERTICAL && start.y >= topEdgePx },
+        accept = { start, axis, _ -> allowed() && axis == DragAxis.VERTICAL && start.y >= topEdgePx },
         onDrag = { _, _, total ->
             if (!holder.levelStarted) {
                 holder.levelStarted = true
@@ -92,10 +89,10 @@ internal fun Modifier.levelDrag(
 }
 
 @Composable
-internal fun FeedbackBubble(feedback: GestureFeedback, modifier: Modifier = Modifier) {
+internal fun FeedbackBubble(feedback: GestureFeedback, /** Its shape and what it's made of. */ glass: Modifier, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .background(Color.Black.copy(alpha = 0.65f), MaterialTheme.shapes.large)
+            .then(glass)
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),

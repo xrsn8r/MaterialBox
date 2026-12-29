@@ -1,6 +1,6 @@
 package app.materialbox.tv
 
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.material.icons.rounded.AutoAwesome
 import app.materialbox.ui.screens.SuggestionSettings
 import androidx.compose.foundation.background

@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.common.LocalPowerSave
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

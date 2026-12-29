@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import app.materialbox.common.GestureFeedback
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring

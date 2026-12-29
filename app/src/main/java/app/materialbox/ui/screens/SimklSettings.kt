@@ -1,6 +1,6 @@
 package app.materialbox.ui.screens
 
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri

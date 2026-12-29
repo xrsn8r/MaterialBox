@@ -1,5 +1,6 @@
 package app.materialbox.data
 
+import app.materialbox.common.attempt
 import app.materialbox.data.model.MediaItem
 import app.materialbox.data.model.MediaKind
 import app.materialbox.data.stremio.AddonCache

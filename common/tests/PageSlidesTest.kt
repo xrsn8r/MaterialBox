@@ -1,4 +1,4 @@
-package app.materialbox.ui
+package app.materialbox.common
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,9 +24,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w400dp-h800dp-mdpi")
+@Config(sdk = [36], application = android.app.Application::class, qualifiers = "w400dp-h800dp-mdpi")
 class PageSlidesTest {
-    private val light = PageLight()
     @get:Rule val compose = createComposeRule()
 
     private lateinit var nav: NavHostController
@@ -42,8 +41,8 @@ class PageSlidesTest {
             MaterialTheme {
                 NavHost(nav, "home", enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit,
                     predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
-                    composable("home") { Page(slides, light, tab = "home") { Box(Modifier.fillMaxSize().testTag("home")) } }
-                    composable("details") { Page(slides, light) { Box(Modifier.fillMaxSize().testTag("details")) } }
+                    composable("home") { SlidingPage(slides, Modifier, tab = "home") { Box(Modifier.fillMaxSize().testTag("home")) } }
+                    composable("details") { SlidingPage(slides, Modifier) { Box(Modifier.fillMaxSize().testTag("details")) } }
                 }
             }
         }
@@ -107,14 +106,5 @@ class PageSlidesTest {
         assertEquals(seen.sorted(), seen)
         assertEquals(0f, seen.first(), 0f)
         assertEquals(1f, seen.last(), 0f)
-    }
-
-    @Test fun blurKeepsAFlatColourAndSoftensAnEdge() {
-        val flat = IntArray(20 * 10) { 0xFF336699.toInt() }
-        assertTrue(SoftArt.blur(flat, 20, 10, 3).all { it == 0xFF336699.toInt() })
-        val edge = IntArray(20 * 10) { if (it % 20 < 10) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
-        val row = SoftArt.blur(edge, 20, 10, 3).take(20).map { it and 0xFF }
-        assertEquals(row.sorted(), row)
-        assertTrue(row[9] in 60..200)
     }
 }

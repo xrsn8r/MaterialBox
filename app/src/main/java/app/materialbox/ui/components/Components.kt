@@ -3,7 +3,7 @@ package app.materialbox.ui.components
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import app.materialbox.ui.LocalPowerSave
+import app.materialbox.common.LocalPowerSave
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue

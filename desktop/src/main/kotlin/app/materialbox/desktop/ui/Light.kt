@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.common.pureBlack
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import app.materialbox.data.HiResArt
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.data.model.MediaItem
 import app.materialbox.ui.LocalPageLight
 import app.materialbox.ui.PageLight

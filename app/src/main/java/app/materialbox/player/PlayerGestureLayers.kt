@@ -2,6 +2,15 @@
 
 package app.materialbox.player
 
+import app.materialbox.common.COMMIT_FRACTION
+import app.materialbox.common.DragAxis
+import app.materialbox.common.DragHolder
+import app.materialbox.common.FLING_VELOCITY
+import app.materialbox.common.axisLockedDrag
+import app.materialbox.common.excludeFromBackGesture
+import app.materialbox.common.levelDrag
+import app.materialbox.common.playerTaps
+import app.materialbox.common.sideZoneWidthPx
 import androidx.compose.ui.unit.DpSize
 import android.media.AudioManager
 import androidx.activity.ComponentActivity
@@ -22,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -89,7 +97,7 @@ internal fun FullscreenGestures(
                     },
                     onDrag = { axis, _, total ->
                         when (axis) {
-                            DragAxis.HORIZONTAL -> ui.feedback = drag.seekFeedback(controller, total.x / wPx)
+                            DragAxis.HORIZONTAL -> ui.feedback = drag.seekFeedback(total.x / wPx, controller.state.value.durationMs, ::formatTime)
                             DragAxis.VERTICAL -> if (drag.down) {
                                 ui.controlsVisible = false
                                 motion.scope.launch { motion.mini.snapTo((total.y / motion.miniRangePx).coerceIn(0f, 1f)) }

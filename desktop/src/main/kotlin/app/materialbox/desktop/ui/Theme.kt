@@ -1,14 +1,12 @@
 package app.materialbox.desktop.ui
 
-import androidx.compose.ui.unit.dp
+import app.materialbox.common.AppShapes
+import app.materialbox.common.pureBlack
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.material3.Shapes
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -83,23 +81,6 @@ fun MaterialBoxTheme(mode: ThemeMode, pureBlack: Boolean, accent: Accent = Accen
         MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
     }
 }
-
-/** True black behind everything, with the same few steps of grey for cards and controls as the phone. */
-internal fun ColorScheme.pureBlack(): ColorScheme {
-    val ref = Hct.fromInt(surfaceContainer.toArgb())
-    fun tone(t: Double) = Color(Hct.from(ref.hue, ref.chroma.coerceAtMost(8.0), t).toInt())
-    return copy(
-        background = Color.Black, surface = Color.Black, surfaceDim = Color.Black, surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = tone(6.0), surfaceContainer = tone(8.0), surfaceContainerHigh = tone(11.0),
-        surfaceContainerHighest = tone(16.0), surfaceBright = tone(20.0), surfaceVariant = tone(16.0), inverseOnSurface = Color.Black,
-    )
-}
-
-/** The same corners as the phone (docs/DESIGN.md): 12dp thumbnails, 20dp cards and posters, 28dp dialogs. */
-private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp),
-)
 
 /** Everything in MB Round, headings in bold, like the phone. */
 private val AppTypography: Typography = Typography().let { b ->

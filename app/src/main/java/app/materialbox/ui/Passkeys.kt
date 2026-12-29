@@ -42,7 +42,7 @@ import androidx.credentials.exceptions.domerrors.SecurityError
 import androidx.credentials.exceptions.publickeycredential.CreatePublicKeyCredentialDomException
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.data.sync.SignInWays
 import app.materialbox.data.sync.SyncException
 import app.materialbox.data.sync.SyncManager

@@ -1,5 +1,10 @@
 package app.materialbox.ui
 
+import app.materialbox.common.NavBarControlHeight
+import app.materialbox.common.NavBarItem
+import app.materialbox.common.SlidingPage
+import app.materialbox.common.rememberPageSlides
+import app.materialbox.common.sheetBackdrop
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material.icons.rounded.Search
@@ -220,20 +225,20 @@ private fun AppContent(
             predictivePopExitTransition = slides.swipeExit,
         ) {
             composable<HomeRoute> {
-                Page(slides, light, tab = "home") { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings, onForYou = { nav.navigate(ForYouRoute) { launchSingleTop = true } }) }
+                SlidingPage(slides, Modifier.lit(light), tab = "home") { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings, onForYou = { nav.navigate(ForYouRoute) { launchSingleTop = true } }) }
             }
-            composable<SearchRoute> { Page(slides, light, tab = "search") { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
-            composable<LibraryRoute> { Page(slides, light, tab = "library") { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
+            composable<SearchRoute> { SlidingPage(slides, Modifier.lit(light), tab = "search") { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
+            composable<LibraryRoute> { SlidingPage(slides, Modifier.lit(light), tab = "library") { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
             composable<SettingsRoute> {
-                Page(slides, light, tab = "settings") { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
+                SlidingPage(slides, Modifier.lit(light), tab = "settings") { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
             }
             composable<SettingsCategoryRoute> { entry ->
                 val category = runCatching { SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().id) }.getOrNull()
-                Page(slides, light) { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
+                SlidingPage(slides, Modifier.lit(light)) { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
             }
-            composable<ForYouRoute> { Page(slides, light) { ForYouScreen(PaddingValues(bottom = navInset), onOpen = openDetails, onBack = { nav.popBackStack() }) } }
+            composable<ForYouRoute> { SlidingPage(slides, Modifier.lit(light)) { ForYouScreen(PaddingValues(bottom = navInset), onOpen = openDetails, onBack = { nav.popBackStack() }) } }
             composable<DetailsRoute> { entry ->
-                Page(slides, light) {
+                SlidingPage(slides, Modifier.lit(light)) {
                     DetailsScreen(
                         initial = entry.toRoute<DetailsRoute>().toItem(),
                         onBack = { nav.popBackStack() },

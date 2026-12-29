@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import app.materialbox.common.NavBarItem
+import app.materialbox.common.pureBlack
 import app.materialbox.ui.screens.suggestionRows
 import app.materialbox.ui.screens.NoteCard
 import app.materialbox.ui.screens.ModelList

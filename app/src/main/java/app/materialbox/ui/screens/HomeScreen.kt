@@ -1,11 +1,11 @@
 package app.materialbox.ui.screens
 
 import app.materialbox.ui.PasskeyTip
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.delay
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LifecycleStartEffect
-import app.materialbox.ui.LocalPowerSave
+import app.materialbox.common.LocalPowerSave
 import app.materialbox.data.setWatchlisted
 import app.materialbox.data.HomeLayout
 import app.materialbox.ui.components.rememberResumer

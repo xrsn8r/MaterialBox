@@ -30,7 +30,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.material.icons.rounded.Refresh
 import app.materialbox.data.PAGE_AGE
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.PointerMatcher

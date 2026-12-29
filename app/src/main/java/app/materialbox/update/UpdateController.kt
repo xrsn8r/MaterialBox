@@ -1,6 +1,6 @@
 package app.materialbox.update
 
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey

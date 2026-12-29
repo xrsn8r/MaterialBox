@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.common.pureBlack
 import kotlin.math.roundToInt
 import kotlin.math.absoluteValue
 import androidx.compose.ui.unit.IntOffset
@@ -22,7 +23,7 @@ import app.materialbox.ui.components.MainButton
 import app.materialbox.data.sync.SyncManager.PinResult
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.SideEffect
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll

@@ -39,7 +39,7 @@ import app.materialbox.ui.GlassSheet
 import app.materialbox.ui.KeepLight
 import app.materialbox.data.historyDays
 import app.materialbox.data.historyLine
-import app.materialbox.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.foundation.shape.CircleShape
 import app.materialbox.ui.components.ScreenTitle
 import app.materialbox.ui.components.rememberResumer
