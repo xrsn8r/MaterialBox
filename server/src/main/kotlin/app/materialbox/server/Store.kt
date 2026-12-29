@@ -52,6 +52,9 @@ fun musicScope(profile: String) = "$profile/music"
 /** The same for the MB Tube app: what was watched, the channels and the settings. Also locked by the app. */
 fun tubeScope(profile: String) = "$profile/tube"
 
+/** The same for the MB Books app: the library, places, highlights and settings, but not the files. Also locked by the app. */
+fun booksScope(profile: String) = "$profile/books"
+
 /**
  * Everything the server keeps, in one SQLite file. Writes are serialised (one account, a handful of
  * devices), so a single connection guarded by a lock is plenty.
@@ -267,7 +270,7 @@ class Store(private val file: File) : AutoCloseable {
     fun deleteProfile(id: String): Boolean = synchronized(lock) {
         if (profiles().size <= 1 || profile(id) == null) return false
         inTransaction {
-            conn.prepareStatement("DELETE FROM records WHERE profile_id IN (?, ?, ?)").use { it.setString(1, id); it.setString(2, musicScope(id)); it.setString(3, tubeScope(id)); it.executeUpdate() }
+            conn.prepareStatement("DELETE FROM records WHERE profile_id IN (?, ?, ?, ?)").use { listOf(id, musicScope(id), tubeScope(id), booksScope(id)).forEachIndexed { i, s -> it.setString(i + 1, s) }; it.executeUpdate() }
             conn.prepareStatement("DELETE FROM profiles WHERE id = ?").use { it.setString(1, id); it.executeUpdate() }
             saveSharedQueue(id, null)
         }

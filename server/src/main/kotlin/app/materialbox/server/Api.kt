@@ -86,7 +86,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class RecoveryCodeList(val codes: List<String>)
 @Serializable data class ConfirmCode(val code: String)
 
-const val SERVER_VERSION = "1.20.1"
+const val SERVER_VERSION = "1.21.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -450,8 +450,8 @@ fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = 
                     call.respond(SyncResponse(result.seq, result.changes, result.more))
                 }
 
-                // The same for MB Music and MB Tube, each in a space of its own (see musicScope).
-                for ((app, scope) in mapOf("music" to ::musicScope, "tube" to ::tubeScope)) {
+                // The same for MB Music, MB Tube and MB Books, each in a space of its own (see musicScope).
+                for ((app, scope) in mapOf("music" to ::musicScope, "tube" to ::tubeScope, "books" to ::booksScope)) {
                     post("/$app/sync") {
                         val req = call.receive<SyncRequest>()
                         if (store.profile(req.profile) == null) { call.respond(HttpStatusCode.NotFound, ApiError("No such profile")); return@post }

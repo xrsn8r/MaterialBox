@@ -211,6 +211,8 @@ with the path of a file you copied to the server. What was there before is kept 
   key passes through here sealed for the new device only. It needs server 1.14.0 or later.
 - [MB Tube](https://github.com/xrsn8r/MB-Tube) does the same, in its own space and with its own key. It needs server 1.19.0
   or later.
+- [MB Books](https://github.com/xrsn8r/MB-Books) too: your library, places, bookmarks and highlights, but not the files. It
+  needs server 1.21.0 or later.
 - MB Music's **Connect** keeps one queue for all of a profile's devices, over a live connection at `/api/music/live`. The
   server remembers the latest queue and which device plays it, and passes requests between devices. What's in the queue
   is encrypted too. The music itself never goes through here. It needs server 1.15.0 or later.

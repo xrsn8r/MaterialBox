@@ -362,6 +362,7 @@ class ServerTest {
     /** MB Music and MB Tube share the account and its profiles, but no app sees another's records. */
     @Test fun musicHasItsOwnSpaceInAProfile() = ownSpace("music", "tube", ::musicScope)
     @Test fun tubeHasItsOwnSpaceInAProfile() = ownSpace("tube", "music", ::tubeScope)
+    @Test fun booksHaveTheirOwnSpaceInAProfile() = ownSpace("books", "tube", ::booksScope)
 
     private fun ownSpace(app: String, another: String, scope: (String) -> String) = withServer { client, store ->
         val t = client.login().body<LoginResponse>(); val me = t.profiles.single().id
