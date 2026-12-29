@@ -1,10 +1,10 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.common.ProfileCharacters
+import app.materialbox.common.PROFILE_COLORS
 import app.materialbox.common.pureBlack
 import app.materialbox.ui.veil
 import androidx.compose.material.icons.rounded.Edit
-import app.materialbox.ui.PROFILE_COLORS
-import app.materialbox.ui.ProfileCharacters
 import app.materialbox.common.attempt
 import app.materialbox.desktop.defaultDownloadDir
 import javax.swing.JFileChooser

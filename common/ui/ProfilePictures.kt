@@ -1,4 +1,4 @@
-package app.materialbox.ui
+package app.materialbox.common
 
 import kotlin.math.sin
 import kotlin.math.cos

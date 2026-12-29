@@ -1,5 +1,10 @@
 package app.materialbox
 
+import kotlinx.coroutines.withTimeoutOrNull
+import app.materialbox.common.FamilyMember
+import app.materialbox.common.FamilyApp
+import app.materialbox.common.FamilyAccount
+import app.materialbox.common.Family
 import app.materialbox.data.RetryPictures
 import app.materialbox.data.stremio.AddonCache
 import app.materialbox.common.attempt
@@ -54,9 +59,19 @@ import android.content.Context
 import android.content.pm.PackageManager
 import kotlinx.coroutines.flow.MutableSharedFlow
 
-class MaterialBoxApp : Application(), SingletonImageLoader.Factory {
+class MaterialBoxApp : Application(), SingletonImageLoader.Factory, FamilyMember {
     lateinit var container: AppContainer
         private set
+
+    override val family: Family get() = container.family
+    override suspend fun account(): FamilyAccount? {
+        // Read from storage first when the app was only just started for this.
+        val me = withTimeoutOrNull(2_000) { container.sync.state.first { it.signedIn && it.profileId != null } } ?: return null
+        val profile = container.sync.cachedProfiles.first().firstOrNull { it.id == me.profileId } ?: return null
+        return FamilyAccount(me.server ?: return null, profile.id, profile.name, profile.color, profile.avatar, profile.locked, aiKey() != null)
+    }
+    override suspend fun signInCode(): Pair<String, String> = container.sync.offerCode().let { it.server to it.code }
+    override suspend fun aiKey(): String? = container.suggestions.key.first().ifBlank { null }
 
     // Installed here rather than in onCreate so crashes in library start-up code (content
     // providers such as androidx.startup run between the two) still reach the crash screen.
@@ -127,6 +142,8 @@ class AppContainer(app: Application) {
     /** Kept loaded so players can read it synchronously when they start. */
     val playerPrefs = settings.playerPrefs.stateIn(appScope, SharingStarted.Eagerly, PlayerPrefs())
     val updates = UpdateController(app, Updater(app, http), appScope)
+    /** MB Music, on the same phone. */
+    val family = Family(app, FamilyApp.BOX)
 
     /** Short messages from the live features ("Playing on this TV", errors) for a snackbar or toast. */
     val liveNotices = MutableSharedFlow<String>(extraBufferCapacity = 4)

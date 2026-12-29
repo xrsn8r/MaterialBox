@@ -229,6 +229,22 @@ class SyncManager(
         return awaitCodeSignIn(SignInCode(server, reply.code, reply.secret, System.currentTimeMillis() + 60_000, reply.intervalSeconds * 1000L))
     }
 
+    /** Signs in with a [code] from MB Music on the same phone, as the [profile] that's open there. A locked one needs its [pin]. */
+    suspend fun joinWithCode(serverInput: String, code: String, profile: String, pin: String) {
+        val all = signInWithCode(serverInput, code)
+        val same = all.firstOrNull { it.id == profile } ?: return
+        if (same.locked) {
+            val problem = when (checkPin(same.id, pin)) {
+                PinResult.OK -> null
+                PinResult.WRONG -> "Wrong PIN"
+                PinResult.TOO_MANY -> "Too many tries. Wait a minute."
+                PinResult.OFFLINE -> "Can't check the PIN without a connection"
+            }
+            if (problem != null) { signOut(); throw SyncException(problem) }
+        }
+        if (_state.value.profileId != same.id) useProfile(same, keepLocal = true)
+    }
+
     private fun tooOld(e: SyncException) = if (e.code == 404) SyncException("Update your sync server first, then try again.") else e
 
     /** The name of the device waiting with [code] (approve it with [approveDeviceCode]). */

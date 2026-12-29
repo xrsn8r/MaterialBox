@@ -113,6 +113,7 @@ fun ReleaseNotes(text: String, modifier: Modifier = Modifier) {
 fun WhatsNewSheet(controller: UpdateController) {
     val whatsNew by controller.whatsNew.collectAsState()
     val info = whatsNew ?: return
+    if (Turns.account) return
     GlassSheet(onDismissRequest = { controller.whatsNew.value = null }) {
         Column(
             Modifier

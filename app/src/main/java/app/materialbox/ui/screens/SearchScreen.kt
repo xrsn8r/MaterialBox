@@ -1,5 +1,7 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.clip
@@ -210,6 +212,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
     val container = LocalAppContainer.current
     val vm = viewModel { SearchViewModel(container) }
+    LaunchedEffect(SearchOnOpen.text) { SearchOnOpen.text?.let { vm.closeAnswer(); vm.query.value = it; SearchOnOpen.text = null } }
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
@@ -454,3 +457,6 @@ private fun Hint(text: String) {
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Lets something outside the page search for a title there. */
+object SearchOnOpen { var text by mutableStateOf<String?>(null) }

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Also runs on Android TV / Google TV (TvActivity); neither touch nor TV hardware is required. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -13,6 +14,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <!-- My other app, for changing between them and signing in once. -->
+    <queries><package android:name="app.materialbox.music" /></queries>
 
     <application
         android:name=".MaterialBoxApp"
@@ -35,6 +39,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- From MB Music, with a film or show to open. -->
+            <intent-filter>
+                <action android:name="app.materialbox.family.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- stremio:// addon install links -->
             <intent-filter>
@@ -63,6 +72,13 @@
             android:name=".CrashActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+
+        <!-- Answers MB Music and nobody else: it checks who asks, and what that app was signed with. -->
+        <provider
+            android:name="app.materialbox.common.FamilyProvider"
+            android:authorities="${applicationId}.family"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <receiver
             android:name=".update.InstallResultReceiver"

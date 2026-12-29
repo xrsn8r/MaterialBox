@@ -1,14 +1,11 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.familySheet
+import app.materialbox.common.FamilyPicture
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.Box
 import app.materialbox.ui.ProfilePickerTrigger
-import app.materialbox.ui.ProfileAvatar
 import app.materialbox.ui.KeepLight
 import app.materialbox.common.attempt
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -334,16 +331,14 @@ enum class SettingsCategory(val title: String, val summary: String, val icon: Im
     ABOUT("About & updates", "Version and app updates", Icons.Rounded.Info),
 }
 
-/** Who's watching, at the top of Settings. Tapping it asks again. */
+/** Who's watching, at the top of Settings. Tapping it asks again, and holding it shows the other apps. */
 @Composable
 private fun Watching() {
-    val sync = LocalAppContainer.current.sync
-    val account by sync.state.collectAsStateWithLifecycle()
-    val profiles by sync.cachedProfiles.collectAsStateWithLifecycle(initialValue = emptyList())
-    val me = profiles.firstOrNull { it.id == account.profileId } ?: return
-    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Switch profile", role = Role.Button) { ProfilePickerTrigger.request() }.semantics { contentDescription = me.name }) {
-        ProfileAvatar(me, 48.dp)
-    }
+    val container = LocalAppContainer.current
+    val account by container.sync.state.collectAsStateWithLifecycle()
+    val profiles by container.sync.cachedProfiles.collectAsStateWithLifecycle(initialValue = emptyList())
+    val me = profiles.firstOrNull { it.id == account.profileId }
+    FamilyPicture(container.family, me?.name, me?.color ?: 0, me?.avatar, onTap = if (me == null) null else ProfilePickerTrigger::request, "Switch profile".takeIf { me != null }, familySheet)
 }
 
 /** No boxes, only words on the page's colour, and what each is set to. */

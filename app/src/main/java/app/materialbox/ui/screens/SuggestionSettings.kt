@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.common.FamilyKeyButton
 import app.materialbox.data.ai.modelSections
 import app.materialbox.data.ai.SuggestionsRepository
 import androidx.compose.foundation.clickable
@@ -146,6 +147,7 @@ private fun KeyRow(hasKey: Boolean) {
                 // A TV has no browser to open it in.
                 modifier = if (isTv) Modifier else Modifier.clickable { uriHandler.openUri(SuggestionsRepository.KEYS_URL) },
             )
+            if (!isTv) FamilyKeyButton(LocalAppContainer.current.family, suggestions::saveKey)
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     }

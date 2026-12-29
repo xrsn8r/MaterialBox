@@ -1,5 +1,10 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.ContinueWithAccount
+import app.materialbox.common.ProfilePicture
+import app.materialbox.common.ProfileCharacters
+import app.materialbox.common.ProfileLookPicker
+import app.materialbox.common.PROFILE_COLORS
 import app.materialbox.ui.PasskeySetup
 import app.materialbox.ui.PasskeySetupDialogs
 import app.materialbox.ui.rememberPasskeyDevice
@@ -23,11 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.mutableLongStateOf
 import app.materialbox.ui.GlassSheet
-import app.materialbox.ui.PROFILE_COLORS
 import app.materialbox.ui.ProfileAvatar
-import app.materialbox.ui.ProfileCharacters
-import app.materialbox.ui.ProfileLookPicker
-import app.materialbox.ui.ProfilePicture
 import app.materialbox.common.attempt
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.rounded.Lock
@@ -88,7 +89,10 @@ fun AccountSettings() {
     var choosing by remember { mutableStateOf<List<SyncProfile>?>(null) }
 
     if (!state.signedIn) {
-        SignInForm(onProfiles = { if (it.size > 1) choosing = it })
+        Column {
+            if (!container.isTv) ContinueWithAccount()
+            SignInForm(onProfiles = { if (it.size > 1) choosing = it })
+        }
     } else {
         var profiles by remember { mutableStateOf<List<SyncProfile>>(emptyList()) }
         var devices by remember { mutableStateOf<List<SyncDevice>>(emptyList()) }

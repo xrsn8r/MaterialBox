@@ -1,5 +1,19 @@
 package app.materialbox.ui
 
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.isDialog
+import app.materialbox.common.Family
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.Robolectric
+import android.os.Bundle
+import android.net.Uri
+import android.content.pm.SigningInfo
+import android.content.pm.Signature
+import android.content.pm.PackageInfo
+import android.content.pm.ApplicationInfo
+import android.content.ContentValues
+import android.content.ContentProvider
 import app.materialbox.common.LocalSheetBackdrop
 import app.materialbox.common.SheetBackdrop
 import app.materialbox.common.pureBlack
@@ -197,5 +211,53 @@ class PhoneLookTest {
     private companion object {
         const val MANIFEST = """{"id":"t","name":"Test","version":"1.0.0","resources":["catalog","meta","stream"],"types":["series"],"idPrefixes":["tt"],
             "catalogs":[{"type":"series","id":"top","name":"Popular","genres":["Drama","Mystery","Fantasy","Horror","Action","Romance","Sci-Fi","Animation"],"extra":[{"name":"search"},{"name":"genre","options":["Drama","Mystery","Fantasy","Horror","Action","Romance","Sci-Fi","Animation"]}]}]}"""
+    }
+
+    /** Puts MB Music on the phone, signed in to nothing I can reach. */
+    private fun withMusic() {
+        for (id in listOf(app.packageName, "app.materialbox.music")) shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+            packageName = id; applicationInfo = ApplicationInfo().apply { packageName = id }
+            signingInfo = SigningInfo(1, listOf(Signature(byteArrayOf(7))), null, null); @Suppress("DEPRECATION") signatures = arrayOf(Signature(byteArrayOf(7)))
+        })
+        Robolectric.buildContentProvider(MusicApp::class.java).create("app.materialbox.music.family")
+    }
+    class MusicApp : ContentProvider() {
+        override fun call(method: String, arg: String?, extras: Bundle?) =
+            if (method == Family.ACCOUNT) Bundle().apply { putString("server", "http://127.0.0.1:1"); putString("profile", "me"); putString("name", "Alex"); putLong("color", 0xFF2563EB); putString("avatar", "fox"); putBoolean("aiKey", true) } else null
+        override fun onCreate() = true
+        override fun query(uri: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
+        override fun getType(uri: Uri) = null
+        override fun insert(uri: Uri, values: ContentValues?) = null
+        override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<String>?) = 0
+    }
+    private fun sheet(name: String) = System.getenv("MB_SHOTS")?.let { dir ->
+        val bmp = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
+        File(dir, "p-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** The offer to continue, the way to MB Music from Settings, and a title's soundtrack. */
+    @Test fun withMusicNextToIt() {
+        withMusic(); show(ThemeMode.DARK, false)
+        until(hasText("Continue as Alex?")); pass(); sheet("family-offer")
+        compose.onNodeWithText("Not now").performClick(); pass()
+        compose.onNodeWithText("Continue as Alex?").assertDoesNotExist()
+        // The next one had to wait for it.
+        until(hasText("Keep playback and downloads running")); compose.onNodeWithText("Not now").performClick(); pass()
+        compose.onNodeWithContentDescription("Settings").performClick(); pass(); shot("family-settings")
+        compose.onNodeWithContentDescription("Your apps").performClick(); pass(); until(hasText("You're here")); sheet("family-apps")
+        compose.onNodeWithText("MB Music").performClick(); pass()
+        shadowOf(app).nextStartedActivity.let { assertEquals("app.materialbox.music", it.component?.packageName) }
+        compose.onNodeWithContentDescription("Home").performClick(); pass()
+        // Every title has this text, and the addon calls all of them Paper Crown.
+        if (compose.onAllNodes(hasContentDescription("Show Paper Crown")).fetchSemanticsNodes().isNotEmpty()) { compose.onNodeWithContentDescription("Show Paper Crown").performClick(); pass() }
+        until(hasContentDescription("Continue Paper Crown"))
+        compose.onNodeWithText("Two sisters", substring = true).performClick(); pass()
+        until(hasContentDescription("Soundtrack")); shot("family-title")
+        compose.onNodeWithContentDescription("Soundtrack").performClick(); pass()
+        shadowOf(app).nextStartedActivity.let {
+            assertEquals(Family.OPEN, it.action); assertEquals("Paper Crown", it.getStringExtra(Family.TITLE)); assertTrue(it.getBooleanExtra(Family.SHOW, false))
+            assertTrue(it.getStringExtra(Family.ITEM), "tt1" in it.getStringExtra(Family.ITEM)!!)
+        }
     }
 }

@@ -47,6 +47,8 @@ Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a solid 
 - **Settings:** plain rows that say what they're set to. Use `SettingSwitch`, `SettingChoice` and `SettingNote`.
 - **Player:** controls at the bottom like the TV's. Opening the episodes moves the picture aside instead of covering it.
 
+Sheets that open by themselves take turns (`Turns`): never two at once.
+
 ## The app icon
 White, with one simple shape filled with a soft haze and a white symbol in it. MaterialBox is a green square,
 MB Music a violet circle and MB Tube a red screen.

@@ -190,7 +190,7 @@ class DesktopTest {
         val scene = androidx.compose.ui.ImageComposeScene(1360, 860) {
             app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface {
-                    app.materialbox.ui.ProfileHaze(listOf(androidx.compose.ui.graphics.Color(profile.color)))
+                    app.materialbox.common.ProfileHaze(listOf(androidx.compose.ui.graphics.Color(profile.color)))
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), androidx.compose.ui.Alignment.Center) {
                         app.materialbox.desktop.ui.PinPage(profile, isCurrent = true, check = {
                             tried += it
@@ -455,7 +455,7 @@ class DesktopTest {
     @Test fun charactersMatchTheWebPages() {
         val js = java.io.File("../server/src/main/resources/web/characters.js").readText()
         val web = Json.parseToJsonElement("[" + js.substringAfter("CHARACTERS = [").substringBefore("\n];") + "]").jsonArray.map { it.jsonObject }
-        val apps = app.materialbox.ui.ProfileCharacters.all
+        val apps = app.materialbox.common.ProfileCharacters.all
         assertEquals(apps.map { it.id to it.name }, web.map { it["id"]!!.jsonPrimitive.content to it["name"]!!.jsonPrimitive.content })
         apps.zip(web).forEach { (a, w) ->
             assertEquals(a.shapes.map { Triple(it.tone.toString(), it.path, it.width) }, w["shapes"]!!.jsonArray.map { s -> s.jsonArray.let { Triple(it[0].jsonPrimitive.content, it[1].jsonPrimitive.content, it[2].jsonPrimitive.content.toFloat()) } }, a.id)
@@ -463,7 +463,7 @@ class DesktopTest {
         // The server only keeps short plain names.
         assertTrue(apps.all { it.id.matches(Regex("[a-z]{1,20}")) } && apps.map { it.id }.toSet().size == apps.size)
         val colors = java.io.File("../server/src/main/resources/web/app.js").readText().substringAfter("const COLORS = [").substringBefore("]").split(",").map { it.trim().removePrefix("0x").toLong(16) }
-        assertEquals(app.materialbox.ui.PROFILE_COLORS, colors)
+        assertEquals(app.materialbox.common.PROFILE_COLORS, colors)
     }
 
     /** The characters to choose from. */
@@ -471,7 +471,7 @@ class DesktopTest {
         val scene = androidx.compose.ui.ImageComposeScene(460, 560) {
             app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface {
-                    app.materialbox.ui.ProfileLookPicker("Alex", 0xFF2563EB, "ninja", {}, {}, androidx.compose.ui.Modifier.padding(30.dp))
+                    app.materialbox.common.ProfileLookPicker("Alex", 0xFF2563EB, "ninja", {}, {}, androidx.compose.ui.Modifier.padding(30.dp))
                 }
             }
         }

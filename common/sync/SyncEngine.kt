@@ -163,6 +163,21 @@ open class SyncEngine(private val space: SyncSpace, http: OkHttpClient, private 
         request(0)
     }
 
+    /** Signs in with a [code] from another of my apps on this device, as the [profile] that's open there. A locked one needs its [pin]. */
+    suspend fun joinWithCode(address: String, code: String, profile: String, pin: String) {
+        awaitCode(claimCode(address, code))
+        if (kept.profile != null) return
+        val same = profiles().firstOrNull { it.id == profile } ?: return
+        attempt { choose(same, pin) }.onFailure { signOut(); throw it }
+    }
+
+    /** Its name and picture may have been changed elsewhere. */
+    suspend fun refreshProfile() {
+        val before = kept.profile ?: return
+        val now = profiles().firstOrNull { it.id == before.id } ?: return
+        if (now != before) lock.withLock { if (kept.profile == before) keep(kept.copy(profile = now)) }
+    }
+
     /** Signs this device out. Everything stays, here and on the server. */
     suspend fun signOut() {
         // Finished, not just told to stop: signing in again right away has to start a new sync.

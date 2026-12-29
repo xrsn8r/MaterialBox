@@ -39,6 +39,9 @@ class LibraryRepository(private val store: PrefStore, private val json: Json) {
     /** Titles removed from Continue watching. */
     val continueHidden: Flow<Set<String>> = store.value(hiddenKey).map { it.orEmpty() }
 
+    /** Everything you've watched or saved for later, as it was then. */
+    suspend fun known(): List<MediaItem> = watchlist.first() + history.first().map { it.item } + log.first().map { it.item }
+
     /**
      * Saves progress. Returns true the first time this video passes [WATCHED_AT] (so the caller
      * can sync it as watched once).

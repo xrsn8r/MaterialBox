@@ -1,15 +1,15 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.common.ProfilePicture
+import app.materialbox.common.ProfileLookPicker
+import app.materialbox.common.ProfileHaze
 import app.materialbox.common.pureBlack
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import app.materialbox.ui.ProfileHaze
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
-import app.materialbox.ui.ProfileLookPicker
-import app.materialbox.ui.ProfilePicture
 import app.materialbox.common.attempt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState

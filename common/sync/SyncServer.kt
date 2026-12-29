@@ -14,7 +14,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
-@Serializable data class Profile(val id: String, val name: String, val color: Long = 0, val locked: Boolean = false)
+@Serializable data class Profile(val id: String, val name: String, val color: Long = 0, val locked: Boolean = false, /** The character on its picture. */ val avatar: String? = null)
 @Serializable internal data class Remote(val kind: String, val key: String, val value: String? = null, val updatedAt: Long, val deleted: Boolean = false)
 @Serializable internal data class SyncBody(val profile: String, val since: Long, val changes: List<Remote>)
 @Serializable internal data class SyncReply(val seq: Long, val changes: List<Remote>, val more: Boolean)

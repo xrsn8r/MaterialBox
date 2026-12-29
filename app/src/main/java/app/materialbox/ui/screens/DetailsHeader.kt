@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Tune
 import app.materialbox.ui.veil
 import app.materialbox.ui.glassTint
@@ -125,6 +126,8 @@ internal fun DetailsActions(
     onChooseStream: ((EpisodeItem) -> Unit)?,
     onPlayOnTv: ((EpisodeItem) -> Unit)?,
     modifier: Modifier = Modifier,
+    /** Its music in MB Music, when that's on this phone. */
+    onSoundtrack: (() -> Unit)? = null,
 ) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (target != null) MainButton(target.label, { onPlay(target.episode) }, Modifier.weight(1f, fill = false), Icons.Rounded.PlayArrow)
@@ -134,6 +137,7 @@ internal fun DetailsActions(
         )
         if (target != null && onChooseStream != null) RoundButton(Icons.Rounded.Tune, "Choose quality", { onChooseStream(target.episode) })
         if (target != null && onPlayOnTv != null) RoundButton(Icons.Rounded.Tv, "Play on TV", { onPlayOnTv(target.episode) })
+        if (onSoundtrack != null) RoundButton(Icons.Rounded.MusicNote, "Soundtrack", onSoundtrack)
     }
 }
 

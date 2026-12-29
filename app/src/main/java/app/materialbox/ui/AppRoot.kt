@@ -78,6 +78,7 @@ import app.materialbox.player.PlayerScreen
 import app.materialbox.ui.screens.DetailsScreen
 import app.materialbox.ui.screens.HomeScreen
 import app.materialbox.ui.screens.LibraryScreen
+import app.materialbox.ui.screens.SearchOnOpen
 import app.materialbox.ui.screens.SearchScreen
 import app.materialbox.ui.screens.SettingsScreen
 import kotlinx.coroutines.launch
@@ -128,6 +129,8 @@ fun AppRoot(
     onPendingAddonHandled: () -> Unit,
     pendingOpen: MediaItem? = null,
     onPendingOpenHandled: () -> Unit = {},
+    pendingSearch: String? = null,
+    onPendingSearchHandled: () -> Unit = {},
 ) {
     val light = remember { PageLight() }
     FollowTitle(light)
@@ -138,7 +141,7 @@ fun AppRoot(
         seed = light.seed
     }
     CompositionLocalProvider(LocalPageLight provides light) {
-        ArtworkTheme(seed) { AppContent(light, pendingAddon, onPendingAddonHandled, pendingOpen, onPendingOpenHandled) }
+        ArtworkTheme(seed) { AppContent(light, pendingAddon, onPendingAddonHandled, pendingOpen, onPendingOpenHandled, pendingSearch, onPendingSearchHandled) }
     }
 }
 
@@ -152,6 +155,8 @@ private fun AppContent(
     onPendingAddonHandled: () -> Unit,
     pendingOpen: MediaItem?,
     onPendingOpenHandled: () -> Unit,
+    pendingSearch: String?,
+    onPendingSearchHandled: () -> Unit,
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -324,6 +329,13 @@ private fun AppContent(
         nav.navigate(DetailsRoute.of(item)) { launchSingleTop = true }
         onPendingOpenHandled()
     }
+
+    LaunchedEffect(pendingSearch) {
+        SearchOnOpen.text = pendingSearch ?: return@LaunchedEffect
+        openTab(SearchRoute)
+        onPendingSearchHandled()
+    }
+    if (!container.isTv) OfferAccount()
 
     if (pendingAddon != null) {
         AlertDialog(

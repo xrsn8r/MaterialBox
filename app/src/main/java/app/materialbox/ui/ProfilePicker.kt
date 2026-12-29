@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import app.materialbox.common.ProfilePicture
+import app.materialbox.common.ProfileHaze
 import app.materialbox.common.pureBlack
 import kotlin.math.roundToInt
 import kotlin.math.absoluteValue

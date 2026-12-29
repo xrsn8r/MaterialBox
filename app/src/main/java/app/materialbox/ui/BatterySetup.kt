@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,7 +102,9 @@ internal fun BatteryTip() {
         delay(2_500)
         open = !Battery.tipSeen(context) && Battery.status(context) != Battery.Status.UNRESTRICTED
     }
-    if (!open) return
+    val shown = open && !Turns.account
+    DisposableEffect(shown) { Turns.battery = shown; onDispose { Turns.battery = false } }
+    if (!shown) return
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun close() { Battery.markTipSeen(context); open = false }
     GlassSheet(onDismissRequest = ::close, sheetState = sheet) {

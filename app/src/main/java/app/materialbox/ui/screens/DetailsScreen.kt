@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import kotlinx.serialization.json.Json
+import app.materialbox.common.FamilyApp
+import app.materialbox.common.Family
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
@@ -182,6 +185,7 @@ fun DetailsScreen(
         }
     }
     val art = rememberTmdbArt(initial)
+    val music = remember { container.family.has(FamilyApp.MUSIC) }
     val backdrop = ready?.background ?: initial.background ?: art?.backdrop ?: initial.poster
     LitBy(initial)
     val seed = rememberArtworkSeed(initial.colourSource ?: backdrop)
@@ -213,6 +217,7 @@ fun DetailsScreen(
                         onEpisode = { startEpisode(s.data, it) },
                         onChooseStream = if (streamPrefs.oneTap) { ep -> startEpisode(s.data, ep, manual = true) } else null,
                         onPlayOnTv = if (tvs.isNotEmpty()) { ep -> if (tvs.size == 1) sendToTv(tvs.first(), s.data.item, ep) else playOnPick = s.data.item to ep } else null,
+                        onSoundtrack = if (music) { { container.family.open(FamilyApp.MUSIC) { asSoundtrackOf(s.data) } } } else null,
                         ratings = ratings,
                         onRelated = { title ->
                             scope.launch {
@@ -312,6 +317,12 @@ internal fun TitleTop(item: MediaItem, backdrop: String?, logo: String?, lit: Li
     }
 }
 
+/** Asks MB Music for the music of [details], and lets it find the way back. */
+internal fun Intent.asSoundtrackOf(details: Details) {
+    putExtra(Family.TITLE, details.item.title); putExtra(Family.SHOW, details.movie == null)
+    putExtra(Family.ITEM, Json.encodeToString(MediaItem.serializer(), details.item.copy(description = null)))
+}
+
 /** Lets a Play button on another page open a title and start it. */
 object PlayOnOpen {
     private var id: String? = null
@@ -345,6 +356,7 @@ internal fun DetailsContent(
     onChooseStream: ((EpisodeItem) -> Unit)? = null,
     /** Shown when a TV is online: plays this episode there instead. */
     onPlayOnTv: ((EpisodeItem) -> Unit)? = null,
+    onSoundtrack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var seasonIndex by rememberSaveable(details.item.id) {
@@ -398,6 +410,7 @@ internal fun DetailsContent(
                 onChooseStream = onChooseStream,
                 onPlayOnTv = onPlayOnTv,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(top = 18.dp),
+                onSoundtrack = onSoundtrack,
             )
         }
 

@@ -1,5 +1,9 @@
 package app.materialbox
 
+import app.materialbox.data.ai.TitleMatch
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import app.materialbox.common.Family
 import androidx.compose.runtime.remember
 import app.materialbox.common.SheetBackdrop
 import app.materialbox.common.LocalSheetBackdrop
@@ -31,6 +35,7 @@ class MainActivity : ComponentActivity() {
     /** stremio:// link waiting for the user to confirm installing it. */
     private val pendingAddon = mutableStateOf<String?>(null)
     private val pendingOpen = mutableStateOf<MediaItem?>(null)
+    private val pendingSearch = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(0, 0))
@@ -70,6 +75,8 @@ class MainActivity : ComponentActivity() {
                         onPendingAddonHandled = { pendingAddon.value = null },
                         pendingOpen = pendingOpen.value,
                         onPendingOpenHandled = { pendingOpen.value = null },
+                        pendingSearch = pendingSearch.value,
+                        onPendingSearchHandled = { pendingSearch.value = null },
                     )
                 }
             }
@@ -107,6 +114,18 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    /** A film or show MB Music has the soundtrack of: its page when it's known which one it is, or else a search for it. */
+    private fun openFromMusic(intent: Intent) {
+        val container = (application as MaterialBoxApp).container
+        Family.text(intent, Family.ITEM, 20_000)?.let { raw -> runCatching { container.stremio.json.decodeFromString(MediaItem.serializer(), raw) }.getOrNull() }?.let { pendingOpen.value = it; return }
+        val title = Family.text(intent, Family.TITLE) ?: return
+        lifecycleScope.launch {
+            val name = TitleMatch.normalize(title)
+            val mine = container.library.known().filter { TitleMatch.normalize(it.title) == name }.distinctBy { it.id }
+            if (mine.size == 1) pendingOpen.value = mine.single() else pendingSearch.value = title
+        }
+    }
+
     private fun handleIntent(intent: Intent?) {
         // From the Continue watching widget: open that title's page.
         intent?.getStringExtra(ContinueWatchingWidget.EXTRA_OPEN_ITEM)?.let { raw ->
@@ -115,6 +134,7 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(ContinueWatchingWidget.EXTRA_OPEN_ITEM)
             return
         }
+        if (intent?.action == Family.OPEN) { openFromMusic(intent); return }
         val data = intent?.data ?: return
         if (data.scheme.equals("stremio", ignoreCase = true)) pendingAddon.value = data.toString()
     }

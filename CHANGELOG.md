@@ -3,6 +3,15 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.3.0: better together with MB Music
+
+- Set up once: if you're signed in to MB Music on the same phone, MaterialBox offers to continue with that account and profile. It works the other way round too. A profile with a PIN still asks for it.
+- Your OpenRouter key can come along, if you want it to.
+- Soundtracks: a film's or show's page has a new button that opens its music in MB Music.
+- Hold your profile picture in Settings to change apps. A tap still switches profiles.
+- Your picture is now also there when you're signed out, so the other app is always one tap away.
+- For all of this, MB Music needs to be 2.2.0 or later.
+
 ## 2.2.1: a quicker start
 
 - Opens a little sooner: only what the first page needs is started right away, and checking for updates and addon changes waits a moment.

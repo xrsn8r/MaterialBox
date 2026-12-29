@@ -1,4 +1,4 @@
-package app.materialbox.ui
+package app.materialbox.common
 
 /**
  * The little characters for profile pictures, drawn in the profile's own colour. The web pages have the same
