@@ -106,7 +106,7 @@ async function signIn(error = '', way) {
   nav.hidden = true;
   const now = ++visit;
   const deviceName = `Web · ${/Firefox/.test(navigator.userAgent) ? 'Firefox' : /Edg\//.test(navigator.userAgent) ? 'Edge' : /Chrome/.test(navigator.userAgent) ? 'Chrome' : 'Safari'}`;
-  const gate = (...content) => page.replaceChildren(el('section', { class: 'gate' }, img('icon.svg', 'logo'), el('h1', { text: 'MaterialBox' }), ...content));
+  const gate = (...content) => page.replaceChildren(el('section', { class: 'gate' }, img('../icon.svg', 'logo'), el('h1', { text: 'MaterialBox' }), ...content));
   gate(el('div', { class: 'spinner' }));
   let ways;
   try { ways = await api('GET', '/auth'); } catch (e) { if (now === visit) gate(el('p', { class: 'error', text: e.message }), pill('Try again', () => signIn())); return; }

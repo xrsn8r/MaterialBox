@@ -86,7 +86,7 @@ Requires JDK 21 and the Android SDK with platform `android-37.2`.
 ```
 
 The debug APK installs alongside release builds (`app.materialbox.debug`). See [RELEASING.md](RELEASING.md) for signed
-releases, [desktop/README.md](desktop/README.md) for the Windows app and [server/README.md](server/README.md) for the
+releases, [common/README.md](common/README.md) for the code MB Music and MB Tube use too, [desktop/README.md](desktop/README.md) for the Windows app and [server/README.md](server/README.md) for the
 sync server. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Versions

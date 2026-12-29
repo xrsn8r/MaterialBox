@@ -56,7 +56,7 @@ export const argb = (n) => '#' + (Number(n) & 0xffffff).toString(16).padStart(6,
 
 /** An image that simply isn't there when it fails to load. */
 export function img(src, cls, alt = '') {
-  if (!src || !/^(https?:|icon\.svg)/.test(src)) return null;
+  if (!src || !(src === '../icon.svg' || /^https?:/.test(src))) return null;
   const i = el('img', { class: cls, src: src.replace(/^http:/, 'https:'), alt, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
   i.addEventListener('error', () => i.remove());
   return i;

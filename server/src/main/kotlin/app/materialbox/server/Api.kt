@@ -86,7 +86,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class RecoveryCodeList(val codes: List<String>)
 @Serializable data class ConfirmCode(val code: String)
 
-const val SERVER_VERSION = "1.20.0"
+const val SERVER_VERSION = "1.20.1"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {

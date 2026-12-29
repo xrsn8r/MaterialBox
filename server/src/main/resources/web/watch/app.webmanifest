@@ -1,1 +1,6 @@
-{ "name": "MaterialBox", "short_name": "MaterialBox", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#121016", "theme_color": "#121016", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+{ "name": "MaterialBox", "short_name": "MaterialBox", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#121016", "theme_color": "#121016", "icons": [
+  { "src": "../icon-192.png?v=2", "sizes": "192x192", "type": "image/png" },
+  { "src": "../icon-512.png?v=2", "sizes": "512x512", "type": "image/png" },
+  { "src": "../icon-full-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+  { "src": "../icon.svg?v=2", "sizes": "any", "type": "image/svg+xml" }
+] }

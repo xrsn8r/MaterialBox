@@ -60,6 +60,15 @@ class WatchTest {
         } finally { site.stop(0); store.close(); dir.deleteRecursively() }
     }
 
+    /** Every icon the pages and the installed web app ask for is there. */
+    @Test fun theIconsArePartOfThePages() = withSite(false) { client, _, _ ->
+        val asked = listOf("/", "/watch/", "/watch/app.webmanifest").flatMap { page ->
+            Regex("\"([^\"]*icon[^\"]*\\.(?:png|svg)[^\"]*)\"").findAll(client.get(page).bodyAsText()).map { (if (page == "/") "/" else "/watch/") + it.groupValues[1] }
+        }
+        assertEquals(10, asked.size)
+        (asked + "/favicon.ico").forEach { assertEquals(200, client.get(it.replace("/watch/../", "/")).status.value, it) }
+    }
+
     @Test fun webAppHasItsOwnRulesAndTheManagePageStaysStrict() = withSite(false) { client, _, _ ->
         val page = client.get("/watch/")
         assertTrue(page.bodyAsText().contains("main.js"))

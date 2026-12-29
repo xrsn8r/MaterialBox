@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.2.1: a quicker start
+
+- Opens a little sooner: only what the first page needs is started right away, and checking for updates and addon changes waits a moment.
+- Swipes over the video count what your finger moved as it lifted, so quick flicks always work.
+- The code MaterialBox shares with MB Music and MB Tube now lives in one place, so a fix reaches all three.
+- Server 1.20.1: the web pages have the new icon in browser tabs, shortcuts and on the home screen, also where an old one was remembered.
+
 ## 2.2.0: the Windows app, made over
 
 - The Windows app now looks like the TV app: each page takes the colour of the title you're on, with its picture behind it.
