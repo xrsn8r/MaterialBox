@@ -1,14 +1,24 @@
 package app.materialbox.common
 
+import android.app.SearchManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaController
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
@@ -17,6 +27,7 @@ import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import androidx.media3.session.SessionToken
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -76,6 +87,23 @@ private fun item(id: CarId, title: String, subtitle: String?, cover: Uri?, plays
     MediaMetadata.Builder().setTitle(title).setSubtitle(subtitle).setArtworkUri(cover).setIsPlayable(plays).setIsBrowsable(!plays).setExtras(extras).build(),
 ).build()
 
+/** "Play … on …", said to the phone's assistant, which opens the app with it. [service] answers it as if a car had asked. True if [intent] was that. */
+@OptIn(UnstableApi::class)
+fun askedByVoice(context: Context, intent: Intent, service: Class<out MediaLibraryService>): Boolean {
+    if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return false
+    val app = context.applicationContext
+    val words = intent.getStringExtra(SearchManager.QUERY).orEmpty()
+    val coming = MediaController.Builder(app, SessionToken(app, ComponentName(app, service))).buildAsync()
+    coming.addListener({
+        runCatching { coming.get() }.getOrNull()?.run {
+            setMediaItem(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(words).build()).build()); prepare(); play()
+            // Finding it can take a moment, and the service has to stay for that.
+            Handler(Looper.getMainLooper()).postDelayed({ release() }, 30_000)
+        }
+    }, ContextCompat.getMainExecutor(app))
+    return true
+}
+
 /**
  * Lets Android Auto and Assistant browse [shelves]. Other apps get what media3 gives them, but not what you have.
  * [commands] are the app's own buttons beside play, and what they do.
@@ -104,15 +132,15 @@ open class CarCallback(private val scope: CoroutineScope, private val shelves: C
         answer(session, browser) { LibraryResult.ofItem(carFolder(CarId.ROOT, "Home"), LibraryParams.Builder().setExtras(Bundle().apply { putBoolean(SEARCH, true) }).build()) }
 
     override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?) =
-        answer(session, browser) { CarId.parse(parentId)?.let { shelves.shelf(it) }?.let { LibraryResult.ofItemList(it.page(page, pageSize), params) } ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE) }
+        answer(session, browser) { CarId.parse(parentId)?.let { shelves.shelf(it) }?.let { LibraryResult.ofItemList(it.page(page, pageSize), params) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE) }
 
     override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String) = answer(session, browser) {
         val id = CarId.parse(mediaId)
         when {
-            id == null || id.item != null -> LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            id == null || id.item != null -> LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
             // The name isn't shown anywhere: this is only asked before following a shelf's changes.
             shelves.shelf(id) != null -> LibraryResult.ofItem(carFolder(id, id.what.ifEmpty { id.kind }), null)
-            else -> LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+            else -> LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
         }
     }
 
@@ -137,7 +165,7 @@ open class CarCallback(private val scope: CoroutineScope, private val shelves: C
         later { shelves.last(session.player) ?: throw UnsupportedOperationException("Nothing to go on with") }
 
     private fun <T : Any> answer(session: MediaSession, who: MediaSession.ControllerInfo, block: suspend () -> LibraryResult<T>): ListenableFuture<LibraryResult<T>> =
-        later { if (mayLook(session, who)) block() else LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED) }
+        later { if (mayLook(session, who)) block() else LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED) }
 
     protected fun <T> later(block: suspend () -> T): ListenableFuture<T> = SettableFuture.create<T>().also { f ->
         scope.launch { try { f.set(block()) } catch (e: CancellationException) { f.cancel(false); throw e } catch (e: Exception) { f.setException(e) } }
