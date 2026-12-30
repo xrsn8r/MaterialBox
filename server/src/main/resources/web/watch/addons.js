@@ -48,13 +48,17 @@ function cached(url) {
 export async function forget() { memory.clear(); manifests.clear(); found.clear(); await self.caches?.delete(STORE).catch(() => {}); }
 self.caches?.open(STORE).then(async (s) => { for (const k of await s.keys()) { const r = await s.match(k); if (Date.now() - +r?.headers.get('x-at') > KEEP) s.delete(k); } }).catch(() => {});
 
+/** The addons that answer. Throws when there are some and none does, so a lost connection isn't taken for "nothing found". */
 export async function installed() {
+  let trouble;
   const list = await Promise.all(library.addonUrls.map(async (url) => {
     if (!manifests.has(url)) manifests.set(url, cached(url).then((m) => ({ url, base: url.replace(/\/manifest\.json$/, ''), m })));
-    return manifests.get(url).catch(() => { manifests.delete(url); return null; });
+    return manifests.get(url).catch((e) => { manifests.delete(url); trouble = e; return null; });
   }));
+  if (trouble && !list.some(Boolean)) throw silent(trouble);
   return list.filter(Boolean);
 }
+const silent = (e) => (e instanceof Refused ? e : new Error("Your addons don't answer. Check your connection, or try again in a minute."));
 
 function resource({ m }, name) {
   for (const r of m.resources || []) {
@@ -86,14 +90,21 @@ function rowTitle(addon, cat, count) {
   return count > 1 ? `${base} (${addon.m.name})` : base;
 }
 
-async function row(addon, cat, count, extra) {
+/** Null without titles; when it couldn't be asked, too, unless [failed] takes the reason. */
+async function row(addon, cat, count, extra, failed) {
   const part = extra ? '/' + Object.entries(extra).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&') : '';
   try {
     const r = await cached(`${addon.base}/catalog/${encodeURIComponent(cat.type)}/${encodeURIComponent(cat.id)}${part}.json`);
     const seen = new Set();
     const items = (r.metas || []).filter((x) => x?.id && !seen.has(x.id) && seen.add(x.id)).map(toItem);
     return items.length ? { title: rowTitle(addon, cat, count), key: `${addon.url}|${cat.type}|${cat.id}`, items } : null;
-  } catch { return null; }
+  } catch (e) { failed?.push(e); return null; }
+}
+/** Rows with something in them. Throws when every single one failed. */
+async function rowsOf(asks, count) {
+  const failed = [], rows = await Promise.all(asks.map(([a, c, extra]) => row(a, c, count, extra, failed)));
+  if (failed.length && failed.length === asks.length) throw silent(failed[0]);
+  return rows.filter(Boolean);
 }
 
 /** Home's rows in the profile's order, without hidden ones. Each is a promise, so they show as they arrive. */
@@ -142,11 +153,10 @@ export async function genres(limit = 24) {
 }
 export async function browse(genre) {
   const all = await installed();
-  const rows = await Promise.all(catalogs(all).map(([a, c]) => {
+  return rowsOf(catalogs(all).flatMap(([a, c]) => {
     const option = genreOptions(c).find((o) => o.trim().toLowerCase() === genre.toLowerCase());
-    return option && row(a, c, all.length, { genre: option });
-  }));
-  return rows.filter(Boolean);
+    return option ? [[a, c, { genre: option }]] : [];
+  }), all.length);
 }
 
 /** A row that says it's a chart, and is long enough for one, gets numbers. */
@@ -160,18 +170,19 @@ export function best(items, query) {
 
 export async function search(query) {
   const all = await installed();
-  const rows = await Promise.all(all.flatMap((a) => (resource(a, 'catalog') ? (a.m.catalogs || []).filter(searchable).map((c) => row(a, c, all.length, { search: query })) : [])));
-  return rows.filter(Boolean);
+  return rowsOf(catalogs(all).filter(([, c]) => searchable(c)).map(([a, c]) => [a, c, { search: query }]), all.length);
 }
 
 export async function details(item) {
+  let trouble;
   for (const a of await installed()) {
     const r = resource(a, 'meta');
     if (!r || !okType(r, item.type) || !okPrefix(r, item.id)) continue;
-    const meta = await cached(`${a.base}/meta/${encodeURIComponent(item.type)}/${encodeURIComponent(item.id)}.json`).then((x) => x.meta, () => null);
+    const meta = await cached(`${a.base}/meta/${encodeURIComponent(item.type)}/${encodeURIComponent(item.id)}.json`).then((x) => x.meta, (e) => { trouble = e; return null; });
     if (meta) return toDetails(item, meta);
   }
   if (item.kind === 'MOVIE') return { item, streamType: 'movie', genres: [], seasons: [], cast: [], movie: { videoId: item.id, season: 0, number: 1, title: item.title, imdbVideoId: item.id.startsWith('tt') ? item.id : undefined } };
+  if (trouble) throw silent(trouble);
   throw new Error(`None of your addons have episodes for ${item.title}.`);
 }
 

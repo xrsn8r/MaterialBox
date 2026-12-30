@@ -375,7 +375,7 @@ object TmdbMapping {
     /** A collection's films, released ones in release order, upcoming ones last. */
     fun collectionParts(parts: List<TmdbRepository.TmdbTitle>): List<RelatedTitle> =
         parts.sortedWith(compareBy({ it.releaseDate.isNullOrBlank() }, { it.releaseDate }))
-            .mapNotNull { toRelated(it, defaultMovie = true) }
+            .mapNotNull { toRelated(it, defaultMovie = true) }.distinctBy { it.tmdbId }
 
     private const val ANIMATION_GENRE = 16
 
@@ -423,7 +423,7 @@ object TmdbMapping {
             r.revenue.takeIf { it > 0 }?.let { add("Revenue" to money(it)) }
         }
         return ExtraInfo(
-            similar = r.recommendations?.results.orEmpty().mapNotNull { toRelated(it, isMovie) }.take(20),
+            similar = r.recommendations?.results.orEmpty().mapNotNull { toRelated(it, isMovie) }.distinctBy { it.tmdbId }.take(20),
             tagline = r.tagline?.takeIf { it.isNotBlank() },
             overview = r.overview?.takeIf { it.isNotBlank() },
             certification = certification,
@@ -433,7 +433,7 @@ object TmdbMapping {
             writers = writers,
             cast = r.credits?.cast.orEmpty().sortedBy { it.order ?: Int.MAX_VALUE }.take(20).map {
                 Person(it.name, it.character?.takeIf { c -> c.isNotBlank() }, it.profilePath?.let { p -> IMAGE_BASE + "w185" + p })
-            },
+            }.distinctBy { it.name to it.role },
             companies = (if (isMovie) r.companies else r.networks + r.companies)
                 .distinctBy { it.name }
                 .take(8)

@@ -138,7 +138,10 @@ export async function homePage(live, notice) {
   };
   own();
   here.redraw = own;
-  const rows = await addons.homeRows();
+  let rows;
+  // What you were watching stays on the page.
+  try { rows = await addons.homeRows(); }
+  catch (e) { if (live()) rest.replaceChildren(message("Couldn't load your catalogs", e.message, retry())); return; }
   if (!live()) return;
   const slots = rows.map(() => el('div', { class: 'slot' }));
   rest.replaceChildren(...slots);
@@ -223,8 +226,10 @@ export async function searchPage(query, live) {
     title.hidden = q.length >= 2;
     if (q.length < 2) { browse(); return; }
     results.replaceChildren(el('div', { class: 'spinner' }));
-    const rows = await addons.search(q).catch(() => []);
+    let trouble;
+    const rows = await addons.search(q).catch((e) => { trouble = e; return []; });
     if (mine !== latest || !live()) return;
+    if (trouble) { title.hidden = false; results.replaceChildren(message("Couldn't search", trouble.message, pill('Try again', () => { last = null; run(raw); }, { cls: 'filled' }))); return; }
     scrollTo(0, 0);
     if (!rows.length) { title.hidden = false; results.replaceChildren(message('Nothing found', `None of your addons have “${q}”.`)); return; }
     keepRecents([q, ...recents().filter((r) => !q.toLowerCase().startsWith(r.toLowerCase()))]);

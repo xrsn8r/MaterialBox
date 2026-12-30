@@ -154,8 +154,8 @@ internal fun ForYouPage(
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.padding(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
-            HorizontalPager(pager, Modifier.weight(1f), key = { picks[it].second.item.id }) { page ->
-                val (heading, pick) = picks[page]
+            HorizontalPager(pager, Modifier.weight(1f), key = { picks.getOrNull(it)?.second?.item?.id ?: it }) { page ->
+                val (heading, pick) = picks.getOrNull(page) ?: return@HorizontalPager
                 PickPage(
                     pick, heading.takeIf { page >= (saved.rows.firstOrNull()?.picks?.size ?: 0) }, pick.item.id in kept,
                     onOpen = { onOpen(pick.item) }, onPlay = { onPlay(pick.item) }, onKeep = { onKeep(pick.item, it) }, onDecline = { onDecline(pick.item) },

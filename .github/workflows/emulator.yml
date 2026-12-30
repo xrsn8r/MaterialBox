@@ -1,0 +1,59 @@
+name: Try the app
+
+# The minified app on a real Android, which finds what tests on a computer can't.
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android SDK platform 37.2
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Build the minified app
+        run: ./gradlew :app:assembleRelease -Pemulator
+
+      - name: Make a video to play
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null
+          ffmpeg -loglevel error -f lavfi -i testsrc=duration=400:size=640x360:rate=24 -f lavfi -i sine=duration=400 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -movflags +faststart video.mp4
+
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Walk through it, then tap at random
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 scripts/try-app.py app/build/outputs/apk/release/app-release.apk
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 7

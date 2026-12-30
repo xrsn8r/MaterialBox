@@ -69,6 +69,7 @@ class MpvController(
         }
 
         override fun event(eventId: Int) {
+            if (released) return
             when (eventId) {
                 MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
                     fileLoaded = true

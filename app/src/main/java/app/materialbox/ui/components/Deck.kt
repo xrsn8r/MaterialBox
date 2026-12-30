@@ -39,6 +39,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +121,8 @@ fun Deck(
 ) {
     if (cards.isEmpty()) return
     val pager = rememberPagerState { cards.size }
+    // The row below is laid out a moment later than the pager hears how many cards there are, so it always asks for the newest.
+    val newest by rememberUpdatedState(cards)
     val current = cards[pager.currentPage.coerceIn(cards.indices)]
     val settled = cards[pager.settledPage.coerceIn(cards.indices)]
     LitBy(current.item)
@@ -171,10 +174,10 @@ fun Deck(
                     pageSpacing = 14.dp,
                     // Room at the end, so the last card can get to the front too.
                     contentPadding = PaddingValues(start = Side, end = (maxWidth - CardWidth - Side).coerceAtLeast(Side), top = 12.dp, bottom = 12.dp),
-                    key = { cards[it].item.id },
+                    key = { newest.getOrNull(it)?.item?.id ?: it },
                 ) { i ->
                     val scope = rememberCoroutineScope()
-                    val card = cards[i]
+                    val card = newest.getOrNull(i) ?: return@HorizontalPager
                     val on = i == pager.currentPage
                     DeckCardView(
                         card, on, busy = busyId == card.item.id, near = { 1f - pager.away(i) },

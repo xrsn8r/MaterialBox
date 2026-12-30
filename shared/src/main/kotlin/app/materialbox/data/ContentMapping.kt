@@ -68,6 +68,8 @@ object ContentMapping {
 
         val seasons = if (isMovie) emptyList() else {
             videos
+                // Lists are drawn by these IDs, and an addon can send one twice.
+                .distinctBy { it.id }
                 .map { v ->
                     val imdb = when {
                         v.imdbId != null && v.imdbSeason != null && v.imdbEpisode != null ->

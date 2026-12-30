@@ -54,7 +54,8 @@ class MpvMouseTest {
             }
         }
         val wid = withTimeout(5_000) { VideoSurface.awaitHandle() }
-        val s = MpvSession(mpv, scope) { synchronized(actions) { actions += it } }
+        val picks = java.util.concurrent.CopyOnWriteArrayList<Pair<app.materialbox.player.TrackType, String?>>()
+        val s = MpvSession(mpv, scope, { synchronized(actions) { actions += it } }, { type, track -> picks += type to track?.id })
         VideoSurface.onKey = { k -> s.keypress(k) }
         VideoSurface.onInput = { cmd -> s.input(*cmd.toTypedArray()) }
         fun send(id: Int, x: Int, y: Int, button: Int = MouseEvent.NOBUTTON, clicks: Int = 1) = SwingUtilities.invokeAndWait {
@@ -77,6 +78,18 @@ class MpvMouseTest {
             click(640, 360)
             withTimeout(5_000) { while (s.state.value.paused) delay(50) }
             println("mpv mouse test: play/pause by click passed")
+            // The Subtitles menu: its third line is the second track. Needs a video with two.
+            withTimeout(5_000) { while (s.state.value.subtitle == null) delay(50) }
+            val first = s.state.value.subtitle!!.id
+            click(1077, 35); delay(400); click(1150, 139)
+            withTimeout(5_000) { while (s.state.value.subtitle?.id.let { it == null || it == first }) delay(50) }
+            click(1077, 35); delay(400); click(1150, 78)
+            withTimeout(5_000) { while (!s.state.value.subtitlesOff) delay(50) }
+            // The app hears of both, for the next episode.
+            withTimeout(5_000) { while (picks.size < 2) delay(50) }
+            assertEquals(app.materialbox.player.TrackType.SUBTITLE to null, picks.last())
+            assertTrue(picks.first().second != null && picks.first().second != first)
+            println("mpv mouse test: subtitles by click passed")
             // A double-click on open video asks the app for full screen.
             send(MouseEvent.MOUSE_MOVED, 300, 250); delay(400)
             for (n in 1..2) {

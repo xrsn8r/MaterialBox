@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.common.attempt
 import app.materialbox.common.FeedbackBubble
 import app.materialbox.common.scaledInsteadOfResized
 import app.materialbox.ui.screens.StreamPickerSheet
@@ -273,8 +274,7 @@ fun PlayerScreen(
         if (ep.videoId == request.videoId || loadingEpisode != null) return
         loadingEpisode = ep.videoId
         motion.scope.launch {
-            val next = PlaybackPlanner.forEpisode(container, request, details, ep)
-            loadingEpisode = null
+            val next = try { attempt { PlaybackPlanner.forEpisode(container, request, details, ep) }.getOrNull() } finally { loadingEpisode = null }
             if (next == null) {
                 ui.toast = "No stream found for episode ${ep.number}"
                 return@launch

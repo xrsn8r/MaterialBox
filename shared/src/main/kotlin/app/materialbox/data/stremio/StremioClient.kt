@@ -44,7 +44,7 @@ class StremioClient(private val http: OkHttpClient, private val cache: AddonCach
     suspend fun catalog(base: String, type: String, id: String, extra: Map<String, String> = emptyMap(), maxAge: Long = 0): List<StremioMetaPreview> {
         val extraPath = if (extra.isEmpty()) "" else "/" + extra.entries.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
         val pace = paces.getOrPut("$base|catalog") { Pace(burst = 6, everyMs = 220, now) }
-        return kept("$base/catalog/$type/$id$extraPath.json", StremioCatalogResponse.serializer(), pace, maxAge, worthKeeping = { it.metas.isNotEmpty() }) { answer ->
+        return kept("$base/catalog/$type/$id$extraPath.json", StremioCatalogResponse.serializer(), pace, maxAge, worthKeeping = { it.metas.isNotEmpty() }, oldWhenOffline = extra.isEmpty()) { answer ->
             answer.metas.firstOrNull()?.takeIf { answer.metas.all { m -> isRefusal(m.id) } }?.description
         }.metas.filterNot { isRefusal(it.id) }
     }
@@ -66,7 +66,7 @@ class StremioClient(private val http: OkHttpClient, private val cache: AddonCach
      */
     private suspend fun <T> kept(
         url: String, strategy: DeserializationStrategy<T>, pace: Pace, maxAge: Long,
-        worthKeeping: (T) -> Boolean, refusal: (T) -> String?,
+        worthKeeping: (T) -> Boolean, oldWhenOffline: Boolean = false, refusal: (T) -> String?,
     ): T {
         val started = now()
         // Two screens wanting the same thing share one request.
@@ -91,7 +91,9 @@ class StremioClient(private val http: OkHttpClient, private val cache: AddonCach
                     if (e.busy) pace.hold(wait ?: RETRY_MS.last())
                     last()?.let { return@withLock it }
                     if (!e.busy || wait == null || tries++ >= RETRY_MS.size) throw e
-                } catch (e: SocketTimeoutException) {
+                } catch (e: IOException) {
+                    // A dropped connection or a link that's gone for a moment: a row from earlier beats a missing one.
+                    if (e !is SocketTimeoutException && !oldWhenOffline) throw e
                     return@withLock last() ?: throw e
                 }
             }
