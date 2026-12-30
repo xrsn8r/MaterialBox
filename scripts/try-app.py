@@ -17,11 +17,18 @@ def shot(name):
     with open(f"shots/{name}.png", "wb") as f: f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
 OURS = re.compile(rf"Process: {re.escape(APP)}, |ANR in {re.escape(APP)}\\b|>>> {re.escape(APP)} <<<".replace("\\\\", "\\"))
 def crash(): return OURS.search(log := adb("logcat", "-d", "-b", "crash,main,system")) and log
+def frozen():
+    """What the app was waiting for, from the report Android writes when an app stops answering."""
+    adb("root"); time.sleep(3); adb("wait-for-device")
+    report = adb("shell", "cat $(ls -t /data/anr/anr_* | head -1)"); open("shots/frozen.txt", "w").write(report)
+    main = re.search(r'^"main" .*?\n\n', report, re.M | re.S); print(main.group(0) if main else report[:3000], flush=True)
 def alive(what):
     if not (log := crash()): return
     shot("crashed"); open("shots/log.txt", "w").write(log)
     lines = log.splitlines(); at = [i for i, l in enumerate(lines) if OURS.search(l)]
-    print(f"::error::The app crashed: {what}"); print("\n".join("\n".join(lines[max(0, i - 2) : i + 45]) for i in at[:2])); sys.exit(1)
+    print(f"::error::The app crashed: {what}")
+    if "ANR in" in log: frozen()
+    print("\n".join("\n".join(lines[max(0, i - 2) : i + 45]) for i in at[:2])); sys.exit(1)
 def nodes():
     for _ in range(5):
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
