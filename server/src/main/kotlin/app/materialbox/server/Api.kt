@@ -86,7 +86,7 @@ import kotlin.time.Duration.Companion.minutes
 @Serializable data class RecoveryCodeList(val codes: List<String>)
 @Serializable data class ConfirmCode(val code: String)
 
-const val SERVER_VERSION = "1.21.1"
+const val SERVER_VERSION = "1.22.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {
@@ -107,7 +107,7 @@ object Limits {
  * browser) also needs a fresh confirmation: signing in or answering /api/confirm within
  * [CONFIRMED_MS], or the answer is 428.
  */
-fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = Live(store), music: MusicLive = MusicLive(store), relay: Relay = Relay(), covers: Covers = Covers(null), domain: String? = null) {
+fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = Live(store), music: MusicLive = MusicLive(store), relay: Relay = Relay(), covers: Covers = Covers(null), tunnel: Tunnel = Tunnel(), solver: Solver = Solver(null), domain: String? = null) {
     val passkeys = Passkeys(store, domain)
     val confirmed = ConcurrentHashMap<String, Long>()
     /** Signs a new device in. Whoever just proved who they are doesn't have to do it again right away. */
@@ -124,7 +124,7 @@ fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = 
         return true
     }
     /** Ends every live connection of a device that's signed out. */
-    suspend fun kick(device: String) { pairing.withdraw(device); live.kick(device); music.kick(device) }
+    suspend fun kick(device: String) { pairing.withdraw(device); live.kick(device); music.kick(device); tunnel.kick(device) }
     val jsonFormat = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     install(ContentNegotiation) { json(jsonFormat) }
@@ -308,6 +308,21 @@ fun Application.module(store: Store, pairing: Pairing = Pairing(), live: Live = 
                 // The same for MB Music's Connect (see MusicLive).
                 webSocket("/music/live") {
                     music.serve(call.deviceId(), call.request.queryParameters["profile"].orEmpty(), this)
+                }
+
+                // MB Books' extensions reach their sites through here (see Tunnel and Solver).
+                webSocket("/books/tunnel") {
+                    tunnel.serve(call.deviceId(), this)
+                }
+                post("/books/solve") {
+                    val url = call.receive<SolveRequest>().url
+                    try {
+                        call.respond(solver.solve(url))
+                    } catch (_: Solver.NotRunning) {
+                        call.respond(HttpStatusCode.ServiceUnavailable, ApiError("FlareSolverr isn't running on this server"))
+                    } catch (e: IOException) {
+                        call.respond(HttpStatusCode.BadGateway, ApiError(e.message ?: "The check couldn't be passed"))
+                    }
                 }
 
                 // Signing in: passkeys and recovery codes.

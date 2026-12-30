@@ -17,7 +17,8 @@ services:
     env_file: .env
     environment:
       MB_COVERS: http://covers:8080
-    networks: [default, covers]
+      MB_SOLVER: http://solver:8191
+    networks: [default, covers, solver]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
@@ -62,8 +63,26 @@ services:
     volumes:
       - covers-data:/app/data
 
+  # Optional: FlareSolverr, which passes sites' checks for humans for MB Books. Turn it on by adding solver to
+  # COMPOSE_PROFILES in .env. Only the server above can reach it. A fixed version (3.5.2) of
+  # https://github.com/FlareSolverr/FlareSolverr, so it only changes together with this file.
+  solver:
+    <<: *logs
+    profiles: [solver]
+    image: ghcr.io/flaresolverr/flaresolverr@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
+    restart: unless-stopped
+    environment:
+      # Its usual log would keep every address it's asked about.
+      LOG_LEVEL: warning
+      TEST_URL: https://example.com
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    networks: [solver]
+
 networks:
   covers:
+  solver:
 
 volumes:
   covers-data:
