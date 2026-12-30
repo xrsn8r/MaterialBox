@@ -57,6 +57,8 @@ def home():
 def fresh():
     """The app as it is right after installing, with the addon added by hand."""
     messy.calm = True
+    # The monkey finds the quick settings now and then.
+    adb("shell", "cmd", "connectivity", "airplane-mode", "disable"); adb("shell", "svc", "wifi", "enable"); adb("shell", "cmd", "statusbar", "collapse")
     adb("shell", "am", "force-stop", APP); adb("shell", "pm", "clear", APP); adb("logcat", "-b", "all", "-c")
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity", check=True); time.sleep(5)
