@@ -47,6 +47,7 @@ def fresh():
     adb("shell", "am", "force-stop", APP); adb("shell", "pm", "clear", APP); adb("logcat", "-b", "all", "-c")
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity", check=True); time.sleep(5)
+    tap("Not now", need=False, tries=4)  # The tip about running in the background.
     tap("Settings"); tap("Addons"); tap("Manifest URL"); adb("shell", "input", "text", "http://10.0.2.2:8899/manifest.json"); time.sleep(1); tap("Add")
     find("Messy"); adb("shell", "input", "keyevent", "111"); time.sleep(1)
     messy.calm = False

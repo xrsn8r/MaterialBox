@@ -187,7 +187,8 @@ class LiveClient(
 
     private suspend fun connectOnce(server: String, token: String): Outcome = suspendCancellableCoroutine { cont ->
         var opened = false
-        val request = Request.Builder().url(server.trimEnd('/') + "/api/live").header("Authorization", "Bearer $token").build()
+        // A mistyped address isn't one it can ever connect to.
+        val request = runCatching { Request.Builder().url(server.trimEnd('/') + "/api/live").header("Authorization", "Bearer $token").build() }.getOrNull() ?: return@suspendCancellableCoroutine cont.resume(Outcome.FAILED)
         val ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 opened = true
