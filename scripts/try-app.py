@@ -41,6 +41,12 @@ def tap(label, wait=2.0, need=True, tries=10):
     return at
 def back(): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5); alive("going back")
 
+def home():
+    for _ in range(4):
+        if find("Home", tries=1, need=False): break
+        back()
+    tap("Home"); find("Popular.*", 25)
+
 def fresh():
     """The app as it is right after installing, with the addon added by hand."""
     messy.calm = True
@@ -53,7 +59,7 @@ def fresh():
     messy.calm = False
 
 adb("install", "-r", sys.argv[1], check=True)
-fresh(); shot("addon"); back(); tap("Home"); find("Popular.*", 25); time.sleep(3); shot("home")
+fresh(); shot("addon"); home(); time.sleep(3); shot("home")
 print("Home is filled")
 # Home again and again, with other rows and more or fewer cards each time.
 w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
@@ -71,7 +77,7 @@ def monkey(name, seed, events, *kinds):
     print(f"{name}: {events} random actions, seed {seed}", flush=True)
 
 for seed in (11, 23, 42):
-    fresh(); back(); tap("Home"); find("Popular.*", 25)
+    fresh(); home()
     monkey("phone", seed, 5000, "--pct-touch", "55", "--pct-motion", "25", "--pct-nav", "5", "--pct-majornav", "5", "--pct-appswitch", "2", "--pct-anyevent", "0", "--pct-trackball", "0", "--pct-rotation", "3", "--pct-flip", "0")
 for seed in (5, 17):
     fresh(); adb("shell", "am", "force-stop", APP)
