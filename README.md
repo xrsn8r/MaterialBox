@@ -90,7 +90,8 @@ Requires JDK 21 and the Android SDK with platform `android-37.2`.
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-The debug APK installs alongside release builds (`app.materialbox.debug`). See [RELEASING.md](RELEASING.md) for signed
+The debug APK installs alongside release builds (`app.materialbox.debug`). GitHub also walks through
+the minified app on an emulator and taps at random, with a made-up addon that misbehaves (`scripts/try-app.py`). See [RELEASING.md](RELEASING.md) for signed
 releases, [common/README.md](common/README.md) for the code MB Music and MB Tube use too, [desktop/README.md](desktop/README.md) for the Windows app and [server/README.md](server/README.md) for the
 sync server. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
