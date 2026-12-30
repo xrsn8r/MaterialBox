@@ -32,7 +32,8 @@ jobs:
 
       - name: Make a video to play
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null
+          # The package servers sometimes stall.
+          for i in 1 2 3; do sudo timeout 150 sh -c 'apt-get update -q && apt-get install -yq --no-install-recommends ffmpeg > /dev/null' && break; done
           ffmpeg -loglevel error -f lavfi -i testsrc=duration=400:size=640x360:rate=24 -f lavfi -i sine=duration=400 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -movflags +faststart video.mp4
 
       - name: Allow the emulator to use KVM
