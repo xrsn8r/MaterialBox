@@ -192,7 +192,7 @@ fun DetailsScreen(item: MediaItem, nav: Nav) {
                     val seen = eps.filter { LibraryRepository.watchedKey(item.id, it.videoId) in watched }.mapTo(HashSet()) { it.videoId }
                     Spacer(Modifier.height(28.dp))
                     // Opens on the episode you're at.
-                    val row = remember(season) { LazyListState( eps.indexOfFirst { it.videoId == playTarget(d, history.firstOrNull { h -> h.item.id == item.id }, watched).first?.videoId }.coerceAtLeast(0)) }
+                    val row = remember(item.id, season) { LazyListState( eps.indexOfFirst { it.videoId == playTarget(d, history.firstOrNull { h -> h.item.id == item.id }, watched).first?.videoId }.coerceAtLeast(0)) }
                     ScrollRow("Episodes", eps, key = { it.videoId }, state = row, spacing = 18.dp, tools = if (d.seasons.size < 2) null else {
                         { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(d.seasons, key = { it.number }) { s -> Pill(season == s.number, s.label) { season = s.number } } } }
                     }) { ep ->
@@ -391,7 +391,18 @@ private fun StreamPicker(nav: Nav, d: Details, ep: EpisodeItem, onDismiss: () ->
         oneTapTried = true
         if (p.oneTap) StreamRanking.pick(r.options, p, c.settings.streamHabit.first())?.let { onPick(it, false) }
     }
-    if (prefs?.oneTap == true && !oneTapTried) return
+    if (prefs?.oneTap == true && !oneTapTried) {
+        // Asking the addons can take a while.
+        Box(Modifier.fillMaxSize().padding(24.dp), Alignment.BottomCenter) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.inverseSurface) {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.inverseOnSurface, strokeWidth = 2.dp)
+                    Text("Finding a stream…")
+                }
+            }
+        }
+        return
+    }
     DisposableEffect(Unit) { nav.over = onDismiss; onDispose { if (nav.over === onDismiss) nav.over = null } }
     val p = prefs ?: return
     val r = result

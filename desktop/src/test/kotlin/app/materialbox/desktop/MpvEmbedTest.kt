@@ -31,7 +31,7 @@ class MpvEmbedTest {
             }
         }
         val wid = withTimeout(5_000) { VideoSurface.awaitHandle() }
-        val s = MpvSession(mpv, scope) { synchronized(actions) { actions += it } }
+        val s = MpvSession(mpv, scope, { synchronized(actions) { actions += it } })
         VideoSurface.onKey = { k -> s.keypress(k) }
         try {
             s.start(video, "Test · E1", 30_000, emptyList(), ShowTracks(), "vo=x11\nao=null", fullscreen = false,

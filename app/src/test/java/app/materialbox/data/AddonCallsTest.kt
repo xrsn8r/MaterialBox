@@ -78,6 +78,32 @@ class AddonCallsTest {
         assertEquals("and so does an opening hours later", 36, w.asked.size)
     }
 
+    @Test fun repeatsInAnAddonsAnswersAreShownOnce() = runBlocking {
+        val item = """{"id":"tt1","type":"series","name":"Saltwind"}"""
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = if ("/catalog/" in chain.request().url.encodedPath) """{"metas":[$item,$item]}"""
+            else """{"meta":{"id":"tt1","type":"series","name":"Saltwind","videos":[{"id":"tt1:1:1","season":1,"episode":1},{"id":"tt1:1:1","season":1,"episode":1},{"id":"tt1:1:2","season":1,"episode":2}]}}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("x").body(body.toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val cat = """{"type":"series","id":"c","name":"Row"}"""
+        val addon = InstalledAddon("https://addon.test/manifest.json", StremioClient(http).json.decodeFromString(
+            StremioManifest.serializer(), """{"id":"a","name":"A","version":"1","types":["series"],"resources":["catalog","meta"],"catalogs":[$cat,$cat]}""",
+        ))
+        val content = ContentRepository(StremioClient(http, AddonCache(tmp.root)), object : AddonSource { override val addons = flowOf(listOf(addon)) })
+        assertEquals(listOf("tt1"), content.home().single().items.map { it.id })
+        assertEquals(1, content.homeCatalogs(listOf(addon)).size)
+        assertEquals(listOf("tt1:1:1", "tt1:1:2"), content.details(show).seasons.single().episodes.map { it.videoId })
+    }
+
+    @Test fun searchingWithoutAConnectionSaysSoInsteadOfFindingNothing() = runBlocking {
+        val http = OkHttpClient.Builder().addInterceptor { throw java.net.UnknownHostException("addon.test") }.build()
+        val addon = InstalledAddon("https://addon.test/manifest.json", StremioClient(http).json.decodeFromString(
+            StremioManifest.serializer(), """{"id":"a","name":"A","version":"1","types":["series"],"resources":["catalog"],"catalogs":[{"type":"series","id":"c","name":"Row","extra":[{"name":"search"}]}]}""",
+        ))
+        val content = ContentRepository(StremioClient(http), object : AddonSource { override val addons = flowOf(listOf(addon)) })
+        assertTrue(attempt { content.search("saltwind") }.exceptionOrNull() is java.io.IOException)
+    }
+
     @Test fun aNewEpisodeIsThereWhenAskedFor() = runBlocking {
         val w = World()
         fun count(d: app.materialbox.data.model.Details) = d.seasons.single().episodes.size

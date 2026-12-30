@@ -142,6 +142,19 @@ class BrowseUiTest {
         assertEquals("tt1", opened)
     }
 
+    /** 2.3.0 crashed when Home got more or fewer cards while it was open. */
+    @Test fun theDeckMayGrowAndShrinkWhileItsOpen() {
+        val shown = androidx.compose.runtime.mutableStateOf(items.take(3))
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides app.container) {
+                MaterialBoxTheme(ThemeMode.DARK) { Surface { Deck(deckOf(emptyList(), shown.value), {}, {}, {}) } }
+            }
+        }
+        compose.waitForIdle()
+        for (n in listOf(4, 8, 2, 12, 1, 5)) { compose.runOnIdle { shown.value = items.takeLast(n) }; compose.waitForIdle() }
+        compose.onAllNodes(androidx.compose.ui.test.isRoot())[0].assertExists()
+    }
+
     @Test fun searchOpensAsABrowsePage() {
         var genre: String? = null
         compose.setContent {

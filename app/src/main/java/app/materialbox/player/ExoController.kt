@@ -1,5 +1,6 @@
 package app.materialbox.player
 
+import kotlinx.coroutines.cancel
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -16,7 +17,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.materialbox.data.ContentMapping
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +36,9 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
     override val state: StateFlow<PlaybackState> = _state
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var ticker: Job? = null
+    private var reconnecting = false
+    /** Lost connections since it last played. */
+    private var drops = 0
 
     val player: ExoPlayer
     private val renderers = ShiftedSubtitles(context)
@@ -67,6 +69,13 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
             override fun onIsPlayingChanged(isPlaying: Boolean) = refresh()
             override fun onPlaybackStateChanged(playbackState: Int) = refresh()
             override fun onPlayerError(error: PlaybackException) {
+                // A dropped connection: try again from the same spot a few times before giving up.
+                if (error.errorCode in DROPPED && drops < RETRY_MS.size) {
+                    reconnecting = true
+                    refresh()
+                    scope.launch { delay(RETRY_MS[drops++]); reconnecting = false; player.prepare() }
+                    return
+                }
                 _state.update { it.copy(error = describe(error)) }
             }
         })
@@ -74,7 +83,7 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
         player.playWhenReady = true
         player.prepare()
 
-        ticker = scope.launch {
+        scope.launch {
             while (isActive) {
                 refresh()
                 // Position only moves while playing; state changes arrive through the listener.
@@ -84,10 +93,11 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
     }
 
     private fun refresh() {
+        if (player.isPlaying) drops = 0
         _state.update {
             it.copy(
                 isPlaying = player.isPlaying,
-                isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                isBuffering = reconnecting || player.playbackState == Player.STATE_BUFFERING,
                 positionMs = player.currentPosition.coerceAtLeast(0),
                 durationMs = player.duration.takeIf { d -> d != C.TIME_UNSET } ?: 0,
                 ended = player.playbackState == Player.STATE_ENDED,
@@ -148,7 +158,7 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
         Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
 
     override fun release() {
-        ticker?.cancel()
+        scope.cancel()
         player.release()
     }
 
@@ -167,6 +177,11 @@ class ExoController(context: Context, http: OkHttpClient, request: PlaybackReque
     override fun videoAspect(): Float? {
         val v = player.videoSize
         return if (v.width > 0 && v.height > 0) v.width * v.pixelWidthHeightRatio / v.height else null
+    }
+
+    private companion object {
+        val DROPPED = setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
+        val RETRY_MS = listOf(1_000L, 3_000L, 6_000L)
     }
 
     private fun describe(error: PlaybackException): String {

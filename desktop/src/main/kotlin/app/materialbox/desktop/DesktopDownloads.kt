@@ -179,6 +179,11 @@ class DesktopDownloads(
                     change(id) { it.copy(failure = e.message) }
                     entry()?.let { show(resting(it)) }
                     return
+                } catch (e: IllegalArgumentException) {
+                    // An address or header that isn't one.
+                    change(id) { it.copy(failure = "This link doesn't work. Pick another stream.") }
+                    entry()?.let { show(resting(it)) }
+                    return
                 } catch (_: IOException) {
                     currentCoroutineContext().ensureActive()
                     entry()?.let { show(DownloadStatus(State.PAUSED, part(it).length(), it.total)) }

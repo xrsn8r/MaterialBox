@@ -75,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -215,6 +216,8 @@ internal fun ProfilePager(
     onOpen: (SyncProfile) -> Unit,
 ) {
     val pager = rememberPagerState(profiles.indexOfFirst { it.id == currentId }.coerceAtLeast(0)) { profiles.size }
+    // Like Home's deck: the row is laid out a moment later than the pager hears how many there are.
+    val newest by rememberUpdatedState(profiles)
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val here = profiles[pager.currentPage.coerceAtMost(profiles.lastIndex)]
@@ -225,9 +228,9 @@ internal fun ProfilePager(
         BoxWithConstraints {
             HorizontalPager(
                 pager, pageSize = PageSize.Fixed(face), pageSpacing = 30.dp, contentPadding = PaddingValues(horizontal = (maxWidth - face) / 2), beyondViewportPageCount = 1,
-                key = { profiles[it].id },
+                key = { newest.getOrNull(it)?.id ?: it },
             ) { page ->
-                val p = profiles[page]
+                val p = newest.getOrNull(page) ?: return@HorizontalPager
                 Box(
                     Modifier
                         .graphicsLayer {

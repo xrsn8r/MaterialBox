@@ -3,6 +3,18 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.3.1: steadier everywhere
+
+- Fixed: the phone app could close by itself while Home was refreshing.
+- Fixed: the phone and TV apps could freeze when you left them, or changed episodes, while mpv was playing.
+- Fixed on Windows: picking subtitles or audio in the player's menu works. Long lists scroll, and your choice is kept for the next episode.
+- Titles, episodes or people that an addon lists twice no longer close the app, on the phone, TV or Windows.
+- When the connection drops, the phone and TV players try again by themselves and carry on where you were. The TV player also has a Try again button.
+- When your addons don't answer, Home keeps the rows it had, and tells you if it has none to show.
+- Windows: a stream that breaks off or can't be played says so and keeps your place, two quick presses no longer open two players, and Home finishes loading when you switch tabs.
+- Phone: after a failed episode change, the player no longer stays on "loading".
+- Server 1.21.1: when no addon answers, the web app says so, keeps Continue watching on the page and lets you try a search again.
+
 ## 2.3.0: better together with MB Music
 
 - Set up once: if you're signed in to MB Music on the same phone, MaterialBox offers to continue with that account and profile. It works the other way round too. A profile with a PIN still asks for it.

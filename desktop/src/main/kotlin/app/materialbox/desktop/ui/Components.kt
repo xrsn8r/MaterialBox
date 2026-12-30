@@ -211,7 +211,7 @@ fun <T> ScrollRow(
             drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), endX = contentPadding.toPx()), blendMode = BlendMode.DstIn)
         }
         LazyRow(fade, state, contentPadding = PaddingValues(horizontal = contentPadding, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            items(items, key = key) { card(it) }
+            items(items.distinctBy(key), key = key) { card(it) }
         }
     }
 }

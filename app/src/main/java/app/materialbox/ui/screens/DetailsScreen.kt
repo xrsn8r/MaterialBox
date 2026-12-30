@@ -480,7 +480,7 @@ internal fun DetailsContent(
             item { SectionHeader("Cast") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(extra.cast, key = { _, it -> it.name + it.role }) { i, it -> CastMember(it) }
+                    itemsIndexed(extra.cast.distinctBy { it.name + it.role }, key = { _, it -> it.name + it.role }) { i, it -> CastMember(it) }
                 }
             }
         }
@@ -489,7 +489,7 @@ internal fun DetailsContent(
             item { SectionHeader("Trailers & videos") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(extra.trailers, key = { it.youtubeId }) { TrailerCard(it, onClick = { openTrailer(it) }) }
+                    items(extra.trailers.distinctBy { it.youtubeId }, key = { it.youtubeId }) { TrailerCard(it, onClick = { openTrailer(it) }) }
                 }
             }
         }
@@ -498,7 +498,7 @@ internal fun DetailsContent(
             item { SectionHeader(extra.collectionName ?: "Collection") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(extra.collection, key = { "c" + it.tmdbId }) { t -> PosterCard(t.preview(), onClick = { onRelated(t) }) }
+                    items(extra.collection.distinctBy { it.tmdbId }, key = { "c" + it.tmdbId }) { t -> PosterCard(t.preview(), onClick = { onRelated(t) }) }
                 }
             }
         }
@@ -507,7 +507,7 @@ internal fun DetailsContent(
             item { SectionHeader("More like this") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(extra.similar, key = { "s" + it.tmdbId }) { t -> PosterCard(t.preview(), onClick = { onRelated(t) }) }
+                    items(extra.similar.distinctBy { it.tmdbId }, key = { "s" + it.tmdbId }) { t -> PosterCard(t.preview(), onClick = { onRelated(t) }) }
                 }
             }
         }
@@ -516,7 +516,7 @@ internal fun DetailsContent(
             item { SectionHeader("Production") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(extra.companies, key = { it.name }) { CompanyCard(it) }
+                    items(extra.companies.distinctBy { it.name }, key = { it.name }) { CompanyCard(it) }
                 }
             }
         }

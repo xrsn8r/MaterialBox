@@ -426,7 +426,7 @@ private fun TvExtraSections(details: Details, extra: ExtraInfo, onRelated: (Rela
             contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            items(extra.cast.take(20), key = { it.name + it.role }) { person -> CastCard(person) }
+            items(extra.cast.distinctBy { it.name + it.role }.take(20), key = { it.name + it.role }) { person -> CastCard(person) }
         }
     }
     if (extra.collection.isNotEmpty()) {
@@ -466,7 +466,7 @@ private fun RelatedRow(titles: List<RelatedTitle>, onRelated: (RelatedTitle) -> 
         contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(titles, key = { it.tmdbId }) { t -> TvPosterCard(t.preview(), onFocus = {}, onClick = { onRelated(t) }) }
+        items(titles.distinctBy { it.tmdbId }, key = { it.tmdbId }) { t -> TvPosterCard(t.preview(), onFocus = {}, onClick = { onRelated(t) }) }
     }
 }
 

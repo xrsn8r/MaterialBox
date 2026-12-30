@@ -1,5 +1,7 @@
 package app.materialbox
 
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.withTimeoutOrNull
 import app.materialbox.common.FamilyMember
 import app.materialbox.common.FamilyApp
@@ -101,7 +103,8 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory, FamilyMember
 
 /** Manual dependency container; small enough that a DI framework isn't worth it yet. */
 class AppContainer(app: Application) {
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Work that outlives a screen. Something failing in here is written to the log; it's no reason to close the app. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e("MaterialBox", "Background work failed", e) })
 
     val http: OkHttpClient = OkHttpClient.Builder()
         .cache(Cache(File(app.cacheDir, "http"), 50L * 1024 * 1024))

@@ -79,7 +79,8 @@ android {
     // Release builds come as one APK per processor type (about half the size each) plus a universal
     // one: arm64 for phones such as the Pixel 9 Pro, armeabi-v7a for TV boxes such as the onn 4K,
     // which run a 32-bit system on 64-bit chips. Debug builds stay single-APK.
-    val releaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+    // -Pemulator: one APK that an emulator can run as well, for scripts/try-app.py.
+    val releaseBuild = !providers.gradleProperty("emulator").isPresent && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
     splits {
         abi {
             isEnable = releaseBuild

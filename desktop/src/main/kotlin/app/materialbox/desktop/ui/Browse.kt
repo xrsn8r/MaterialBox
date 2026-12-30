@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import kotlinx.coroutines.ensureActive
 import app.materialbox.common.LocalWindowChrome
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.SpanStyle
@@ -92,6 +93,25 @@ internal object HomeState {
     var picked by mutableStateOf<Spotlight?>(null)
     /** Counts presses of the refresh button. */
     var asked by mutableStateOf(0)
+    private var job: Job? = null
+    private var loadingFor: Any? = null
+    private var answered = 0
+
+    /** Goes on when you leave the tab. Other addons than the ones being asked start it again; so does the refresh button, which asks them anew. */
+    fun load(c: AppContainer, addons: List<String>) {
+        val wanted = addons to asked
+        if (loading && loadingFor == wanted) return
+        job?.cancel()
+        loadingFor = wanted
+        loading = true
+        job = c.scope.launch {
+            val result = attempt { c.content.home(fresh = asked != answered) }
+            ensureActive()
+            result.onSuccess { rows = it; error = null; answered = wanted.second }
+                .onFailure { error = if (it is NoAddonsException) "NO_ADDONS" else it.message ?: "Couldn't load your catalogs" }
+            loading = false
+        }
+    }
 }
 
 /** A title in Home's banner, with a [line] about where you are in it or the [reason] it was suggested. */
@@ -103,19 +123,12 @@ fun HomeScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     val history by c.library.history.collectAsState(emptyList())
     val hidden by c.library.continueHidden.collectAsState(emptySet())
-    val addons by c.addons.addons.collectAsState(emptyList())
-    fun load() {
-        if (HomeState.loading) return
-        HomeState.loading = true
-        scope.launch {
-            attempt { c.content.home() }
-                .onSuccess { HomeState.rows = it; HomeState.error = null }
-                .onFailure { HomeState.error = if (it is NoAddonsException) "NO_ADDONS" else it.message ?: "Couldn't load your catalogs" }
-            HomeState.loading = false
-        }
-    }
-    LaunchedEffect(addons.map { it.manifestUrl }, HomeState.asked) {
-        if (addons.isNotEmpty() || HomeState.rows == null) load()
+    // Null until read: asking before that would be asking twice.
+    val addons by c.addons.addons.collectAsState(null)
+    fun load() = HomeState.load(c, addons.orEmpty().map { it.manifestUrl })
+    LaunchedEffect(addons?.map { it.manifestUrl }, HomeState.asked) {
+        val installed = addons ?: return@LaunchedEffect
+        if (installed.isNotEmpty() || HomeState.rows == null) load()
     }
 
     val cont = history.filter { it.progress <= 0.95f && it.item.id !in hidden }.take(20)
@@ -233,14 +246,7 @@ fun SearchScreen(nav: Nav) {
     fun search(q: String) {
         val text = q.trim(); if (text.isEmpty()) return
         SearchState.closeAnswer()
-        query = text; SearchState.query = text; SearchState.loading = true
-        scope.launch {
-            c.settings.addRecentSearch(text)
-            attempt { c.content.search(text) }
-                .onSuccess { SearchState.results = it.flatMap { r -> r.items }.distinctBy { i -> i.id }; SearchState.error = null }
-                .onFailure { SearchState.error = it.message }
-            SearchState.loading = false
-        }
+        query = text; SearchState.search(c, text)
     }
     Column(Modifier.fillMaxSize().padding(start = PageMargin, end = PageMargin, top = TopBarHeight)) {
         ScreenTitle("Search")
@@ -297,6 +303,21 @@ private object SearchState {
     /** The AI's picks for a question; null while showing normal results. */
     var answer by mutableStateOf<Answer?>(null)
     private var asking: Job? = null
+    private var searching: Job? = null
+
+    /** Goes on when you leave the tab; a new search replaces one that's still running. */
+    fun search(c: AppContainer, text: String) {
+        searching?.cancel()
+        query = text; loading = true; error = null
+        if (results == null) results = emptyList()
+        searching = c.scope.launch {
+            c.settings.addRecentSearch(text)
+            val found = attempt { c.content.search(text) }
+            ensureActive()
+            found.onSuccess { results = it.flatMap { r -> r.items }.distinctBy { i -> i.id } }.onFailure { error = it.message ?: "Search didn't work" }
+            loading = false
+        }
+    }
 
     fun ask(c: AppContainer, question: String) {
         query = question

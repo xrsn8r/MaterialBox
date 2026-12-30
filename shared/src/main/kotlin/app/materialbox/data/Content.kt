@@ -58,7 +58,7 @@ class ContentRepository(private val client: StremioClient, private val addons: A
                 async { attempt { row(addon, cat, rowTitle(addon, cat, all.size), emptyMap(), if (fresh) 0 else ROWS_AGE) } }
             }
         }.awaitAll()
-        val rows = answers.mapNotNull { it.getOrNull() }
+        val rows = answers.mapNotNull { it.getOrNull() }.distinctBy { it.key }
         if (rows.isEmpty() && all.any { it.manifest.catalogs.any { c -> c.browsable } }) {
             answers.firstNotNullOfOrNull { it.exceptionOrNull() as? AddonTroubleException }?.let { throw it }
             throw IOException("Couldn't load any catalogs. Check your connection.")
@@ -72,9 +72,9 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         all.flatMap { addon ->
             if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
             addon.manifest.catalogs.filter { it.searchable }.map { cat ->
-                async { attempt { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("search" to query), SEARCH_AGE) }.getOrNull() }
+                async { attempt { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("search" to query), SEARCH_AGE) } }
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll().rows()
     }
 
     /** The title a suggestion names, if any addon's search has it. */
@@ -98,13 +98,13 @@ class ContentRepository(private val client: StremioClient, private val addons: A
         addon: InstalledAddon, cat: StremioCatalogDef, title: String, extra: Map<String, String>, maxAge: Long,
     ): HomeRow? = client.catalog(addon.baseUrl, cat.type, cat.id, extra, maxAge)
         .takeIf { it.isNotEmpty() }
-        ?.let { HomeRow(title, it.map(ContentMapping::toMediaItem), catalogKey(addon, cat)) }
+        ?.let { HomeRow(title, it.map(ContentMapping::toMediaItem).distinctBy { m -> m.id }, catalogKey(addon, cat)) }
 
     /** The home catalogs the installed addons declare, as (key, title), for the hero picker. */
     fun homeCatalogs(all: List<InstalledAddon>): List<Pair<String, String>> = all.flatMap { addon ->
         if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
         addon.manifest.catalogs.filter { it.browsable }.map { catalogKey(addon, it) to rowTitle(addon, it, all.size) }
-    }
+    }.distinctBy { it.first }
 
     private fun catalogKey(addon: InstalledAddon, cat: StremioCatalogDef) = "${addon.manifestUrl}|${cat.type}|${cat.id}"
 
@@ -141,9 +141,15 @@ class ContentRepository(private val client: StremioClient, private val addons: A
             if (addon.manifest.resource("catalog") == null) return@flatMap emptyList()
             addon.manifest.catalogs.mapNotNull { cat ->
                 val option = cat.genreFilter?.options?.firstOrNull { it.trim().equals(genre, ignoreCase = true) } ?: return@mapNotNull null
-                async { attempt { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("genre" to option), ROWS_AGE) }.getOrNull() }
+                async { attempt { row(addon, cat, rowTitle(addon, cat, all.size), mapOf("genre" to option), ROWS_AGE) } }
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll().rows()
+    }
+
+    /** What was found. When every catalog failed, that's said instead of "nothing found". */
+    private fun List<kotlin.Result<HomeRow?>>.rows(): List<HomeRow> {
+        if (isNotEmpty() && all { it.isFailure }) throw first().exceptionOrNull()!!
+        return mapNotNull { it.getOrNull() }.distinctBy { it.key }
     }
 
     /** Meta from the first addon that serves this type and ID; movies still play without one. */

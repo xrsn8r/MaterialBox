@@ -1,5 +1,8 @@
 package app.materialbox.desktop
 
+import app.materialbox.common.attempt
+import app.materialbox.player.TrackType
+import kotlinx.coroutines.flow.updateAndGet
 import app.materialbox.player.ShowTracks
 import app.materialbox.player.TrackInfo
 import app.materialbox.player.TrackMatcher
@@ -64,6 +67,8 @@ data class MpvState(
     val subtitle: TrackInfo? = null,
     val subtitlesOff: Boolean = false,
     val paused: Boolean = false,
+    /** The video couldn't be opened, or broke off. */
+    val failed: Boolean = false,
 )
 
 /** What the player's controls show besides the video: title, episode and which buttons apply. */
@@ -103,6 +108,8 @@ class MpvSession(
     private val scope: CoroutineScope,
     /** Buttons in the controls that need the app: "next" or "prev". */
     private val onAction: (String) -> Unit = {},
+    /** Audio or subtitles chosen in the player's menu; null is off. */
+    private val onTrack: suspend (TrackType, TrackInfo?) -> Unit = { _, _ -> },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val _state = MutableStateFlow(MpvState())
@@ -111,6 +118,9 @@ class MpvSession(
     @Volatile private var tracks: ShowTracks = ShowTracks()
     @Volatile private var info: PlayerInfo? = null
     @Volatile private var pendingSubs: List<String> = emptyList()
+    /** Another video was asked for: until it starts, times still coming in belong to the one before. */
+    @Volatile private var switching = false
+    @Volatile private var stopped = false
     private val ipcPath = if (MpvLocator.isWindows) "\\\\.\\pipe\\materialbox-mpv-${ProcessHandle.current().pid()}-${counter.incrementAndGet()}"
         else File(System.getProperty("java.io.tmpdir"), "materialbox-mpv-${ProcessHandle.current().pid()}-${counter.incrementAndGet()}.sock").absolutePath
 
@@ -171,26 +181,27 @@ class MpvSession(
         scope.launch(Dispatchers.IO) { listen() }
         scope.launch(Dispatchers.IO) { pumpInput() }
         scope.launch(Dispatchers.IO) {
-            p.waitFor()
-            val last = _state.value.copy(running = false)
-            _state.value = last
+            val code = p.waitFor()
+            // 2: mpv couldn't play the file.
+            val last = _state.updateAndGet { it.copy(running = false, failed = !stopped && !it.ended && (it.failed || code == 2)) }
             if (!MpvLocator.isWindows) File(ipcPath).delete()
             withContext(Dispatchers.Default) { onEnd(last) }
         }
     }
 
-    fun stop() { process?.destroy() }
+    fun stop() { stopped = true; process?.destroy() }
 
     /** Plays another video in the same window (next/previous episode), without closing mpv. */
-    fun load(url: String, title: String, startMs: Long, subtitles: List<String>, tracks: ShowTracks, headers: String, info: PlayerInfo) {
+    fun load(url: String, title: String, startMs: Long, subtitles: List<String>, tracks: ShowTracks, headers: Map<String, String>, info: PlayerInfo) {
         this.tracks = tracks
         this.info = info
         this.pendingSubs = subtitles
-        _state.update { it.copy(positionMs = startMs, durationMs = 0, ended = false) }
+        switching = true
+        _state.update { it.copy(positionMs = startMs, durationMs = 0, ended = false, failed = false) }
         scope.launch(Dispatchers.IO) {
             setProperty("force-media-title", title)
             setProperty("start", if (startMs > 5_000) "${startMs / 1000}" else "none")
-            setProperty("http-header-fields", headers)
+            command(JsonArray(listOf(JsonPrimitive("set_property"), JsonPrimitive("http-header-fields"), JsonArray(headers.map { (k, v) -> JsonPrimitive("$k: $v") }))))
             command(JsonArray(listOf(JsonPrimitive("loadfile"), JsonPrimitive(url), JsonPrimitive("replace"))))
         }
     }
@@ -275,7 +286,12 @@ class MpvSession(
         return null
     }
 
+    /** Until mpv closes, which can be in the middle of anything. */
     private suspend fun listen() {
+        attempt { follow() }
+    }
+
+    private suspend fun follow() {
         val conn = connect() ?: return
         conn.use { c ->
             val observe = listOf("time-pos", "duration", "eof-reached", "current-tracks/audio", "current-tracks/sub", "pause")
@@ -292,13 +308,18 @@ class MpvSession(
                         applyTracks(tracks)
                         sendInfo()
                     }
-                    "end-file" -> if (msg["reason"]?.jsonPrimitive?.contentOrNull == "eof") _state.update { it.copy(ended = true) }
+                    "start-file" -> switching = false
+                    "end-file" -> when (msg["reason"]?.jsonPrimitive?.contentOrNull) {
+                        "eof" -> _state.update { it.copy(ended = true) }
+                        "error" -> _state.update { it.copy(failed = true) }
+                    }
                     "client-message" -> {
                         val args = (msg["args"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
                         when (args.firstOrNull()) {
                             "materialbox-next" -> onAction("next")
                             "materialbox-prev" -> onAction("prev")
                             "materialbox-fullscreen" -> onAction("fullscreen")
+                            "materialbox-picked" -> args.getOrNull(1)?.let { kind -> scope.launch(Dispatchers.IO) { picked(kind) } }
                         }
                     }
                 }
@@ -306,7 +327,19 @@ class MpvSession(
         }
     }
 
+    /** A track chosen in the player's menu. */
+    private suspend fun picked(kind: String) {
+        val type = if (kind == "audio") TrackType.AUDIO else TrackType.SUBTITLE
+        delay(150) // the choice goes through mpv first
+        val list = trackList() ?: return
+        onTrack(type, list.filter { it["type"]?.jsonPrimitive?.contentOrNull == kind }.map(::trackInfo).firstOrNull { it.selected })
+    }
+
+    private suspend fun trackList(): List<JsonObject>? =
+        (command(JsonArray(listOf(JsonPrimitive("get_property"), JsonPrimitive("track-list")))) as? JsonArray)?.mapNotNull { it as? JsonObject }
+
     private fun onProperty(name: String?, data: JsonElement?) {
+        if (switching && (name == "time-pos" || name == "duration" || name == "eof-reached")) return
         _state.update { s -> when (name) {
             "time-pos" -> data?.jsonPrimitive?.doubleOrNull?.let { s.copy(positionMs = (it * 1000).toLong()) } ?: s
             "duration" -> data?.jsonPrimitive?.doubleOrNull?.let { s.copy(durationMs = (it * 1000).toLong()) } ?: s
@@ -320,8 +353,7 @@ class MpvSession(
 
     /** Applies the remembered or default audio/subtitle picks with the same matching as the phone. */
     private suspend fun applyTracks(tracks: ShowTracks) {
-        val list = command(JsonArray(listOf(JsonPrimitive("get_property"), JsonPrimitive("track-list"))))
-            ?.let { it as? JsonArray }?.mapNotNull { it as? JsonObject } ?: return
+        val list = trackList() ?: return
         fun of(type: String) = list.filter { it["type"]?.jsonPrimitive?.contentOrNull == type }.map(::trackInfo)
         tracks.audio?.let { choice ->
             (TrackMatcher.pick(of("audio"), choice) as? TrackMatcher.Pick.Track)?.let { setProperty("aid", it.id) }
@@ -339,8 +371,10 @@ class MpvSession(
         command(JsonArray(listOf(JsonPrimitive("set_property"), JsonPrimitive(name), JsonPrimitive(value))))
     }
 
-    /** Sends one command on a fresh connection and returns its "data". */
-    private suspend fun command(cmd: JsonArray): JsonElement? = withContext(Dispatchers.IO) {
+    /** Sends one command on a fresh connection and returns its "data"; null as well when mpv closes meanwhile. */
+    private suspend fun command(cmd: JsonArray): JsonElement? = attempt { ask(cmd) }.getOrNull()
+
+    private suspend fun ask(cmd: JsonArray): JsonElement? = withContext(Dispatchers.IO) {
         val c = connect() ?: return@withContext null
         c.use {
             send(it.output, cmd, requestId = 99)
@@ -373,6 +407,12 @@ class MpvSession(
 
     companion object {
         private val counter = AtomicInteger()
+
+        /** [headers] for mpv's config file: one line each, with its length in front, so commas and quotes in them are safe. */
+        fun headerConfig(headers: Map<String, String>): String = headers.entries.joinToString("") { (k, v) ->
+            val field = "$k: $v".replace(Regex("[\r\n]+"), " ")
+            "http-header-fields-append=%${field.toByteArray().size}%$field\n"
+        }
 
         /** An mpv track-list entry as the shared [TrackInfo] (languages named as the phone names them). */
         fun trackInfo(o: JsonObject): TrackInfo {

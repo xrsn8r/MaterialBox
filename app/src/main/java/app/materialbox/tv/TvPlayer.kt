@@ -1,5 +1,6 @@
 package app.materialbox.tv
 
+import androidx.compose.material.icons.rounded.Refresh
 import app.materialbox.ui.components.UiState
 import app.materialbox.player.from
 import app.materialbox.player.isSameAs
@@ -133,7 +134,8 @@ fun TvPlayer(
     var request by remember { mutableStateOf(initial) }
     var toast by remember { mutableStateOf<String?>(null) }
 
-    val controller = remember(request) {
+    var tries by remember { mutableIntStateOf(0) }
+    val controller = remember(request, tries) {
         start(context, container, request) { toast = "mpv unavailable, using ExoPlayer" }
     }
     val state = controller.currentState()
@@ -166,6 +168,21 @@ fun TvPlayer(
         }
     }
 
+    /** The same stream again, from where it stopped. */
+    fun retry() {
+        val pos = controller.state.value.positionMs
+        if (pos > 0) request = request.copy(startPositionMs = pos)
+        tries++
+    }
+    // A stream that failed because the connection dropped goes on by itself once it's back.
+    LaunchedEffect(state.error, controller) {
+        if (state.error != null && !container.network.online.value) {
+            container.network.online.first { it }
+            delay(1_000)
+            retry()
+        }
+    }
+
     KeepProgress(controller, request)
     val view = LocalView.current
     DisposableEffect(Unit) {
@@ -187,9 +204,13 @@ fun TvPlayer(
     fun goToNext() {
         if (upNext.request != null) return playNext()
         if (upNext.episode == null || upNext.loading) return
+        val from = request.videoId
         scope.launch {
             toast = "Finding the next episode…"
-            if (upNext.find() != null) playNext() else toast = "No stream found for the next episode"
+            val found = upNext.find()
+            // The phone's remote may have started something else meanwhile.
+            if (request.videoId != from) return@launch
+            if (found != null) playNext() else toast = "No stream found for the next episode"
         }
     }
     LaunchedEffect(state.ended) {
@@ -355,6 +376,7 @@ fun TvPlayer(
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f), maxLines = 3)
                 Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (streams.possible) TvButton("Switch stream", Icons.Rounded.Layers, primary = true, modifier = Modifier.focusRequester(streamsFocus)) { streamsOpen = true }
+                    TvButton("Try again", Icons.Rounded.Refresh, onClick = ::retry)
                     TvButton("Use ${otherEngine.label}", Icons.Rounded.SwapHoriz, modifier = if (streams.possible) Modifier else Modifier.focusRequester(streamsFocus), onClick = ::switchEngine)
                 }
             }

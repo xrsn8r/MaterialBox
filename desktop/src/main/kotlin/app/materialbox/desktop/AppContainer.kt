@@ -1,5 +1,9 @@
 package app.materialbox.desktop
 
+import app.materialbox.player.TrackMatcher
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.CoroutineExceptionHandler
 import app.materialbox.data.ANY_AGE
 import app.materialbox.data.stremio.AddonCache
 import app.materialbox.common.attempt
@@ -66,7 +70,7 @@ fun dataDir(): File {
 fun defaultDownloadDir() = File(System.getProperty("user.home"), "Videos${File.separator}MaterialBox")
 
 class AppContainer(dir: File = dataDir()) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> System.err.println("Background work failed: ${e.stackTraceToString()}") })
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -125,6 +129,8 @@ class PlaybackController(private val c: AppContainer) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
     private var session: MpvSession? = null
+    /** One video is opened at a time: two quick presses mustn't open two players. */
+    private val opening = Mutex()
     private var lastSaved = 0L
     /** What's in the player right now. */
     private var current: Triple<Details, EpisodeItem, StreamOption>? = null
@@ -177,62 +183,67 @@ class PlaybackController(private val c: AppContainer) {
             val tracks = c.settings.showTracks(item.id).withDefaults(c.settings.defaultLanguages.first(), anime)
             val start = startMs ?: c.library.resumePosition(item.id, episode.videoId)
             val title = if (details.movie != null) item.title else "${item.title} · $label"
-            val headers = option.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }
             val info = info(details, episode).copy(fullscreen = _fullscreen.value)
-            current = Triple(details, episode, option)
-            currentInfo = info
-            _now.value = NowPlaying(item, episode, label, start)
-            lastSaved = System.currentTimeMillis()
+            val s = opening.withLock {
+                current = Triple(details, episode, option)
+                currentInfo = info
+                _now.value = NowPlaying(item, episode, label, start)
+                lastSaved = System.currentTimeMillis()
 
-            // Already open: switch videos in the same window instead of closing and reopening it.
-            val open = session?.takeIf { it.state.value.running }
-            if (open != null) {
-                open.load(url, title, start, option.subtitles.map { it.url }, tracks, headers.replace("\"", ""), info)
-                loadSkips(open, details, episode)
-                return@launch
-            }
-            val config = buildString {
-                // Settings → Subtitles first, so the account's own mpv.conf can still override it.
-                c.settings.subtitleStyle.first().mpvOptions().forEach { (k, v) -> append(k).append('=').append(v).append('\n') }
-                append(c.settings.mpvConfig.first())
-                if (headers.isNotBlank()) append("\nhttp-header-fields=\"").append(headers.replace("\"", "")).append("\"\n")
-            }
-            val s = MpvSession(mpv, c.scope) { action ->
-                when (action) {
-                    "fullscreen" -> setFullscreen(!_fullscreen.value)
-                    else -> c.scope.launch { if (action == "next") playNeighbour(+1) else playNeighbour(-1) }
+                // Already open: switch videos in the same window instead of closing and reopening it.
+                val open = session?.takeIf { it.state.value.running }
+                if (open != null) {
+                    open.load(url, title, start, option.subtitles.map { it.url }, tracks, option.headers, info)
+                    loadSkips(open, details, episode)
+                    return@launch
                 }
-            }
-            session = s
-            VideoSurface.onKey = { k -> s.keypress(k) }
-            VideoSurface.onInput = { cmd -> s.input(*cmd.toTypedArray()) }
-            // Play inside the app window; if the video area can't be had, fall back to mpv's own window.
-            _showPlayer.value = true
-            val wid = withTimeoutOrNull(5_000) { VideoSurface.awaitHandle() }
-            if (wid == null) _showPlayer.value = false
-            attempt {
-                s.start(
-                    url = url, title = title, startMs = start,
-                    subtitles = option.subtitles.map { it.url to it.language },
-                    tracks = tracks, extraConfig = config, fullscreen = true, info = info, wid = wid,
-                ) { end ->
-                    c.scope.launch {
-                        val played = current ?: return@launch
-                        if (session === s) {
-                            _showPlayer.value = false
-                            setFullscreen(false)
-                            // Before the next episode starts, which sets these again.
-                            session = null; current = null; currentInfo = null
-                        }
-                        finish(played.first, played.second, played.third, end)
+                val config = buildString {
+                    // Settings → Subtitles first, so the account's own mpv.conf can still override it.
+                    c.settings.subtitleStyle.first().mpvOptions().forEach { (k, v) -> append(k).append('=').append(v).append('\n') }
+                    append(c.settings.mpvConfig.first()).append('\n')
+                    append(MpvSession.headerConfig(option.headers))
+                }
+                val s = MpvSession(mpv, c.scope, onAction = { action ->
+                    when (action) {
+                        "fullscreen" -> setFullscreen(!_fullscreen.value)
+                        else -> c.scope.launch { (if (action == "next") playNeighbour(+1) else playNeighbour(-1))?.let { _error.value = it } }
                     }
+                }, onTrack = { type, track ->
+                    // Kept for the next episode, as on the phone and TV.
+                    current?.let { (d, _, _) -> c.settings.rememberTrack(d.item.id, type, TrackMatcher.choiceFor(track)) }
+                })
+                session = s
+                VideoSurface.onKey = { k -> s.keypress(k) }
+                VideoSurface.onInput = { cmd -> s.input(*cmd.toTypedArray()) }
+                // Play inside the app window; if the video area can't be had, fall back to mpv's own window.
+                _showPlayer.value = true
+                val wid = withTimeoutOrNull(5_000) { VideoSurface.awaitHandle() }
+                if (wid == null) _showPlayer.value = false
+                attempt {
+                    s.start(
+                        url = url, title = title, startMs = start,
+                        subtitles = option.subtitles.map { it.url to it.language },
+                        tracks = tracks, extraConfig = config, fullscreen = true, info = info, wid = wid,
+                    ) { end ->
+                        c.scope.launch {
+                            val played = current ?: return@launch
+                            if (session === s) {
+                                _showPlayer.value = false
+                                setFullscreen(false)
+                                // Before the next episode starts, which sets these again.
+                                session = null; current = null; currentInfo = null
+                            }
+                            finish(played.first, played.second, played.third, end)
+                        }
+                    }
+                }.onFailure {
+                    session = null; current = null; currentInfo = null
+                    _showPlayer.value = false
+                    _now.value = null
+                    _error.value = "mpv couldn't start. Check the mpv.exe chosen in Settings → Playback."
+                    return@launch
                 }
-            }.onFailure {
-                session = null; current = null; currentInfo = null
-                _showPlayer.value = false
-                _now.value = null
-                _error.value = "mpv couldn't start. Check the mpv.exe chosen in Settings → Playback."
-                return@launch
+                s
             }
             loadSkips(s, details, episode)
             // Save progress every 15 seconds while it plays.
@@ -314,6 +325,12 @@ class PlaybackController(private val c: AppContainer) {
 
     private suspend fun finish(details: Details, episode: EpisodeItem, like: StreamOption, end: MpvState) {
         save(details, episode, end.positionMs, end.durationMs, end.ended)
+        if (end.failed) {
+            _now.value = null
+            _error.value = if (end.durationMs > 0) "The stream broke off. Play it again to go on from here, or pick another stream."
+                else "This stream couldn't be played. Pick another one."
+            return
+        }
         val done = end.ended || (end.durationMs > 0 && end.positionMs.toFloat() / end.durationMs >= LibraryRepository.WATCHED_AT)
         val next = if (done) Episodes.next(details, episode) else null
         _now.value = _now.value?.copy(finished = true, next = next)

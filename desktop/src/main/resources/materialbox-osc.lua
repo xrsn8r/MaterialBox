@@ -25,6 +25,7 @@ local dismissed = {}
 local visible = true
 local last_motion = mp.get_time()
 local menu = nil          -- "audio" | "sub" | "speed"
+local menu_from = 0       -- how far a menu longer than the screen is scrolled
 local buttons = {}        -- hit areas rebuilt on every render
 local hover = { x = -1, y = -1 }
 local seeking = false
@@ -106,18 +107,21 @@ local function track_label(t)
     return table.concat(parts, " · ")
 end
 
+-- The app remembers the choice for the next episode.
+local function picked(kind) mp.commandv("script-message", "materialbox-picked", kind) end
+
 local function menu_items()
     local items = {}
     if menu == "audio" then
         for _, t in ipairs(tracks("audio")) do
-            items[#items + 1] = { label = track_label(t), selected = t.selected, act = function() mp.set_property_number("aid", t.id) end }
+            items[#items + 1] = { label = track_label(t), selected = t.selected, act = function() mp.set_property_number("aid", t.id); picked("audio") end }
         end
     elseif menu == "sub" then
         local any = false
         for _, t in ipairs(tracks("sub")) do if t.selected then any = true end end
-        items[#items + 1] = { label = "Off", selected = not any, act = function() mp.set_property("sid", "no") end }
+        items[#items + 1] = { label = "Off", selected = not any, act = function() mp.set_property("sid", "no"); picked("sub") end }
         for _, t in ipairs(tracks("sub")) do
-            items[#items + 1] = { label = track_label(t), selected = t.selected, act = function() mp.set_property_number("sid", t.id) end }
+            items[#items + 1] = { label = track_label(t), selected = t.selected, act = function() mp.set_property_number("sid", t.id); picked("sub") end }
         end
     elseif menu == "speed" then
         local cur = mp.get_property_number("speed", 1)
@@ -177,7 +181,8 @@ local function render()
             text(x + widths[i] / 2, py + ph / 2, 5, 20 * s, c.label, on and "1D1B20" or "FFFFFF", "00", true)
             button(x, py, widths[i], ph, function()
                 if c.id == "fs" then toggle_fs(); menu = nil
-                else menu = (menu == c.id) and nil or c.id end
+                elseif menu == c.id then menu = nil
+                else menu = c.id; menu_from = 0 end
             end)
             x = x + widths[i] + gap
         end
@@ -251,17 +256,25 @@ local function render()
             local items = menu_items()
             local rw, rh = 340 * s, 46 * s
             local mx2, my2 = w - 28 * s - rw, py + ph + 10 * s
-            local mh = math.max(1, #items) * rh + 16 * s
+            local fits = math.max(3, math.floor((h - my2 - 40 * s) / rh))
+            menu_from = math.max(0, math.min(menu_from, #items - fits))
+            local mh = math.max(1, math.min(fits, #items)) * rh + 16 * s
             shape(rr(mx2, my2, rw, mh, 20 * s), "1D1B20", "18")
+            -- Clicks in the panel's padding do nothing. The last button at a place wins, so its items come after it.
+            button(mx2, my2, rw, mh, function() end)
+            if #items > fits then
+                local bar = mh - 40 * s
+                shape(rr(mx2 + rw - 5 * s, my2 + 20 * s + bar * menu_from / #items, 3 * s, bar * fits / #items, 1.5 * s), "FFFFFF", "60")
+            end
             if #items == 0 then text(mx2 + 20 * s, my2 + 8 * s + rh / 2, 4, 20 * s, "None in this video", "FFFFFF", "60") end
-            for i, it in ipairs(items) do
-                local iy = my2 + 8 * s + (i - 1) * rh
+            for i = menu_from + 1, math.min(#items, menu_from + fits) do
+                local it = items[i]
+                local iy = my2 + 8 * s + (i - 1 - menu_from) * rh
                 if hovered(mx2, iy, rw, rh) then shape(rr(mx2 + 6 * s, iy, rw - 12 * s, rh, 14 * s), "FFFFFF", "E0") end
                 if it.selected then text(mx2 + 22 * s, iy + rh / 2, 4, 20 * s, "✓", accent, "00", true) end
                 text(mx2 + 52 * s, iy + rh / 2, 4, 20 * s, it.label, it.selected and accent or "FFFFFF", "00", it.selected)
                 button(mx2, iy, rw, rh, function() it.act(); menu = nil end)
             end
-            button(mx2, my2, rw, mh, function() end) -- clicks in the panel's padding do nothing
         end
     end
 
@@ -361,8 +374,9 @@ mp.add_forced_key_binding("j", "mb-j", function() mp.commandv("seek", "-10", "re
 mp.add_forced_key_binding("l", "mb-l", function() mp.commandv("seek", "10", "relative", "exact"); show() end, { repeatable = true })
 mp.add_forced_key_binding("UP", "mb-up", function() mp.command("add volume 5"); mp.osd_message("Volume " .. mp.get_property("volume") .. "%", 1) end, { repeatable = true })
 mp.add_forced_key_binding("DOWN", "mb-down", function() mp.command("add volume -5"); mp.osd_message("Volume " .. mp.get_property("volume") .. "%", 1) end, { repeatable = true })
-mp.add_forced_key_binding("WHEEL_UP", "mb-wup", function() mp.command("add volume 5"); mp.osd_message("Volume " .. mp.get_property("volume") .. "%", 1) end)
-mp.add_forced_key_binding("WHEEL_DOWN", "mb-wdown", function() mp.command("add volume -5"); mp.osd_message("Volume " .. mp.get_property("volume") .. "%", 1) end)
+local function scroll_menu(by) if menu then menu_from = math.max(0, menu_from + by); show(); return true end end
+mp.add_forced_key_binding("WHEEL_UP", "mb-wup", function() if scroll_menu(-1) then return end; mp.command("add volume 5"); mp.osd_message("Volume " .. mp.get_property("volume") .. "%", 1) end)
+mp.add_forced_key_binding("WHEEL_DOWN", "mb-wdown", function() if scroll_menu(1) then return end; mp.command("add volume -5"); mp.osd_message("Volume " .. mp.get_property("volume") .. "%", 1) end)
 mp.add_forced_key_binding("m", "mb-mute", function() mp.command("cycle mute"); mp.osd_message(mp.get_property_bool("mute") and "Muted" or "Sound on", 1) end)
 mp.add_forced_key_binding("f", "mb-f", toggle_fs)
 mp.add_forced_key_binding("ESC", "mb-esc", function()

@@ -29,9 +29,9 @@ import coil3.compose.AsyncImage
 fun MediaRow(row: HomeRow, onOpen: (MediaItem) -> Unit, modifier: Modifier = Modifier, ranked: Boolean = false, onTitle: (() -> Unit)? = null) {
     Column(modifier) {
         RowTitle(row.title, onClick = onTitle)
-        if (ranked) Ranked(row.items.take(HomeLayout.TOP), onOpen)
+        if (ranked) Ranked(row.items.distinctBy { it.id }.take(HomeLayout.TOP), onOpen)
         else LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(row.items, key = { it.id }) { item -> PosterCard(item, onClick = { onOpen(item) }) }
+            items(row.items.distinctBy { it.id }, key = { it.id }) { item -> PosterCard(item, onClick = { onOpen(item) }) }
         }
     }
 }

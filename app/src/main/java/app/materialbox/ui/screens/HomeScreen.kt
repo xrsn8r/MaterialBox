@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import kotlinx.coroutines.Job
 import app.materialbox.ui.PasskeyTip
 import app.materialbox.common.attempt
 import kotlinx.coroutines.delay
@@ -107,15 +108,20 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private var loading: Job? = null
+
+    /** The newest request counts: an older one still on its way could bring back rows of an addon that's gone. */
     fun load(pullToRefresh: Boolean = false) {
-        viewModelScope.launch {
+        loading?.cancel()
+        refreshing.value = pullToRefresh
+        loading = viewModelScope.launch {
             val addonUrls = container.addons.addons.first().map { it.manifestUrl }
             // Last session's rows first, so Home is instant; fresh rows replace them quietly.
             if (_rows.value !is UiState.Ready) {
                 container.homeCache.read(addonUrls)?.let { _rows.value = UiState.Ready(it) }
             }
             val showing = _rows.value is UiState.Ready
-            if (pullToRefresh) refreshing.value = true else if (!showing) _rows.value = UiState.Loading
+            if (!pullToRefresh && !showing) _rows.value = UiState.Loading
             val result = attempt { container.content.home(fresh = pullToRefresh) }
             needsAddon.value = result.exceptionOrNull() is NoAddonsException
             result.onSuccess { rows ->

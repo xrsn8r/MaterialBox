@@ -235,7 +235,7 @@ fun <T> TvRow(
                 contentPadding = PaddingValues(horizontal = TvSideMargin, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(items, key = key) { Box(place?.card(TvPlace.id(title, key(it))) ?: Modifier) { content(it) } }
+                items(items.distinctBy(key), key = key) { Box(place?.card(TvPlace.id(title, key(it))) ?: Modifier) { content(it) } }
             }
         }
     }

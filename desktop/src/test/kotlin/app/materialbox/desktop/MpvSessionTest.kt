@@ -24,7 +24,7 @@ class MpvSessionTest {
         println("mpv test: using $mpv")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val actions = mutableListOf<String>()
-        val s = MpvSession(mpv, scope) { synchronized(actions) { actions += it } }
+        val s = MpvSession(mpv, scope, { synchronized(actions) { actions += it } })
         try {
             s.start(video, "Test · E1", 0, emptyList(), ShowTracks(), "vo=x11\nao=null", fullscreen = true,
                 info = PlayerInfo("Test", "E1", hasNext = true, hasPrev = true, accent = "D0BCFF")) {}
@@ -42,7 +42,7 @@ class MpvSessionTest {
             // Switching episodes keeps the same mpv window.
             s.seekTo(60_000)
             withTimeout(5_000) { while (s.state.value.positionMs < 55_000) delay(50) }
-            s.load(video, "Test · E2", 0, emptyList(), ShowTracks(), "", PlayerInfo("Test", "E2", false, true, "D0BCFF"))
+            s.load(video, "Test · E2", 0, emptyList(), ShowTracks(), emptyMap(), PlayerInfo("Test", "E2", false, true, "D0BCFF"))
             withTimeout(10_000) { while (s.state.value.positionMs > 10_000 || s.state.value.durationMs <= 0) delay(100) }
             assertTrue(s.state.value.running)
             println("mpv test: passed all steps")
