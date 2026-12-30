@@ -15,6 +15,7 @@ import java.io.File
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
@@ -36,14 +37,20 @@ class MpvController(
     // libmpv only copes with one player at a time. When a new player replaces an old one (next episode,
     // "Play on TV" while something plays), Compose builds the new one before the old one is disposed,
     // so stop the old one first or mpv fails to start and playback drops to ExoPlayer.
-    init { current?.release() }
+    // With one that won't stop, the caller goes on with ExoPlayer.
+    init {
+        current?.release()
+        check(leaving?.awaitEnd(2_000) != false) { "The last mpv is still closing" }
+    }
 
     private val mpv: MPVLib = MPVLib.create(context.applicationContext)
         ?: throw IllegalStateException("mpv failed to start on this device")
-    @Volatile private var released = false
+    /** Everything mpv is told or asked, in order. Its answers can take seconds. */
+    private val thread = OwnThread("mpv")
+    private val released get() = thread.finished
 
     init { current = this }
-    private var fileLoaded = false
+    @Volatile private var fileLoaded = false
 
     private val observer = object : MPVLib.EventObserver {
         override fun eventProperty(property: String, value: Double) {
@@ -74,8 +81,7 @@ class MpvController(
                 MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
                     fileLoaded = true
                     _state.update { it.copy(isBuffering = false) }
-                    addSubtitles()
-                    matchFrameRate()
+                    thread.tell { addSubtitles(); matchFrameRate() }
                 }
                 MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> _state.update { it.copy(isBuffering = false) }
             }
@@ -178,17 +184,18 @@ class MpvController(
     /** Where mpv draws right now, so the screen can be told the video's frame rate. */
     private var surface: Surface? = null
 
-    override fun frameRate(): Float? =
-        if (released) null else mpv.getPropertyDouble("container-fps")?.toFloat()?.takeIf { it > 0f }
+    private fun fps() = mpv.getPropertyDouble("container-fps")?.toFloat()?.takeIf { it > 0f }
+    override fun frameRate(): Float? = thread.ask { fps() }
 
     private fun matchFrameRate() {
         val target = surface?.takeIf { it.isValid } ?: return
-        val fps = frameRate() ?: return
+        val fps = fps() ?: return
         if (Build.VERSION.SDK_INT >= 30) runCatching { target.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
     }
 
-    override fun attachSurface(surface: Surface) {
-        if (released) return
+    override fun attachSurface(surface: Surface) = thread.tell {
+        // Gone again before mpv got to it.
+        if (!surface.isValid) return@tell
         this.surface = surface
         mpv.attachSurface(surface)
         if (fileLoaded) matchFrameRate()
@@ -200,17 +207,18 @@ class MpvController(
         }
     }
 
-    override fun surfaceSizeChanged(width: Int, height: Int) {
-        if (!released) mpv.setPropertyString("android-surface-size", "${width}x$height")
-    }
+    override fun surfaceSizeChanged(width: Int, height: Int) = thread.tell { mpv.setPropertyString("android-surface-size", "${width}x$height") }
 
+    /** The surface goes away once this returns, so mpv gets a moment to let go of it. */
     override fun detachSurface() {
-        if (released) return
-        // mpv needs vo=null while it has no surface to draw on (e.g. app backgrounded).
-        mpv.setPropertyString("vo", "null")
-        mpv.setOptionString("force-window", "no")
-        mpv.detachSurface()
-        surface = null
+        if (released) { thread.awaitEnd(1_000); return }
+        thread.tellAndWait(1_000) {
+            // mpv needs vo=null while it has no surface to draw on (e.g. app backgrounded).
+            mpv.setPropertyString("vo", "null")
+            mpv.setOptionString("force-window", "no")
+            mpv.detachSurface()
+            surface = null
+        }
     }
 
     private fun addSubtitles() {
@@ -219,41 +227,27 @@ class MpvController(
         }
     }
 
-    override fun togglePlay() {
-        if (released) return
-        val paused = mpv.getPropertyBoolean("pause") ?: false
-        mpv.setPropertyBoolean("pause", !paused)
-    }
+    override fun togglePlay() = thread.tell { mpv.setPropertyBoolean("pause", !(mpv.getPropertyBoolean("pause") ?: false)) }
+    override fun pause() = thread.tell { mpv.setPropertyBoolean("pause", true) }
+    override fun play() = thread.tell { mpv.setPropertyBoolean("pause", false) }
+    override fun setSpeed(speed: Float) = thread.tell { mpv.setPropertyDouble("speed", speed.toDouble()) }
+    override fun setSubtitleDelay(ms: Long) = thread.tell { mpv.setPropertyDouble("sub-delay", ms / 1000.0) }
 
-    override fun pause() {
-        if (!released) mpv.setPropertyBoolean("pause", true)
-    }
-
-    override fun play() {
-        if (!released) mpv.setPropertyBoolean("pause", false)
-    }
-
-    override fun setSpeed(speed: Float) {
-        if (!released) mpv.setPropertyDouble("speed", speed.toDouble())
-    }
-
-    override fun setSubtitleDelay(ms: Long) {
-        if (!released) mpv.setPropertyDouble("sub-delay", ms / 1000.0)
-    }
-
-    override fun setSubtitleSize(percent: Int) {
-        if (released) return
+    override fun setSubtitleSize(percent: Int) = thread.tell {
         mpv.setPropertyString("sub-ass-override", if (percent == 100) "no" else "scale")
         mpv.setPropertyDouble("sub-scale", percent / 100.0)
     }
 
-    override fun seekTo(positionMs: Long) {
-        if (released) return
-        mpv.command(arrayOf("seek", "${positionMs / 1000.0}", "absolute"))
+    override fun seekTo(positionMs: Long) = thread.tell { mpv.command(arrayOf("seek", "${positionMs / 1000.0}", "absolute")) }
+
+    /** What [tracks] last said, for when mpv is too busy to answer. */
+    private val known = ConcurrentHashMap<TrackType, List<TrackInfo>>()
+    override fun tracks(type: TrackType): List<TrackInfo> {
+        thread.ask { trackList(type).also { known[type] = it } }
+        return known[type].orEmpty()
     }
 
-    override fun tracks(type: TrackType): List<TrackInfo> {
-        if (released) return emptyList()
+    private fun trackList(type: TrackType): List<TrackInfo> {
         val wanted = if (type == TrackType.AUDIO) "audio" else "sub"
         val count = mpv.getPropertyInt("track-list/count") ?: 0
         return (0 until count).mapNotNull { i ->
@@ -271,22 +265,20 @@ class MpvController(
         }
     }
 
-    override fun selectTrack(type: TrackType, id: String?) {
-        if (released) return
-        mpv.setPropertyString(if (type == TrackType.AUDIO) "aid" else "sid", id ?: "no")
-    }
+    override fun selectTrack(type: TrackType, id: String?) = thread.tell { mpv.setPropertyString(if (type == TrackType.AUDIO) "aid" else "sid", id ?: "no") }
 
     override fun release() {
         if (released) return
-        released = true
         if (current === this) current = null
-        mpv.removeObserver(observer)
-        mpv.destroy()
+        leaving = thread
+        thread.finish { mpv.removeObserver(observer); mpv.destroy() }
     }
 
     private companion object {
         /** The mpv player that is alive right now, if any. */
         @Volatile var current: MpvController? = null
+        /** The thread of the last one that was closed. */
+        @Volatile var leaving: OwnThread? = null
 
         /** Writes Android's trusted CA certificates to a PEM file mpv/ffmpeg can read. */
         @Synchronized
@@ -311,8 +303,7 @@ class MpvController(
         }
     }
 
-    override fun videoAspect(): Float? =
-        if (released) null else mpv.getPropertyDouble("video-params/aspect")?.toFloat()?.takeIf { it > 0f }
+    override fun videoAspect(): Float? = thread.ask { mpv.getPropertyDouble("video-params/aspect")?.toFloat()?.takeIf { it > 0f } }
 }
 
 /** How far playback moves before the reported position updates (mpv reports every frame). */

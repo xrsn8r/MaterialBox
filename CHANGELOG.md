@@ -6,6 +6,7 @@ app's "What's new" sheet.
 ## 2.3.1: steadier everywhere
 
 - Fixed: the phone app could close by itself while Home was refreshing.
+- Fixed: the phone and TV apps could freeze when you left them, or changed episodes, while mpv was playing.
 - Fixed on Windows: picking subtitles or audio in the player's menu works. Long lists scroll, and your choice is kept for the next episode.
 - Titles, episodes or people that an addon lists twice no longer close the app, on the phone, TV or Windows.
 - When the connection drops, the phone and TV players try again by themselves and carry on where you were. The TV player also has a Try again button.
