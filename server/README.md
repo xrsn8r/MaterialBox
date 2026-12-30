@@ -127,6 +127,33 @@ To turn it off, remove that line from `.env`, then:
 cd ~/materialbox/server && docker compose rm -sf covers && docker compose up -d
 ```
 
+## MB Books' extensions through this server
+
+With **Through your server** on (MB Books → Extensions), everything its Mihon extensions load goes through this server:
+your internet provider only sees that you're connected to it. It needs server 1.22.0 or later, and nothing to set up.
+
+- Only signed-in devices can use it, for websites on the internet only. Which sites you visit isn't written down here.
+- The sites see this server's address, and so does whoever hosts it. Some sites don't let servers in.
+
+### Human checks for MB Books
+
+[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), made by someone else, can pass sites' "I am human" checks with
+a browser on this server. It's off unless you turn it on, and needs about 1 GB of free memory while it works:
+
+```bash
+cd ~/materialbox/server && (grep -q '^COMPOSE_PROFILES=' .env && sed -i '/^COMPOSE_PROFILES=/{/solver/!s/$/,solver/}' .env || printf '\nCOMPOSE_PROFILES=solver\n' >> .env) && ./update.sh
+```
+
+- A pass only counts for the address that earned it, so it's only used while **Through your server** is on.
+- It doesn't get past every check, and can stop working when sites change theirs. MB Books then shows you the site's own check.
+- Only this server can reach it, and its log doesn't keep the addresses it's asked about.
+
+To turn it off, take `solver` out of that line in `.env`, then:
+
+```bash
+cd ~/materialbox/server && docker compose rm -sf solver && docker compose up -d
+```
+
 ## The web page
 
 Open `https://<your domain>` in any browser and sign in. For each profile:

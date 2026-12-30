@@ -57,6 +57,23 @@ jobs:
       - name: Build the server Docker image
         run: docker build -f server/Dockerfile -t materialbox-server:ci .
 
+      # The way it runs on a real server: with next to no rights, and little memory.
+      - name: FlareSolverr starts and opens a page
+        working-directory: server
+        run: |
+          echo "MB_DOMAIN=localhost" > .env
+          docker compose --profile solver up -d solver
+          for i in $(seq 1 30); do
+            answer=$(docker compose exec -T solver curl -s -m 60 http://localhost:8191/v1 -H 'Content-Type: application/json' \
+              -d '{"cmd":"request.get","url":"https://example.com/?private","maxTimeout":50000,"returnOnlyCookies":true}' || true)
+            echo "$answer" | grep -q '"status": *"ok"' && echo "$answer" | grep -q userAgent && break
+            sleep 2
+          done
+          echo "$answer"; docker compose logs solver | tail -20; docker stats --no-stream
+          echo "$answer" | grep -q '"status": *"ok"' || { echo "::error::FlareSolverr doesn't work"; exit 1; }
+          if docker compose logs solver | grep -q private; then echo "::error::Its log keeps addresses"; exit 1; fi
+          docker compose --profile solver down
+
   desktop:
     # Windows is where it runs, and where files behave differently.
     strategy:
