@@ -1,5 +1,11 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
+import app.materialbox.ui.AppStylePicker
+import app.materialbox.data.AppStyle
+import app.materialbox.common.LocalLiquidGlass
 import app.materialbox.ui.familySheet
 import app.materialbox.common.FamilyPicture
 import androidx.compose.ui.unit.sp
@@ -105,14 +111,15 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     if (category == SettingsCategory.SUBTITLES) { SubtitlePage(contentPadding, onBack); return }
     KeepLight()
+    val glass = LocalLiquidGlass.current
     var input by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val updateState by container.updates.state.collectAsStateWithLifecycle()
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+        modifier = Modifier.fillMaxSize().then(if (glass) Modifier else Modifier.statusBarsPadding()),
+        contentPadding = PaddingValues(top = if (glass) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else 0.dp, start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { ScreenTitle(category?.title ?: "Settings", onBack = onBack.takeIf { category != null }) { if (category == null) Watching() } }
@@ -121,8 +128,11 @@ fun SettingsScreen(
             SettingsCategory.APPEARANCE -> item {
                 val pureBlack by container.settings.pureBlack.collectAsStateWithLifecycle(initialValue = false)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ThemeTiles(themeMode, pureBlack) { scope.launch { container.settings.setThemeMode(it) } }
-                    SettingSwitch("Pure black", "The page stays black whenever the app is dark, and only the artwork and buttons have colour. Saves power on AMOLED screens.", pureBlack, { scope.launch { container.settings.setPureBlack(it) } })
+                    Text("App style", style = MaterialTheme.typography.titleMedium)
+                    AppStylePicker(if (glass) AppStyle.GLASS else AppStyle.MATERIAL) { scope.launch { container.settings.setAppStyle(it) } }
+                    if (glass) SettingNote("Always dark, on pure black. This phone keeps its own style.")
+                    else ThemeTiles(themeMode, pureBlack) { scope.launch { container.settings.setThemeMode(it) } }
+                    if (!glass) SettingSwitch("Pure black", "The page stays black whenever the app is dark, and only the artwork and buttons have colour. Saves power on AMOLED screens.", pureBlack, { scope.launch { container.settings.setPureBlack(it) } })
                 }
             }
             SettingsCategory.HOME -> {
@@ -320,7 +330,7 @@ fun SettingsScreen(
 }
 
 enum class SettingsCategory(val title: String, val summary: String, val icon: ImageVector) {
-    APPEARANCE("Appearance", "Theme and pure black", Icons.Rounded.Palette),
+    APPEARANCE("Appearance", "App style, theme and pure black", Icons.Rounded.Palette),
     HOME("Home screen", "Rows and featured titles", Icons.Rounded.Home),
     SUGGESTIONS("Suggestions", "AI picks through OpenRouter", Icons.Rounded.AutoAwesome),
     PLAYBACK("Playback", "Players, autoplay and skipping", Icons.Rounded.PlayCircle),
@@ -345,6 +355,7 @@ private fun Watching() {
 @Composable
 private fun CategoryList(onOpen: (SettingsCategory) -> Unit) {
     val now = settingValues()
+    if (LocalLiquidGlass.current) return GlassCategories(now, onOpen)
     Column {
         SettingsCategory.entries.forEach { cat ->
             Row(
@@ -379,7 +390,7 @@ private fun settingValues(): Map<SettingsCategory, String> {
     val rows = c.content.homeCatalogs(addons).count { it.first !in hidden }
     val names = MediaKind.entries.map { (engines[it] ?: c.settings.defaultEngine(it)).label }.distinct()
     return mapOf(
-        SettingsCategory.APPEARANCE to theme.label + if (black) ", pure black" else "",
+        SettingsCategory.APPEARANCE to if (LocalLiquidGlass.current) AppStyle.GLASS.label else theme.label + if (black) ", pure black" else "",
         SettingsCategory.HOME to if (rows == 1) "1 row" else "$rows rows",
         SettingsCategory.SUGGESTIONS to if (key.isBlank()) "Off" else model?.name?.substringAfter(": ") ?: "On",
         SettingsCategory.PLAYBACK to names.joinToString(" and ") + if (autoplay) ", autoplay" else "",

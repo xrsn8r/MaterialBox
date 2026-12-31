@@ -1,5 +1,21 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.staticCompositionLocalOf
+import app.materialbox.common.LiquidDockGap
+import app.materialbox.common.LiquidDockMargin
+import app.materialbox.common.LiquidDockBar
+import app.materialbox.common.LiquidDock
+import app.materialbox.common.liquidSource
+import app.materialbox.common.rememberLiquidSource
+import app.materialbox.common.LocalLiquidApp
+import app.materialbox.common.LiquidSource
+import app.materialbox.common.GlassPage
+import app.materialbox.common.LiquidArea
+import app.materialbox.common.LocalLiquidGlass
 import app.materialbox.common.NavBarControlHeight
 import app.materialbox.common.NavBarItem
 import app.materialbox.common.SlidingPage
@@ -167,10 +183,11 @@ private fun AppContent(
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val hazeState = rememberHazeState()
+    val glass = LocalLiquidGlass.current; val pages = rememberLiquidSource(); val dock = remember { DockField() }
 
     // Screens scroll under the floating bar; this keeps their last items reachable.
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val padding = PaddingValues(bottom = navInset + NavBarControlHeight + 32.dp)
+    val padding = PaddingValues(bottom = navInset + (if (glass) LiquidDockBar + LiquidDockMargin + 20.dp else NavBarControlHeight + 32.dp))
     // Apple Music style: scrolling down shrinks the tabs to one button, and a mini-player moves
     // into the same row; scrolling up (or tapping that button) brings the tabs back.
     var navCompact by remember { mutableStateOf(false) }
@@ -188,13 +205,18 @@ private fun AppContent(
             }
         }
     }
-    val compactNow = navCompact && showBar
-    val miniBottom = when {
+    // On Search the glass bar is a field to type in.
+    val compactNow = navCompact && showBar && !(glass && tabIndex == SEARCH_TAB)
+    val miniBottom = if (glass) navInset + LiquidDockMargin + (if (showBar && !compactNow) LiquidDockBar + LiquidDockGap else 0.dp) else when {
         compactNow -> navInset + 12.dp
         showBar -> navInset + NavBarControlHeight + 24.dp
         else -> navInset + 12.dp
     }
-    val miniSide = if (compactNow) NavBarCompactInset else 12.dp
+    val miniSide = when {
+        glass -> if (compactNow) LiquidDockMargin + LiquidDockBar + LiquidDockGap else LiquidDockMargin
+        compactNow -> NavBarCompactInset
+        else -> 12.dp
+    }
 
     val openDetails: (MediaItem) -> Unit = { nav.navigate(DetailsRoute.of(it)) { launchSingleTop = true } }
     // Standard tab behavior: keep each tab's state, don't stack tabs.
@@ -216,12 +238,12 @@ private fun AppContent(
 
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-    Box(Modifier.fillMaxSize().nestedScroll(compactScroll)) {
+    CompositionLocalProvider(LocalLiquidApp provides pages.takeIf { glass }, LocalDockField provides dock.takeIf { glass }) { Box(Modifier.fillMaxSize().nestedScroll(compactScroll)) {
         NavHost(
             nav,
             startDestination = HomeRoute,
             // Only the pages: the player's video can't be blurred live.
-            modifier = Modifier.fillMaxSize().sheetBackdrop().hazeSource(hazeState),
+            modifier = Modifier.fillMaxSize().then(if (glass) Modifier.liquidSource(pages) else Modifier.sheetBackdrop().hazeSource(hazeState)),
             enterTransition = slides.enter,
             exitTransition = slides.exit,
             popEnterTransition = slides.popEnter,
@@ -230,18 +252,18 @@ private fun AppContent(
             predictivePopExitTransition = slides.swipeExit,
         ) {
             composable<HomeRoute> {
-                SlidingPage(slides, Modifier.lit(light), tab = "home") { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings, onForYou = { nav.navigate(ForYouRoute) { launchSingleTop = true } }) }
+                SlidingPage(slides, Modifier.lit(light), tab = "home") { LiquidArea { HomeScreen(contentPadding = padding, onOpen = openDetails, onOpenSettings = openAddonSettings, onForYou = { nav.navigate(ForYouRoute) { launchSingleTop = true } }) } }
             }
-            composable<SearchRoute> { SlidingPage(slides, Modifier.lit(light), tab = "search") { SearchScreen(contentPadding = padding, onOpen = openDetails) } }
-            composable<LibraryRoute> { SlidingPage(slides, Modifier.lit(light), tab = "library") { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } }
+            composable<SearchRoute> { SlidingPage(slides, Modifier.lit(light), tab = "search") { GlassPage { SearchScreen(contentPadding = padding, onOpen = openDetails) } } }
+            composable<LibraryRoute> { SlidingPage(slides, Modifier.lit(light), tab = "library") { GlassPage { LibraryScreen(contentPadding = padding, onOpen = openDetails, onPlay = { PlayerSession.open() }) } } }
             composable<SettingsRoute> {
-                SlidingPage(slides, Modifier.lit(light), tab = "settings") { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) }
+                SlidingPage(slides, Modifier.lit(light), tab = "settings") { GlassPage { SettingsScreen(contentPadding = padding, onOpenCategory = { nav.navigate(SettingsCategoryRoute(it.name)) }) } }
             }
             composable<SettingsCategoryRoute> { entry ->
                 val category = runCatching { SettingsCategory.valueOf(entry.toRoute<SettingsCategoryRoute>().id) }.getOrNull()
-                SlidingPage(slides, Modifier.lit(light)) { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) }
+                SlidingPage(slides, Modifier.lit(light)) { GlassPage { SettingsScreen(contentPadding = padding, category = category, onBack = { nav.popBackStack() }) } }
             }
-            composable<ForYouRoute> { SlidingPage(slides, Modifier.lit(light)) { ForYouScreen(PaddingValues(bottom = navInset), onOpen = openDetails, onBack = { nav.popBackStack() }) } }
+            composable<ForYouRoute> { SlidingPage(slides, Modifier.lit(light)) { GlassPage { ForYouScreen(PaddingValues(bottom = navInset), onOpen = openDetails, onBack = { nav.popBackStack() }) } } }
             composable<DetailsRoute> { entry ->
                 SlidingPage(slides, Modifier.lit(light)) {
                     DetailsScreen(
@@ -256,11 +278,13 @@ private fun AppContent(
         }
 
         // Soft scrim behind the status bar on the main tabs. Details has its own dark top gradient.
-        StatusBarScrim(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = slides.navBarFraction(showBar) })
+        if (!glass || tabIndex == 0) StatusBarScrim(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = slides.navBarFraction(showBar) })
 
         // The bar rises and sinks with the tab page it belongs to, so it follows a back swipe too.
         val barShown by remember(showBar) { derivedStateOf { slides.navBarFraction(showBar) > 0f } }
-        if (barShown) FloatingNavBar(
+        val place = Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - slides.navBarFraction(showBar)) * size.height }
+        if (barShown && glass) GlassBar(tabIndex, lastTab, pages, compactNow, dock, navInset, { openTab(pillTabs[it].route) }, { navCompact = false }, place)
+        else if (barShown) FloatingNavBar(
             items = pillTabs.map { it.item },
             selectedIndex = tabIndex,
             onSelect = { openTab(pillTabs[it].route) },
@@ -269,9 +293,7 @@ private fun AppContent(
             compact = compactNow,
             onExpand = { navCompact = false },
             lastIndex = lastTab,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .graphicsLayer { translationY = (1f - slides.navBarFraction(showBar)) * size.height },
+            modifier = place,
         )
 
         SnackbarHost(
@@ -293,18 +315,19 @@ private fun AppContent(
                     miniBottom = miniBottom,
                     miniSide = miniSide,
                     appHaze = hazeState,
+                    appGlass = pages.takeIf { glass },
                 )
             }
         }
 
         // Controlling another device (Play on TV): the remote page, or its bar above the navigation.
-        RemotePlayerOverlay(miniBottom = miniBottom, miniSide = miniSide, hazeState = hazeState)
+        RemotePlayerOverlay(miniBottom = miniBottom, miniSide = miniSide, hazeState = hazeState, appGlass = pages.takeIf { glass })
 
         // New version found: a banner slides down from the top (hidden while the player fills the screen).
         UpdateBanner(container.updates, visible = !(PlayerSession.active && PlayerSession.covering), modifier = Modifier.align(Alignment.TopCenter))
 
         ProfilePickerAtLaunch()
-    }
+    } }
     }
 
     val updateState by container.updates.state.collectAsStateWithLifecycle()
@@ -361,6 +384,27 @@ private fun AppContent(
             dismissButton = { TextButton(onClick = onPendingAddonHandled) { Text("Cancel") } },
         )
     }
+}
+
+/** Search puts its field here, for the glass bar to open into. Null in the Material style. */
+@Stable
+internal class DockField { var field by mutableStateOf<(@Composable () -> Unit)?>(null) }
+internal val LocalDockField = staticCompositionLocalOf<DockField?> { null }
+
+/** The bar of the Liquid glass style: Search has a button of its own beside the other tabs. It rises with the keyboard. */
+@Composable
+private fun GlassBar(tab: Int, last: Int, pages: LiquidSource, folded: Boolean, search: DockField, inset: Dp, onOpen: (Int) -> Unit, onUnfold: () -> Unit, modifier: Modifier) {
+    val focus = LocalFocusManager.current
+    val searching = tab == SEARCH_TAB
+    val keys = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val tabs = pillTabs.indices.filter { it != SEARCH_TAB }
+    // While it's sinking there is no tab: it keeps the one it had.
+    val at = tabs.indexOf(if (tab < 0 || searching) last else tab).coerceAtLeast(0)
+    LiquidDock(
+        tabs.map { pillTabs[it].item }, at, { focus.clearFocus(); onOpen(tabs[it]) }, pages, folded, searching, onUnfold, { onOpen(SEARCH_TAB) },
+        modifier.padding(start = LiquidDockMargin, end = LiquidDockMargin, bottom = maxOf(inset, if (searching) keys else 0.dp) + LiquidDockMargin),
+        field = { search.field?.invoke() }, player = null,
+    )
 }
 
 /**

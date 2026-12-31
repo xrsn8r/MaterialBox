@@ -1,5 +1,12 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.common.clearGlass
+import app.materialbox.common.LiquidDockMargin
+import app.materialbox.common.LiquidDockBar
+import app.materialbox.common.NoTitle
+import app.materialbox.ui.LocalDockField
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.Role
@@ -259,7 +266,12 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
 
     // The field sits where your thumb is: above the navigation, or above the keyboard while you type.
     val lift = contentPadding.calculateBottomPadding() - 14.dp + if (PlayerSession.active && !PlayerSession.covering) 76.dp else 0.dp
-    val bottom = lift + FIELD + 16.dp
+    val dock = LocalDockField.current
+    val bottom = lift + (if (dock == null) FIELD else 0.dp) + 16.dp
+    val hint = if (canAsk) "Titles, or what you're in the mood for" else "Anime, films and shows"
+    val field: @Composable () -> Unit = { SearchField(query, hint, onChange = { vm.closeAnswer(); vm.query.value = it }, onDone = vm::commit, onVoice = startVoice, clear = dock != null) }
+    // In the Liquid glass style the bar at the bottom opens into it.
+    if (dock != null) { SideEffect { dock.field = field }; DisposableEffect(dock) { onDispose { dock.field = null } } }
     Box(Modifier.fillMaxSize()) {
         when {
             answer != null -> Column(Modifier.statusBarsPadding()) {
@@ -267,13 +279,13 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
                 ScreenTitle("Suggestions", Modifier.padding(horizontal = 16.dp), onBack = vm::closeAnswer)
                 AnswerPage(answer!!, bottom, onRetry = vm::ask, onOpen = onOpen)
             }
-            found != null && found.isNotEmpty() -> Found(
+            found != null && found.isNotEmpty() -> { NoTitle(); Found(
                 best, rows, SearchFilters.kinds(found), SearchFilters.genres(found.flatMap { it.items }, kind), kind, genre, bottom,
                 saved = watchlist.any { it.id == best?.id },
                 onKind = { vm.kindFilter.value = it; vm.genreFilter.value = null }, onGenre = { vm.genreFilter.value = it },
                 onSave = { item, on -> container.appScope.launch { container.setWatchlisted(item, on) } },
                 onPlay = { PlayOnOpen.ask(it); open(it) }, onOpen = open,
-            )
+            ) }
             results == null && browsing == null && (recent.isNotEmpty() || trending != null || genres.isNotEmpty()) -> BrowsePage(
                 recent, trending, genres, posters, bottom,
                 onPick = { vm.query.value = it }, onForget = vm::forget, onClear = vm::clearRecent, onGenre = { vm.browseGenre.value = it }, onOpen = onOpen,
@@ -290,20 +302,17 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
             }
         }
         Column(
-            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets(bottom = lift).union(WindowInsets.ime.add(WindowInsets(bottom = 12.dp)))).padding(horizontal = 16.dp),
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets(bottom = lift).union(WindowInsets.ime.add(WindowInsets(bottom = if (dock == null) 12.dp else 12.dp + LiquidDockBar + LiquidDockMargin)))).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (canAsk && answer == null && query.trim().length >= 3) Row(
-                Modifier.clip(CircleShape).background(light?.tones?.lit ?: glassTint()).clickable(role = Role.Button, onClick = vm::ask).padding(horizontal = 18.dp, vertical = 11.dp),
+                (if (dock != null) Modifier.clearGlass().clip(CircleShape) else Modifier.clip(CircleShape).background(light?.tones?.lit ?: glassTint())).clickable(role = Role.Button, onClick = vm::ask).padding(horizontal = 18.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(20.dp), tint = glowColour())
                 Text("Ask AI about “${query.trim()}”", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            SearchField(
-                query, if (canAsk) "Titles, or what you're in the mood for" else "Anime, films and shows",
-                onChange = { vm.closeAnswer(); vm.query.value = it }, onDone = vm::commit, onVoice = startVoice,
-            )
+            if (dock == null) field()
         }
     }
 }
@@ -311,8 +320,9 @@ fun SearchScreen(contentPadding: PaddingValues, onOpen: (MediaItem) -> Unit) {
 private val FIELD = 58.dp
 
 @Composable
-private fun SearchField(query: String, hint: String, onChange: (String) -> Unit, onDone: () -> Unit, onVoice: () -> Unit) {
-    val ground by animateColorAsState(LocalPageLight.current?.tones?.lit ?: MaterialTheme.colorScheme.surfaceContainerHigh, label = "field")
+private fun SearchField(query: String, hint: String, onChange: (String) -> Unit, onDone: () -> Unit, onVoice: () -> Unit, /** On glass that's there already. */ clear: Boolean = false) {
+    val solid by animateColorAsState(LocalPageLight.current?.tones?.lit ?: MaterialTheme.colorScheme.surfaceContainerHigh, label = "field")
+    val ground = if (clear) Color.Transparent else solid
     val keyboard = LocalSoftwareKeyboardController.current
     TextField(
         value = query,
@@ -332,7 +342,7 @@ private fun SearchField(query: String, hint: String, onChange: (String) -> Unit,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             cursorColor = MaterialTheme.colorScheme.onSurface,
         ),
-        modifier = Modifier.fillMaxWidth().height(FIELD),
+        modifier = Modifier.fillMaxWidth().height(if (clear) LiquidDockBar else FIELD),
     )
 }
 

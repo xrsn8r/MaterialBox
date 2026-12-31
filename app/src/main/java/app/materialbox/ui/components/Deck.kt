@@ -200,7 +200,7 @@ fun Deck(
 private fun PagerState.away(i: Int) = ((currentPage - i) + currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
 
 @Composable
-private fun DeckPicture(item: MediaItem, distance: () -> Float, trailer: Boolean, onTrailerPlaying: (Boolean) -> Unit) {
+internal fun DeckPicture(item: MediaItem, distance: () -> Float, trailer: Boolean, onTrailerPlaying: (Boolean) -> Unit) {
     val context = LocalContext.current
     val tmdb = LocalAppContainer.current.tmdb
     val still = LocalPowerSave.current

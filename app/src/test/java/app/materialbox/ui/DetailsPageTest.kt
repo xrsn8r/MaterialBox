@@ -80,7 +80,7 @@ class DetailsPageTest {
                                         onRelated = {}, onToggleWatched = {}, onEpisode = {}, onChooseStream = {}, onPlayOnTv = {},
                                     )
                                 }
-                                DetailsHeader(show.title, list, haze, playTarget(details, resume, emptySet()), onBack = {}, onPlay = { played = it.videoId })
+                                DetailsHeader(show.title, list, androidx.compose.ui.Modifier, playTarget(details, resume, emptySet()), onBack = {}, onPlay = { played = it.videoId })
                             }
                         }
                     }

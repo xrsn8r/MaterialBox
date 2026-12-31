@@ -1,5 +1,9 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.ExperimentalTextApi
+import app.materialbox.common.GlassShapes
+import app.materialbox.common.LocalLiquidGlass
 import app.materialbox.common.AppShapes
 import app.materialbox.common.LocalPowerSave
 import app.materialbox.common.pureBlack
@@ -33,21 +37,21 @@ val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppConta
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun MaterialBoxTheme(mode: ThemeMode = ThemeMode.SYSTEM, pureBlack: Boolean = false, content: @Composable () -> Unit) {
+fun MaterialBoxTheme(mode: ThemeMode = ThemeMode.SYSTEM, pureBlack: Boolean = false, /** The Liquid glass style, which is always dark. */ glass: Boolean = LocalLiquidGlass.current, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val dark = when (mode) {
+    val dark = glass || when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val black = dark && pureBlack
-    val colors = if (dark) dynamicDarkColorScheme(context).let { if (black) it.pureBlack() else it.standardDark() } else dynamicLightColorScheme(context)
-    CompositionLocalProvider(LocalDarkTheme provides dark, LocalPureBlack provides black, LocalPowerSave provides rememberPowerSave()) {
+    val black = dark && (pureBlack || glass)
+    val colors = if (glass) GlassScheme else if (dark) dynamicDarkColorScheme(context).let { if (black) it.pureBlack() else it.standardDark() } else dynamicLightColorScheme(context)
+    CompositionLocalProvider(LocalDarkTheme provides dark, LocalPureBlack provides black, LocalPowerSave provides rememberPowerSave(), LocalLiquidGlass provides glass) {
         MaterialExpressiveTheme(
             colorScheme = colors,
             motionScheme = MotionScheme.expressive(),
-            typography = AppTypography,
-            shapes = AppShapes,
+            typography = if (glass) GlassTypography else AppTypography,
+            shapes = if (glass) GlassShapes else AppShapes,
             content = content,
         )
     }
@@ -67,9 +71,21 @@ val AppFont = FontFamily(
     Font(R.font.mb_round_bold, FontWeight.Bold),
 )
 
+/** Inter, for the Liquid glass style. One file holds every weight. */
+@OptIn(ExperimentalTextApi::class)
+private val GlassFont = FontFamily(listOf(400, 500, 600, 700).map { Font(R.font.inter, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
+
 /** Everything is in MB Round. Headings (display, headline, large titles) are bold. */
-private val AppTypography: Typography = Typography().let { base ->
-    fun TextStyle.round(weight: FontWeight? = null) = copy(fontFamily = AppFont, fontWeight = weight ?: fontWeight, letterSpacing = 0.sp)
+private val AppTypography: Typography = typography(AppFont)
+
+/** The same in Inter, whose large sizes stand a little closer together. */
+private val GlassTypography: Typography = typography(GlassFont).let { t ->
+    fun TextStyle.tight(size: Int) = copy(fontSize = size.sp, lineHeight = (size * 1.2f).sp, letterSpacing = (-0.5).sp)
+    t.copy(displaySmall = t.displaySmall.tight(34), headlineLarge = t.headlineLarge.tight(32), headlineMedium = t.headlineMedium.tight(27), titleLarge = t.titleLarge.tight(21), titleMedium = t.titleMedium.copy(letterSpacing = (-0.2).sp))
+}
+
+private fun typography(font: FontFamily): Typography = Typography().let { base ->
+    fun TextStyle.round(weight: FontWeight? = null) = copy(fontFamily = font, fontWeight = weight ?: fontWeight, letterSpacing = 0.sp)
     base.copy(
         displayLarge = base.displayLarge.round(FontWeight.Bold),
         displayMedium = base.displayMedium.round(FontWeight.Bold),

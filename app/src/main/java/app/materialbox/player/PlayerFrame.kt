@@ -23,7 +23,7 @@ internal class PlayerFrame(
         val MINI = 64.dp
 
         /** [mini] and [aside] go from 0 to 1: how far it is towards the mini-player, and how far it has made room for the episodes. */
-        fun of(screen: DpSize, margin: Dp, mini: Float, aside: Float, miniBottom: Dp, miniSide: Dp): PlayerFrame {
+        fun of(screen: DpSize, margin: Dp, mini: Float, aside: Float, miniBottom: Dp, miniSide: Dp, /** Of the mini-player. */ corner: Dp = 20.dp): PlayerFrame {
             val wide = screen.width > screen.height
             val top = screen.height - miniBottom - MINI
             // With the episodes open the picture has the left of the screen, or the top of an upright one.
@@ -34,7 +34,7 @@ internal class PlayerFrame(
             fun at(full: Dp, open: Dp, small: Dp): Dp { val now = full + (open - full) * aside; return now + (small - now) * mini }
             val width = at(screen.width, beside, screen.width - miniSide * 2)
             return PlayerFrame(
-                at(0.dp, left, miniSide), at(0.dp, above, top), width, at(screen.height, tall, MINI), 20.dp * mini + 24.dp * aside,
+                at(0.dp, left, miniSide), at(0.dp, above, top), width, at(screen.height, tall, MINI), corner * mini + 24.dp * aside,
                 width + (MINI * 16f / 9f - width) * mini, DpRect(left, above, left + beside, above + tall), top, wide,
             )
         }

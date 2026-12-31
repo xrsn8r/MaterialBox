@@ -1,5 +1,9 @@
 package app.materialbox.ui.components
 
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import app.materialbox.common.LocalLiquidGlass
+import app.materialbox.common.GlassTitle
+import app.materialbox.common.LocalGlassTop
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -54,15 +58,20 @@ sealed interface UiState<out T> {
     data class Ready<T>(val data: T) : UiState<T>
 }
 
+/** An arrow, or in the Liquid glass style only its tip. */
+@Composable
+internal fun backIcon(): ImageVector = if (LocalLiquidGlass.current) Icons.Rounded.ArrowBackIosNew else Icons.AutoMirrored.Rounded.ArrowBack
+
 /** The title at the top of every screen, with a back button on pages you went into. */
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: (@Composable RowScope.() -> Unit)? = null) {
+    LocalGlassTop.current?.let { top -> return GlassTitle(top, text, modifier, onBack, actions?.let { { Row(verticalAlignment = Alignment.CenterVertically) { it() } } }) }
     Row(
         modifier.fillMaxWidth().heightIn(min = 72.dp).padding(top = 16.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (onBack != null) RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, size = 48.dp)
+        if (onBack != null) RoundButton(backIcon(), "Back", onBack, size = 48.dp)
         Text(text, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         actions?.invoke(this)
     }

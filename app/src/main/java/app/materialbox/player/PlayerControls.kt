@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.common.LocalLiquidGlass
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -142,6 +143,7 @@ internal fun Controls(
     onSeekBy: (Long) -> Unit,
     onOpen: (Sheet) -> Unit,
 ) {
+    if (LocalLiquidGlass.current) return GlassControls(title, episode, label, logo, state, moreOn, onMinimise, onTitle, onEpisodes, onNext, findingNext, onTogglePlay, onSeek, onSeekBy, onOpen)
     Box(
         Modifier
             .fillMaxSize()
