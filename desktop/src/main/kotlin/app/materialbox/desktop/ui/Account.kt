@@ -1,5 +1,6 @@
 package app.materialbox.desktop.ui
 
+import app.materialbox.data.sync.signInWithCode
 import app.materialbox.common.attempt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
