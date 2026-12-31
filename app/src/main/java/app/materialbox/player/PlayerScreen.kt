@@ -5,9 +5,6 @@ package app.materialbox.player
 import app.materialbox.common.attempt
 import app.materialbox.common.FeedbackBubble
 import app.materialbox.common.scaledInsteadOfResized
-import app.materialbox.ui.screens.StreamPickerSheet
-import app.materialbox.ui.screens.DetailsViewModel
-import app.materialbox.ui.components.UiState
 import app.materialbox.data.model.StreamOption
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -19,17 +16,12 @@ import app.materialbox.ui.colourSource
 import app.materialbox.ui.Tones
 import android.view.SurfaceView
 import androidx.compose.ui.unit.DpSize
-import app.materialbox.data.Downloads
 import app.materialbox.ui.glassTint
 import androidx.compose.foundation.layout.widthIn
-import app.materialbox.ui.playOn
 import app.materialbox.ui.rememberOtherDevices
 import app.materialbox.ui.LocalStill
-import app.materialbox.ui.WatchTogetherSheet
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
-import app.materialbox.data.episodeMarks
-import app.materialbox.ui.components.EpisodeActionsSheet
 import android.os.Build
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
@@ -73,7 +65,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -101,9 +92,6 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.lerp
 import androidx.lifecycle.Lifecycle
-import app.materialbox.data.StreamFacts
-import app.materialbox.data.StreamHabit
-import app.materialbox.data.live.LiveDevice
 import app.materialbox.widget.ContinueWatchingWidget
 
 /**
@@ -155,14 +143,7 @@ fun PlayerScreen(
         attempt++
     }
 
-    // A stream that failed because the connection dropped resumes by itself once it's back.
-    LaunchedEffect(state.error, controller) {
-        if (state.error != null && !container.network.online.value) {
-            container.network.online.first { it }
-            delay(1_000)
-            retry()
-        }
-    }
+    RetryOnceOnline(controller, state.error, ::retry)
 
     fun switchEngine(engine: PlayerEngine) {
         if (engine == activeEngine) return
@@ -333,26 +314,10 @@ fun PlayerScreen(
     ) {
         val screenW = maxWidth
         val screenH = maxHeight
-        // Geometry: fullscreen fills the screen and the mini-player is a card above the nav bar. In between it's
-        // interpolated with the drag, so the player follows the finger.
-        val miniH = 64.dp
-        val miniY = screenH - miniBottomAnimated - miniH
-        fun lerpDp(a: Dp, b: Dp): Dp = a + (b - a) * m
-        // With the episodes open the picture has the left of the screen (or the top, on an upright one).
-        val wide = screenW > screenH
         val margin = videoSide()
-        val asideW = if (wide) minOf(screenW * 0.6f, (screenH - 48.dp) * 16f / 9f) else screenW - 32.dp
-        val asideH = asideW * 9f / 16f
-        val asideX = if (wide) margin else 16.dp
-        val asideY = if (wide) (screenH - asideH) / 2 else 48.dp
-        fun open(a: Dp, b: Dp): Dp = a + (b - a) * aside
-        val boxX = lerpDp(open(0.dp, asideX), miniSideAnimated)
-        val boxY = lerpDp(open(0.dp, asideY), miniY)
-        val boxW = lerpDp(open(screenW, asideW), screenW - miniSideAnimated * 2)
-        val boxH = lerpDp(open(screenH, asideH), miniH)
-        val corner = 20.dp * m + 24.dp * aside
-        val videoW = lerpDp(boxW, miniH * 16f / 9f)
-        val miniRangePx = with(density) { miniY.toPx() }.coerceAtLeast(1f)
+        val frame = PlayerFrame.of(DpSize(screenW, screenH), margin, m, aside, miniBottomAnimated, miniSideAnimated)
+        val wide = frame.wide
+        val miniRangePx = with(density) { frame.miniTop.toPx() }.coerceAtLeast(1f)
         SideEffect { motion.miniRangePx = miniRangePx }
         val miniCard = MaterialTheme.colorScheme.surfaceContainerHigh
         // Frosted glass behind the mini-player card, like the nav bar.
@@ -362,15 +327,15 @@ fun PlayerScreen(
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier
-                    .offset(boxX, boxY)
-                    .size(boxW, boxH)
+                    .offset(frame.x, frame.y)
+                    .size(frame.width, frame.height)
                     .graphicsLayer {
                         // A mini-player being swiped away.
                         translationX = motion.dismissX.value
                         translationY = motion.dismissY.value
                     }
-                    .shadow(8.dp * m, RoundedCornerShape(corner))
-                    .clip(RoundedCornerShape(corner))
+                    .shadow(8.dp * m, RoundedCornerShape(frame.corner))
+                    .clip(RoundedCornerShape(frame.corner))
                     .then(
                         if (glass && m > 0f) Modifier.hazeBlur(
                             HazeInput.Sources(appHaze!!),
@@ -378,14 +343,14 @@ fun PlayerScreen(
                         ) else Modifier
                     )
                     .background(lerp(Color.Black, if (glass) Color.Transparent else miniCard, m))
-                    .then(if (m > 0f) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(corner)) else Modifier)
+                    .then(if (m > 0f) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(frame.corner)) else Modifier)
                     .background(lerp(Color.Black, Color.Transparent, m))
                     .clipToBounds()
             ) {
                 // The picture (and glow) are the blur source for the glass controls. In the
                 // mini-player it narrows to the card's left edge; it's never moved or rebuilt.
                 Box(
-                    Modifier.width(videoW).fillMaxHeight().background(Color.Black)
+                    Modifier.width(frame.picture).fillMaxHeight().background(Color.Black)
                         .pictureInPictureSource(activity, settled = (m == 0f || m == 1f) && (aside == 0f || aside == 1f))
                 ) {
                     // While the player moves, the video keeps one size and is scaled to fit instead of resized: a
@@ -438,33 +403,11 @@ fun PlayerScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                     .padding(end = margin, bottom = lift)
 
-                // Bottom right above the seek bar.
-                SkipButton(
-                    segment = activeSegment,
-                    visible = activeSegment != null && skipMode == SkipMode.BUTTON && !motion.inPip && !upNextVisible && m == 0f && aside == 0f,
-                    frost = frost,
-                    onSkip = { activeSegment?.let { controller.seekTo(it.endMs) } },
-                    onDismiss = { activeSegment?.let(skip::dismiss) },
-                    modifier = cornerPadding,
+                if (!motion.inPip) CornerButtons(
+                    skip, activeSegment.takeIf { skipMode == SkipMode.BUTTON }, upNext, upNextVisible, shown = m == 0f && aside == 0f, frost,
+                    countdown = if (autoplay && upNext.request != null && !sleep.stopsAfterEpisode) countdown else null,
+                    onSkip = { controller.seekTo(it.endMs) }, onNext = ::playNext, cornerPadding,
                 )
-
-                AnimatedVisibility(
-                    visible = upNextVisible && !motion.inPip && m == 0f && aside == 0f,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = cornerPadding,
-                ) {
-                    UpNextCard(
-                        frost = frost,
-                        episode = upNext.episode,
-                        label = upNext.label,
-                        loading = upNext.loading,
-                        failed = upNext.failed,
-                        countdown = if (autoplay && upNext.request != null && !sleep.stopsAfterEpisode) countdown else null,
-                        onPlay = ::playNext,
-                        onDismiss = { upNext.dismissed = true },
-                    )
-                }
 
                 AnimatedVisibility(
                     visible = showControls,
@@ -494,9 +437,9 @@ fun PlayerScreen(
                 }
 
                 if (m > 0f) MiniPlayerBar(
-                    request, state, progress = m, videoWidth = videoW,
+                    request, state, progress = m, videoWidth = frame.picture,
                     // Beside the compact nav bar there's only room for play/pause (swipe it away to close).
-                    showClose = boxW >= 280.dp,
+                    showClose = frame.width >= 280.dp,
                     onTogglePlay = controller::togglePlay,
                     onClose = onExit,
                 )
@@ -506,7 +449,7 @@ fun PlayerScreen(
         if (aside > 0f) info.details?.let { d ->
             EpisodeList(
                 d, request.videoId, loadingEpisode, info.progress, tones.lit, ::playEpisode, motion::closeOverlay,
-                (if (wide) Modifier.padding(start = asideX + asideW + 20.dp, top = asideY.coerceAtMost(28.dp)) else Modifier.padding(top = asideY + asideH + 16.dp))
+                (if (wide) Modifier.padding(start = frame.aside.right + 20.dp, top = frame.aside.top.coerceAtMost(28.dp)) else Modifier.padding(top = frame.aside.bottom + 16.dp))
                     .fillMaxSize().padding(horizontal = if (wide) 0.dp else 16.dp).padding(end = if (wide) margin else 0.dp)
                     .graphicsLayer { alpha = aside; if (wide) translationX = (1f - aside) * 120.dp.toPx() else translationY = (1f - aside) * 120.dp.toPx() },
                 onEpisodeActions = { episodeActions = it },
@@ -517,50 +460,9 @@ fun PlayerScreen(
     CompositionLocalProvider(LocalStill provides frost) {
         episodeActions?.let { ep ->
             val d = info.details ?: request.details
-            if (d == null) episodeActions = null else {
-                val season = d.seasons.firstOrNull { it.number == ep.season }?.episodes.orEmpty().sortedBy { it.number }
-                EpisodeActionsSheet(
-                    title = Episodes.label(d, ep) + " · " + ep.title,
-                    about = ep.overview,
-                    marks = episodeMarks(ep, season, info.progress.watched),
-                    onMark = { mark -> container.appScope.launch { container.progress.setWatched(d.item, mark.episodes, mark.watched) } },
-                    onDismiss = { episodeActions = null },
-                )
-            }
+            if (d == null) episodeActions = null else MarkEpisodeSheet(d, ep, info.progress.watched) { episodeActions = null }
         }
-
-        when (ui.sheet) {
-            Sheet.SUBTITLES -> TrackSheet("Subtitles", controller, TrackType.SUBTITLE, allowOff = true, onPicked = ::rememberTrack) { ui.sheet = null }
-            Sheet.AUDIO -> TrackSheet("Audio language", controller, TrackType.AUDIO, allowOff = false, onPicked = ::rememberTrack) { ui.sheet = null }
-            Sheet.SPEED -> SpeedSheet(speed, onPick = { speed = it; ui.sheet = null }) { ui.sheet = null }
-            Sheet.TOGETHER -> WatchTogetherSheet { ui.sheet = null }
-            Sheet.PLAY_ON -> {
-                val sendTo: (LiveDevice) -> Unit = { d ->
-                    val src = request.source
-                    val facts = src?.let { StreamFacts.of(it) }
-                    val hint = src?.takeIf { it.addonName != Downloads.SOURCE }?.let { StreamHabit(it.addonName, facts?.quality, facts?.source) }
-                    ui.sheet = null
-                    if (playOn(d, request.item, request.videoId, controller.state.value.positionMs, hint, container.live)) {
-                        controller.pause()
-                        RemoteSession.open(d.id, expand = true)
-                        onExit()
-                    } else ui.toast = "Couldn't reach ${d.name}"
-                }
-                SwitchDeviceDialog(current = null, devices = others, onPhone = { ui.sheet = null }, onPick = sendTo, onDismiss = { ui.sheet = null })
-            }
-            Sheet.STREAMS -> {
-                LaunchedEffect(streams) { streams.load(request.source) }
-                StreamPickerSheet(
-                    streams.sheet ?: DetailsViewModel.StreamSheet(EpisodeItem(request.videoId, 0, 0, ""), UiState.Loading),
-                    title = "Switch stream", onDismiss = { ui.sheet = null }, onOpenSettings = onExit, onDownload = null, onChoose = ::switchStream,
-                    onRetry = { motion.scope.launch { streams.load(request.source, again = true) } }, onShowAll = streams::showAll, files = true, playing = request.source,
-                )
-            }
-            Sheet.SLEEP -> SleepSheet(sleep.timer, sleep.leftMs, isShow = request.episode != null, onPick = { ui.toast = sleep.set(it); ui.sheet = null }) { ui.sheet = null }
-            Sheet.ENGINE -> EngineSheet(activeEngine, onPick = { switchEngine(it); ui.sheet = null }) { ui.sheet = null }
-            Sheet.MORE -> MoreSheet(activeEngine, speed, sleep.leftMs, sleep.timer != null, inRoom, others.isNotEmpty(), streams.possible, onOpen = { ui.sheet = it }) { ui.sheet = null }
-            null -> Unit
-        }
+        OpenSheet(ui, controller, request, streams, sleep, others, speed, { speed = it }, ::rememberTrack, ::switchStream, ::switchEngine, onExit)
     }
 }
 

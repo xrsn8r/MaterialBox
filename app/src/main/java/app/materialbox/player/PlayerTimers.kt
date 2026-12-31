@@ -2,6 +2,9 @@
 
 package app.materialbox.player
 
+import kotlinx.coroutines.flow.first
+import app.materialbox.ui.LocalAppContainer
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -59,4 +62,18 @@ internal fun rememberSleepState(controller: VideoController, ended: Boolean, onT
         }
     }
     return sleep
+}
+
+/** A stream that failed because the connection dropped goes on by itself once it's back. */
+@Composable
+internal fun RetryOnceOnline(controller: VideoController, error: String?, retry: () -> Unit) {
+    val online = LocalAppContainer.current.network.online
+    val again by rememberUpdatedState(retry)
+    LaunchedEffect(error, controller) {
+        if (error != null && !online.value) {
+            online.first { it }
+            delay(1_000)
+            again()
+        }
+    }
 }

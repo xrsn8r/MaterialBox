@@ -1,14 +1,12 @@
 package app.materialbox.tv
 
-import androidx.compose.material.icons.rounded.Refresh
 import app.materialbox.ui.components.UiState
+import app.materialbox.player.RetryOnceOnline
 import app.materialbox.player.from
 import app.materialbox.player.isSameAs
 import app.materialbox.player.rememberStreamSwitch
 import app.materialbox.player.askAddons
 import app.materialbox.player.FindStreams
-import androidx.compose.material.icons.rounded.Layers
-import app.materialbox.player.DrawsOnSurface
 import androidx.compose.runtime.key
 import android.content.Context
 import app.materialbox.AppContainer
@@ -25,37 +23,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.shape.CircleShape
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.ClosedCaption
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,48 +50,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import app.materialbox.data.PlayerEngine
 import app.materialbox.data.SkipMode
 import androidx.compose.runtime.mutableLongStateOf
-import app.materialbox.data.SkipSegment
-import app.materialbox.data.SubtitleStyle
-import app.materialbox.data.model.MediaKind
-import app.materialbox.player.DefaultLanguages
-import app.materialbox.player.LanguageOptions
-import app.materialbox.player.ExoController
 import app.materialbox.player.LiveBridge
 import app.materialbox.player.RoomBubbles
-import app.materialbox.player.MpvController
 import app.materialbox.player.PlaybackRequest
-import app.materialbox.player.TrackMatcher
-import app.materialbox.player.TrackType
 import app.materialbox.player.VideoController
-import app.materialbox.player.applySubtitleStyle
 import app.materialbox.ui.LocalAppContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
-import kotlin.math.abs
 
 /**
  * Full-screen player for the remote. With the controls hidden: OK pauses or plays (or skips an
@@ -141,31 +100,9 @@ fun TvPlayer(
     val state = controller.currentState()
     val activeEngine = controller.engine
 
-    // mpv sometimes can't play a file on the TV's hardware (it sits on the first frame at 0:00, often
-    // with 4K HDR or Dolby Vision files). If nothing moves for 20 seconds, play it in ExoPlayer instead.
-    // Only once the file has loaded, it isn't paused or buffering, and the clock hasn't moved at all for
-    // 15 seconds; a slow start, a pause or a seek from the phone's remote doesn't count.
-    LaunchedEffect(controller) {
-        if (controller !is MpvController) return@LaunchedEffect
-        val from = request.startPositionMs
-        var still = 0
-        var last = -1L
-        var moved = false
-        while (still < 15 && !moved) {
-            delay(1_000)
-            val s = controller.state.value
-            if (s.error != null || s.ended) return@LaunchedEffect
-            val ready = s.durationMs > 0 && s.isPlaying && !s.isBuffering
-            when {
-                !ready -> { still = 0; last = -1 }
-                last >= 0 && abs(s.positionMs - last) > 300 -> moved = true
-                else -> { still++; last = s.positionMs }
-            }
-        }
-        if (!moved) {
-            toast = "mpv couldn't play this here, switched to ExoPlayer"
-            request = request.copy(engine = PlayerEngine.EXOPLAYER, startPositionMs = from)
-        }
+    SwapWhenStuck(controller) {
+        toast = "mpv couldn't play this here, switched to ExoPlayer"
+        request = request.copy(engine = PlayerEngine.EXOPLAYER)
     }
 
     /** The same stream again, from where it stopped. */
@@ -174,14 +111,7 @@ fun TvPlayer(
         if (pos > 0) request = request.copy(startPositionMs = pos)
         tries++
     }
-    // A stream that failed because the connection dropped goes on by itself once it's back.
-    LaunchedEffect(state.error, controller) {
-        if (state.error != null && !container.network.online.value) {
-            container.network.online.first { it }
-            delay(1_000)
-            retry()
-        }
-    }
+    RetryOnceOnline(controller, state.error, ::retry)
 
     KeepProgress(controller, request)
     val view = LocalView.current
@@ -370,16 +300,7 @@ fun TvPlayer(
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
         }
         state.error?.takeIf { !streamsOpen }?.let {
-            Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.7f), MaterialTheme.shapes.large).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Playback failed", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f), maxLines = 3)
-                Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (streams.possible) TvButton("Switch stream", Icons.Rounded.Layers, primary = true, modifier = Modifier.focusRequester(streamsFocus)) { streamsOpen = true }
-                    TvButton("Try again", Icons.Rounded.Refresh, onClick = ::retry)
-                    TvButton("Use ${otherEngine.label}", Icons.Rounded.SwapHoriz, modifier = if (streams.possible) Modifier else Modifier.focusRequester(streamsFocus), onClick = ::switchEngine)
-                }
-            }
+            TvPlaybackError(it, otherEngine, streamsFocus, Modifier.align(Alignment.Center), onStreams = if (streams.possible) ({ streamsOpen = true }) else null, ::retry, ::switchEngine)
         }
         // The buttons on a broken stream take the remote, and closing the list goes back to the button that opened it.
         LaunchedEffect(broken, streamsOpen) {
@@ -432,24 +353,14 @@ fun TvPlayer(
             else -> null
         }
         if (action != null && !menu && !streamsOpen && !broken) {
-            Box(Modifier.align(Alignment.BottomEnd).padding(end = TvSideMargin, bottom = if (controlsVisible) 150.dp else TvTopMargin + 20.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!showUpNext && activeSegment != null) {
-                        // Dismiss: hides this skip button for the rest of the segment.
-                        Box(
-                            Modifier.size(48.dp)
-                                .tvFocus(shape = CircleShape, onClick = {
-                                    skip.dismiss(activeSegment)
-                                    runCatching { if (controlsVisible) playFocus.requestFocus() else rootFocus.requestFocus() }
-                                })
-                                .background(Color.Black.copy(alpha = 0.6f)),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = Color.White) }
-                    }
-                    TvButton(action.first, if (showUpNext) Icons.Rounded.SkipNext else Icons.AutoMirrored.Rounded.ArrowForward, primary = true,
-                        modifier = Modifier.focusRequester(actionFocus)) { action.second() }
-                }
-            }
+            TvCornerButton(
+                action.first, next = showUpNext, actionFocus, Modifier.align(Alignment.BottomEnd).padding(end = TvSideMargin, bottom = if (controlsVisible) 150.dp else TvTopMargin + 20.dp),
+                onDismiss = if (!showUpNext && activeSegment != null) ({
+                    skip.dismiss(activeSegment)
+                    runCatching { if (controlsVisible) playFocus.requestFocus() else rootFocus.requestFocus() }
+                }) else null,
+                onClick = action.second,
+            )
         }
 
         if (streamsOpen) request.details?.let { details ->
@@ -466,20 +377,8 @@ fun TvPlayer(
         }
 
         if (menu) {
-            // Changes show in the list as soon as the player has made them.
-            var tracks by remember { mutableStateOf(TrackType.entries.associateWith { controller.tracks(it) }) }
-            LaunchedEffect(controller) { while (true) { delay(400); tracks = TrackType.entries.associateWith { controller.tracks(it) } } }
-            val languages by container.settings.defaultLanguages.collectAsStateWithLifecycle(initialValue = DefaultLanguages())
-            val anime = request.item.kind == MediaKind.ANIME
-            TvTrackMenu(
-                audio = TrackMatcher.arrange(tracks[TrackType.AUDIO].orEmpty(), LanguageOptions.choice(languages.audio(anime))?.language),
-                subtitles = TrackMatcher.arrange(tracks[TrackType.SUBTITLE].orEmpty(), LanguageOptions.choice(languages.subs(anime))?.language),
-                sizePercent = subtitleStyle.sizePercent,
-                delayMs = subtitleDelay,
-                onPick = { type, track ->
-                    controller.selectTrack(type, track?.id)
-                    container.appScope.launch { container.settings.rememberTrack(request.item.id, type, TrackMatcher.choiceFor(track)) }
-                },
+            TvTracks(
+                controller, request, subtitleStyle, subtitleDelay,
                 onSize = { size ->
                     subtitleStyle = subtitleStyle.copy(sizePercent = size)
                     controller.setSubtitleSize(size)
@@ -507,117 +406,3 @@ fun TvPlayer(
 }
 
 private val hiddenKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
-
-/** SurfaceView for both engines: the cheapest path, and the one that lets the TV's hardware compose video. */
-@OptIn(UnstableApi::class)
-@Composable
-private fun TvVideoSurface(controller: VideoController, style: SubtitleStyle) {
-    when (controller) {
-        is ExoController -> AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    isFocusable = false
-                    player = controller.player
-                }
-            },
-            update = { view -> view.player = controller.player; view.subtitleView?.let { applySubtitleStyle(it, style) } },
-            modifier = Modifier.fillMaxSize(),
-        )
-        is DrawsOnSurface -> AndroidView(
-            factory = { ctx ->
-                SurfaceView(ctx).apply {
-                    isFocusable = false
-                    holder.addCallback(object : SurfaceHolder.Callback {
-                        override fun surfaceCreated(holder: SurfaceHolder) = controller.attachSurface(holder.surface)
-                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                            controller.surfaceSizeChanged(width, height)
-                        override fun surfaceDestroyed(holder: SurfaceHolder) = controller.detachSurface()
-                    })
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-@Composable
-internal fun Controls(
-    request: PlaybackRequest,
-    position: Long,
-    seek: TvSeek? = null,
-    segments: List<SkipSegment> = emptyList(),
-    duration: Long,
-    playing: Boolean,
-    engine: PlayerEngine,
-    hasNext: Boolean,
-    playFocus: FocusRequester,
-    menuFocus: FocusRequester = remember { FocusRequester() },
-    onToggle: () -> Unit,
-    /** Forward or back, and how long the button has been held. */
-    onSeek: (Boolean, Int) -> Unit,
-    /** Jumps now if a seek is waiting; false when there's none. */
-    onCommit: () -> Boolean = { false },
-    onMenu: () -> Unit,
-    onNext: () -> Unit,
-    onSwitchEngine: () -> Unit,
-    streamsFocus: FocusRequester = remember { FocusRequester() },
-    /** Opens the other streams; null when they can't be looked up. */
-    onStreams: (() -> Unit)? = null,
-) {
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.7f), 0.25f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f),
-        )))
-        Column(Modifier.align(Alignment.TopStart).padding(start = TvSideMargin, top = TvTopMargin + 8.dp)) {
-            Text(request.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val ep = request.episode?.title?.takeIf { request.details?.movie == null }
-            Text(listOfNotNull(request.episodeLabel.takeIf { it != "Movie" }, ep).joinToString(" · "), style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.8f))
-        }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = TvSideMargin, vertical = TvTopMargin)) {
-            var barFocused by remember { mutableStateOf(false) }
-            SeekBar(
-                position, duration, seek, segments,
-                Modifier
-                    .onFocusChanged { barFocused = it.isFocused }
-                    .onKeyEvent { ev ->
-                        if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
-                        when (ev.key) {
-                            Key.DirectionLeft -> { onSeek(false, ev.nativeKeyEvent.repeatCount); true }
-                            Key.DirectionRight -> { onSeek(true, ev.nativeKeyEvent.repeatCount); true }
-                            Key.DirectionCenter, Key.Enter -> { if (!onCommit()) onToggle(); true }
-                            else -> false
-                        }
-                    }
-                    .focusable(),
-                focused = barFocused,
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundControl(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", Modifier.focusRequester(playFocus), onToggle)
-                RoundControl(Icons.Rounded.Replay10, "Back 10 seconds") { onSeek(false, 0) }
-                RoundControl(Icons.Rounded.Forward10, "Forward 10 seconds") { onSeek(true, 0) }
-                Spacer(Modifier.width(12.dp))
-                TvButton("Audio & subtitles", Icons.Rounded.ClosedCaption, modifier = Modifier.focusRequester(menuFocus), onClick = onMenu)
-                if (hasNext) TvButton("Next episode", Icons.Rounded.SkipNext, onClick = onNext)
-                if (onStreams != null) TvButton("Streams", Icons.Rounded.Layers, modifier = Modifier.focusRequester(streamsFocus), onClick = onStreams)
-                TvButton(engine.label, Icons.Rounded.SwapHoriz, onClick = onSwitchEngine)
-            }
-        }
-    }
-}
-
-@Composable
-private fun RoundControl(icon: ImageVector, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        modifier
-            .size(52.dp)
-            .tvFocus(CircleShape, scale = 1.08f, onFocus = { focused = it }, onClick = onClick)
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.16f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, description, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(28.dp))
-    }
-}
