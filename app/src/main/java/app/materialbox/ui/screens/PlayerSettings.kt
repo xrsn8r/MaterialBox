@@ -1,5 +1,9 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.backIcon
+import app.materialbox.common.AppSlider
+import app.materialbox.common.seenThroughGlass
+import app.materialbox.common.LocalLiquidGlass
 import app.materialbox.ui.components.focusRing
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
@@ -10,8 +14,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,7 +45,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,8 +79,8 @@ internal fun SubtitlePage(contentPadding: PaddingValues, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         // Stays in sight while the rest scrolls.
         Box(Modifier.fillMaxWidth().height(300.dp)) {
-            SubtitleStill(draft.style)
-            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.statusBarsPadding().padding(start = 16.dp, top = 16.dp).background(MaterialTheme.colorScheme.background.copy(alpha = 0.7f), CircleShape), size = 48.dp)
+            Box(Modifier.seenThroughGlass(Color.Black)) { SubtitleStill(draft.style) }
+            RoundButton(backIcon(), "Back", onBack, Modifier.statusBarsPadding().padding(start = 16.dp, top = 16.dp).then(if (LocalLiquidGlass.current) Modifier else Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = 0.7f), CircleShape)), size = 48.dp)
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = contentPadding.calculateBottomPadding() + 24.dp),
@@ -123,14 +124,14 @@ private fun SubtitleControls(draft: SubtitleDraft) {
     val slider = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.onSurface, activeTrackColor = glow, inactiveTrackColor = veil(0.14f), activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent)
     Column {
         Labelled("Size", "${style.sizePercent}%")
-        Slider(
+        AppSlider(
             value = style.sizePercent.toFloat(), onValueChange = { draft.style = style.copy(sizePercent = (it / 10).roundToInt() * 10) },
             onValueChangeFinished = { draft.save(style) }, valueRange = 50f..200f, steps = 14, colors = slider, modifier = Modifier.semantics { contentDescription = "Size" },
         )
     }
     Column {
         Labelled("Height", if (style.bottomPercent == 0) "At the bottom" else "${style.bottomPercent}% up")
-        Slider(
+        AppSlider(
             value = style.bottomPercent.toFloat(), onValueChange = { draft.style = style.copy(bottomPercent = it.roundToInt()) },
             onValueChangeFinished = { draft.save(style) }, valueRange = 0f..20f, steps = 19, colors = slider, modifier = Modifier.semantics { contentDescription = "Height" },
         )

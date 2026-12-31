@@ -1,5 +1,8 @@
 package app.materialbox.player
 
+import app.materialbox.common.AppSlider
+import app.materialbox.common.liquid
+import app.materialbox.common.LiquidSource
 import app.materialbox.ui.glassTint
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.foundation.border
@@ -53,7 +56,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -190,7 +192,7 @@ internal fun SwitchDeviceDialog(
  * and fully when something is sent to the TV from this phone.
  */
 @Composable
-fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp, hazeState: HazeState? = null) {
+fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp, hazeState: HazeState? = null, appGlass: LiquidSource? = null) {
     val container = LocalAppContainer.current
     val live = container.live
     val devices by live.devices.collectAsStateWithLifecycle()
@@ -225,18 +227,18 @@ fun BoxScope.RemotePlayerOverlay(miniBottom: Dp, miniSide: Dp = 12.dp, hazeState
         label = "remote",
         modifier = if (RemoteSession.expanded) Modifier.fillMaxSize() else Modifier.align(Alignment.BottomCenter),
     ) { full ->
-        if (full) RemotePage(device, tick) else RemoteBar(device, tick, miniSide > 40.dp, hazeState, Modifier.padding(bottom = bottomAnimated, start = sideAnimated, end = sideAnimated))
+        if (full) RemotePage(device, tick) else RemoteBar(device, tick, miniSide > 40.dp, hazeState, appGlass, Modifier.padding(bottom = bottomAnimated, start = sideAnimated, end = sideAnimated))
     }
     }
 }
 
 @Composable
-private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeState: HazeState?, modifier: Modifier) {
+private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeState: HazeState?, appGlass: LiquidSource?, modifier: Modifier) {
     val live = LocalAppContainer.current.live
     val now = device?.now
     // Frosted glass like the nav bar and the phone's own mini-player (Android 16+; solid elsewhere).
-    val shape = RoundedCornerShape(20.dp)
-    val glass = hazeState != null && Build.VERSION.SDK_INT >= 36
+    val shape = if (appGlass != null) CircleShape else RoundedCornerShape(20.dp)
+    val glass = appGlass != null || hazeState != null && Build.VERSION.SDK_INT >= 36
     Surface(
         onClick = { RemoteSession.expanded = true },
         shape = shape,
@@ -244,7 +246,8 @@ private fun RemoteBar(device: LiveDevice?, tick: Long, compact: Boolean, hazeSta
         tonalElevation = if (glass) 0.dp else 6.dp,
         shadowElevation = if (glass) 0.dp else 8.dp,
         modifier = modifier.fillMaxWidth().height(64.dp).then(
-            if (glass) Modifier.clip(shape)
+            if (appGlass != null) Modifier.liquid(appGlass, shape = shape).clip(shape)
+            else if (glass) Modifier.clip(shape)
                 .hazeBlur(HazeInput.Sources(hazeState!!), HazeMaterials.thin(glassTint()))
                 .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f), shape)
             else Modifier
@@ -374,7 +377,7 @@ private fun RemoteControls(now: NowPlaying, tick: Long, send: (RemoteCommand) ->
     val pos = now.positionAt(tick)
     val shown = dragging?.let { (it * now.durationMs).toLong() } ?: pos
     Text("${clock(shown)} / ${clock(now.durationMs)}", style = MaterialTheme.typography.titleMedium)
-    Slider(
+    AppSlider(
         value = dragging ?: (pos.toFloat() / now.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f),
         onValueChange = { dragging = it },
         onValueChangeFinished = { dragging?.let { send(RemoteCommand("seekTo", positionMs = (it * now.durationMs).toLong())) }; dragging = null },

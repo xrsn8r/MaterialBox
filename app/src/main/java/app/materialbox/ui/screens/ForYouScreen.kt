@@ -2,6 +2,8 @@
 
 package app.materialbox.ui.screens
 
+import app.materialbox.common.seenThroughGlass
+import app.materialbox.common.LiquidArea
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
@@ -192,11 +194,11 @@ internal fun ForYouPage(
 private fun PickPage(pick: Pick, heading: String?, kept: Boolean, onOpen: () -> Unit, onPlay: () -> Unit, onKeep: (Boolean) -> Unit, onDecline: () -> Unit) {
     val item = pick.item
     val art = rememberTmdbArt(item)
-    Box(Modifier.fillMaxSize()) {
-        AsyncImage(
+    LiquidArea { Box(Modifier.fillMaxSize()) {
+        Box(Modifier.seenThroughGlass(Color.Black)) { AsyncImage(
             item.background ?: art?.backdrop ?: item.poster, null, contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.8f).melt(0.35f).clickable(null, null, onClickLabel = "Open ${item.title}", onClick = onOpen),
-        )
+        ) }
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp)) {
             TitleLogo(
                 item, item.logo ?: art?.logo, maxHeight = 72.dp, textStyle = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Start,
@@ -213,7 +215,7 @@ private fun PickPage(pick: Pick, heading: String?, kept: Boolean, onOpen: () -> 
                 RoundButton(Icons.Rounded.Close, "Not interested in ${item.title}", onDecline)
             }
         }
-    }
+    } }
 }
 
 @Composable

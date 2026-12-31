@@ -96,9 +96,38 @@ internal fun rememberFrost(view: SurfaceView?, active: Boolean): State<ImageBitm
     return frost
 }
 
-private suspend fun copyOf(view: SurfaceView): Bitmap? {
+/** The video as it is right now, and where it is in the window. */
+internal class LivePicture(val image: ImageBitmap, val place: android.graphics.Rect)
+
+/**
+ * Copies of the video for the glass that lies on it, as a lens can't see what goes straight to the screen. They're small, and only
+ * made while [active], which is as long as the controls are up. Null where the video can't be copied.
+ */
+@Composable
+internal fun rememberLivePicture(view: SurfaceView?, active: Boolean, playing: Boolean): State<LivePicture?> {
+    val live = remember { mutableStateOf<LivePicture?>(null) }
+    LaunchedEffect(view, active, playing) {
+        if (view == null || !active) return@LaunchedEffect
+        while (true) {
+            val shot = copyOf(view, LIVE_WIDTH)
+            if (shot != null) {
+                val at = IntArray(2).also(view::getLocationInWindow)
+                live.value = LivePicture(shot.asImageBitmap(), android.graphics.Rect(at[0], at[1], at[0] + view.width, at[1] + view.height))
+            }
+            // A still picture only changes when you skip through it.
+            delay(if (shot == null) 1_000 else if (playing) 40 else 250)
+        }
+    }
+    // Kept while the controls fade out, and not a moment longer.
+    LaunchedEffect(view, active) { if (view == null) live.value = null else if (!active) { delay(600); live.value = null } }
+    return live
+}
+
+private const val LIVE_WIDTH = 480
+
+private suspend fun copyOf(view: SurfaceView, width: Int = 64): Bitmap? {
     if (!view.holder.surface.isValid || view.width <= 0 || view.height <= 0) return null
-    val small = Bitmap.createBitmap(64, (64f * view.height / view.width).roundToInt().coerceIn(1, 64), Bitmap.Config.ARGB_8888)
+    val small = Bitmap.createBitmap(width, (width.toFloat() * view.height / view.width).roundToInt().coerceIn(1, width), Bitmap.Config.ARGB_8888)
     return suspendCancellableCoroutine { done ->
         try {
             PixelCopy.request(view, small, { done.resume(small.takeIf { _ -> it == PixelCopy.SUCCESS }) }, view.handler ?: Handler(Looper.getMainLooper()))

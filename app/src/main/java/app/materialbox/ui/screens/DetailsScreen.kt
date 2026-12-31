@@ -1,5 +1,16 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.LocalPageLight
+import app.materialbox.ui.glassTint
+import app.materialbox.ui.frosted
+import app.materialbox.common.seenThroughGlass
+import app.materialbox.common.rememberTouch
+import app.materialbox.common.Cut
+import app.materialbox.common.liquid
+import app.materialbox.common.liquidSource
+import app.materialbox.common.rememberLiquidSource
+import app.materialbox.common.LiquidArea
+import app.materialbox.common.LocalLiquidGlass
 import kotlinx.serialization.json.Json
 import app.materialbox.common.FamilyApp
 import app.materialbox.common.Family
@@ -193,9 +204,9 @@ fun DetailsScreen(
     ArtworkTheme(seed) {
         Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
             val list = rememberLazyListState()
-            val haze = rememberHazeState()
+            val haze = rememberHazeState(); val liquid = rememberLiquidSource(); val glass = LocalLiquidGlass.current
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                LiquidArea { Box(Modifier.fillMaxSize().then(if (glass) Modifier.liquidSource(liquid) else Modifier.hazeSource(haze))) {
                 when (val s = state) {
                     UiState.Loading -> {
                         TitleTop(initial, backdrop, initial.logo ?: art?.logo, emptyList(), listOfNotNull(initial.year, initial.genres.take(2).joinToString(", ").ifBlank { null }), initial.description)
@@ -228,11 +239,11 @@ fun DetailsScreen(
                         },
                     ) }
                 }
-                }
+                } }
                 DetailsHeader(
                     title = ready?.item?.title ?: initial.title,
                     list = list,
-                    haze = haze,
+                    glass = if (glass) Modifier.liquid(liquid, Cut.Bar, touch = rememberTouch()) else Modifier.frosted(haze, tint = LocalPageLight.current?.tones?.lit ?: glassTint()),
                     play = ready?.let { playTarget(it, resume, watched) },
                     onBack = onBack,
                     onPlay = { ep -> ready?.let { startEpisode(it, ep) } },
@@ -301,7 +312,7 @@ fun DetailsScreen(
 internal fun TitleTop(item: MediaItem, backdrop: String?, logo: String?, lit: List<String>, facts: List<String>, about: String?) {
     val tall = (LocalConfiguration.current.screenHeightDp * 0.58f).dp.coerceIn(360.dp, 560.dp)
     Box(Modifier.fillMaxWidth()) {
-        AsyncImage(backdrop, null, Modifier.fillMaxWidth().height(tall).melt(), contentScale = ContentScale.Crop)
+        Box(Modifier.seenThroughGlass(Color.Black)) { AsyncImage(backdrop, null, Modifier.fillMaxWidth().height(tall).melt(), contentScale = ContentScale.Crop) }
         // Shade for the clock.
         Box(Modifier.fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background.copy(alpha = 0.5f), Color.Transparent))))
         Column(Modifier.fillMaxWidth().heightIn(min = tall).padding(horizontal = 16.dp), verticalArrangement = Arrangement.Bottom) {

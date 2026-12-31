@@ -72,17 +72,20 @@ class PlayerLookTest {
         })
     }.asImageBitmap()
 
+    /** A real picture, where there is one, shows what the lenses do. */
+    private val scene by lazy { System.getenv("MB_FRAME")?.let { android.graphics.BitmapFactory.decodeFile(it) }?.asImageBitmap() ?: frame }
+
     private val episodes = (1..11).map { EpisodeItem("tt1:1:$it", 1, it, if (it == 1) "The First Morning" else "Episode title $it", null, null, null) }
     private val item = MediaItem("tt1", "series", MediaKind.ANIME, "Saltwind")
     private val details = Details(item, "series", null, null, null, "2023", "27min", emptyList(), null, listOf(Season(1, "Season 1", episodes)), null)
 
-    private fun player(over: @Composable BoxScope.() -> Unit) {
+    private fun player(glass: Boolean = false, over: @Composable BoxScope.() -> Unit) {
         val container = ApplicationProvider.getApplicationContext<MaterialBoxApp>().container
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
-                MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
+                MaterialBoxTheme(ThemeMode.DARK, pureBlack = true, glass = glass) {
                     Box(Modifier.fillMaxSize().background(Color.Black)) {
-                        Image(frame, null, Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(16f / 9f), contentScale = ContentScale.FillBounds)
+                        Image(scene, null, Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(16f / 9f), contentScale = ContentScale.FillBounds)
                         over()
                     }
                 }
@@ -91,16 +94,20 @@ class PlayerLookTest {
         compose.waitForIdle()
     }
 
-    @Test fun theTitleAndEpisodeButtonsWork() {
+    @Test fun theTitleAndEpisodeButtonsWork() = buttons(false)
+    @Test fun theTitleAndEpisodeButtonsWorkInGlass() = buttons(true)
+
+    private fun buttons(glass: Boolean) {
         var titles = 0; var lists = 0; var small = 0; var next = 0; var opened: Sheet? = null
-        player {
+        player(glass) {
             Controls(
                 "Saltwind", "The First Morning", "S1 · E1", { Text("Saltwind", color = Color.White, style = MaterialTheme.typography.headlineSmall) },
                 PlaybackState(isPlaying = true, positionMs = 400_000, durationMs = 1_500_000), Color(0xFF8FE3C0), moreOn = false,
                 onMinimise = { small++ }, onTitle = { titles++ }, onEpisodes = { lists++ }, onNext = { next++ }, findingNext = false, onTogglePlay = {}, onSeek = {}, onSeekBy = {}, onOpen = { opened = it },
+                live = remember { mutableStateOf(LivePicture(scene, android.graphics.Rect(((923 - 411 * 16f / 9) * 1.5f).toInt(), 0, ((923 + 411 * 16f / 9) * 1.5f).toInt(), 1233))) },
             )
         }
-        shot("player-controls")
+        shot(if (glass) "player-controls-glass" else "player-controls")
         compose.onNodeWithContentDescription("Saltwind").performClick()
         compose.onNodeWithContentDescription("Episodes").performClick()
         compose.onNodeWithContentDescription("Minimise").performClick()

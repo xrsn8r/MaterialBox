@@ -3,6 +3,14 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.4.0: Liquid glass
+
+- **A second app style for phones:** Liquid glass, under Settings → Appearance → App style. Pages are pure black, and the controls above them are clear glass that bends what's behind it. Material stays the usual one, and each device keeps its own choice.
+- **Bottom bar:** a drop of glass marks the open tab, and you can drag it to another one. Search has its own round button, and the bar folds away while you scroll.
+- **Home, Library, Search, title pages, Settings and sheets** have their own look in this style, with a new font and pages that push in from the side.
+- **Player:** three glass lenses for back, pause and forward, with the video showing through them. The rest sits in the corners, above a thin seek bar.
+- Glass needs Android 13 or later. On older phones and in Battery Saver the controls are plain dark panes.
+
 ## 2.3.2: switching episodes is safe
 
 - **Fixed a crash after switching:** going to another episode or stream could close the app a little later, or leave you without the notification and lock-screen controls.

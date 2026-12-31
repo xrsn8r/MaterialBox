@@ -2,6 +2,9 @@
 
 package app.materialbox.player
 
+import app.materialbox.common.bends
+import app.materialbox.common.liquid
+import app.materialbox.common.LiquidSource
 import app.materialbox.common.attempt
 import app.materialbox.common.FeedbackBubble
 import app.materialbox.common.scaledInsteadOfResized
@@ -109,6 +112,8 @@ fun PlayerScreen(
     miniSide: Dp = 12.dp,
     /** The app's content, blurred behind the mini-player card (Android 16+). */
     appHaze: HazeState? = null,
+    /** The pages under it, in the Liquid glass style. */
+    appGlass: LiquidSource? = null,
 ) {
     // The space under the mini-player changes when the nav bar comes and goes: glide, don't jump.
     val miniBottomAnimated by animateDpAsState(miniBottom, spring(stiffness = Spring.StiffnessMediumLow), label = "miniBottom")
@@ -315,13 +320,13 @@ fun PlayerScreen(
         val screenW = maxWidth
         val screenH = maxHeight
         val margin = videoSide()
-        val frame = PlayerFrame.of(DpSize(screenW, screenH), margin, m, aside, miniBottomAnimated, miniSideAnimated)
+        val frame = PlayerFrame.of(DpSize(screenW, screenH), margin, m, aside, miniBottomAnimated, miniSideAnimated, if (appGlass != null) PlayerFrame.MINI / 2 else 20.dp)
         val wide = frame.wide
         val miniRangePx = with(density) { frame.miniTop.toPx() }.coerceAtLeast(1f)
         SideEffect { motion.miniRangePx = miniRangePx }
         val miniCard = MaterialTheme.colorScheme.surfaceContainerHigh
         // Frosted glass behind the mini-player card, like the nav bar.
-        val glass = appHaze != null && Build.VERSION.SDK_INT >= 36
+        val glass = appGlass == null && appHaze != null && Build.VERSION.SDK_INT >= 36
         val miniOutline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
 
         Box(Modifier.fillMaxSize()) {
@@ -342,11 +347,12 @@ fun PlayerScreen(
                             HazeMaterials.thin(glassTint()),
                         ) else Modifier
                     )
-                    .background(lerp(Color.Black, if (glass) Color.Transparent else miniCard, m))
-                    .then(if (m > 0f) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(frame.corner)) else Modifier)
+                    .background(lerp(Color.Black, if (glass || appGlass != null) Color.Transparent else miniCard, m))
+                    .then(if (m > 0f && appGlass == null) Modifier.border(1.dp, miniOutline.copy(alpha = miniOutline.alpha * m), RoundedCornerShape(frame.corner)) else Modifier)
                     .background(lerp(Color.Black, Color.Transparent, m))
                     .clipToBounds()
             ) {
+                if (appGlass != null && m > 0f) Box(Modifier.matchParentSize().graphicsLayer { alpha = m }.liquid(appGlass, shadow = false))
                 // The picture (and glow) are the blur source for the glass controls. In the
                 // mini-player it narrows to the card's left edge; it's never moved or rebuilt.
                 Box(
@@ -403,6 +409,7 @@ fun PlayerScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                     .padding(end = margin, bottom = lift)
 
+                val live = rememberLivePicture(surface, active = showControls && onScreen && appGlass != null && bends && ui.sheet == null, state.isPlaying)
                 if (!motion.inPip) CornerButtons(
                     skip, activeSegment.takeIf { skipMode == SkipMode.BUTTON }, upNext, upNextVisible, shown = m == 0f && aside == 0f, frost,
                     countdown = if (autoplay && upNext.request != null && !sleep.stopsAfterEpisode) countdown else null,
@@ -433,6 +440,7 @@ fun PlayerScreen(
                         onSeek = { controller.seekTo(it); ui.interactions++ },
                         onSeekBy = { controller.seekBy(it); ui.interactions++ },
                         onOpen = { ui.sheet = it; ui.interactions++ },
+                        live = live,
                     )
                 }
 

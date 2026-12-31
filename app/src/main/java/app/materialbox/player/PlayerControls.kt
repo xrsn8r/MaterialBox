@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.common.LocalLiquidGlass
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -141,7 +142,10 @@ internal fun Controls(
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onOpen: (Sheet) -> Unit,
+    /** What glass on the video shows. */
+    live: State<LivePicture?>? = null,
 ) {
+    if (LocalLiquidGlass.current) return GlassControls(live, title, episode, label, logo, state, moreOn, onMinimise, onTitle, onEpisodes, onNext, findingNext, onTogglePlay, onSeek, onSeekBy, onOpen)
     Box(
         Modifier
             .fillMaxSize()

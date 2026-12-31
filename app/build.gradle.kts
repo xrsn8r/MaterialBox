@@ -28,7 +28,7 @@ android {
     // Code shared with the Windows app (desktop/): addon client, models, sync.
     sourceSets.getByName("main").kotlin.srcDir("../shared/src/main/kotlin")
     // Code all three of my apps use (common/README.md).
-    for (part in listOf("core", "ui", "glass", "android", "pages", "player", "family")) sourceSets.getByName("main").kotlin.srcDir("../common/$part")
+    for (part in listOf("core", "ui", "glass", "android", "liquid", "pages", "player", "family")) sourceSets.getByName("main").kotlin.srcDir("../common/$part")
     sourceSets.getByName("test").kotlin.srcDir("../common/tests")
 
     namespace = "app.materialbox"
@@ -150,6 +150,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.haze.blur)
     implementation(libs.haze.blur.materials)
+    implementation(libs.backdrop)
     implementation(libs.material.color.utilities)
 
     testImplementation(libs.junit)

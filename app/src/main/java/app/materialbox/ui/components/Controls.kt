@@ -1,5 +1,7 @@
 package app.materialbox.ui.components
 
+import app.materialbox.common.clearGlass
+import app.materialbox.common.LocalLiquidGlass
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -89,7 +91,7 @@ fun RoundButton(
     val fill by animateColorAsState(if (on) MaterialTheme.colorScheme.onSurface else veil(), label = "fill")
     val ink by animateColorAsState(if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface, label = "ink")
     Box(
-        modifier.size(size).clip(CircleShape).background(fill).clickable(enabled, role = Role.Button, onClick = onClick),
+        modifier.size(size).then(if (LocalLiquidGlass.current && !on) Modifier.clearGlass().clip(CircleShape) else Modifier.clip(CircleShape).background(fill)).clickable(enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, Modifier.size(24.dp), tint = ink.copy(alpha = if (enabled) 1f else 0.4f)) }
 }

@@ -1,5 +1,7 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.longClick
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.isDialog
@@ -162,10 +164,10 @@ class PhoneLookTest {
     }
     private fun back() { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; pass() }
 
-    private fun show(mode: ThemeMode, black: Boolean) {
+    private fun show(mode: ThemeMode, black: Boolean, glass: Boolean = false) {
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides app.container, LocalSheetBackdrop provides androidx.compose.runtime.remember { SheetBackdrop() }) {
-                MaterialBoxTheme(mode, pureBlack = black) { AppRoot(null, {}) }
+                MaterialBoxTheme(mode, pureBlack = black, glass = glass) { AppRoot(null, {}) }
             }
         }
         until(hasContentDescription("Continue Paper Crown"))
@@ -207,6 +209,41 @@ class PhoneLookTest {
     @Test fun dark() { show(ThemeMode.DARK, false); tour() }
     @Test fun black() { tag = "-black"; show(ThemeMode.DARK, true); tour() }
     @Test @Config(qualifiers = "w412dp-h892dp-notnight-xxhdpi") fun light() { tag = "-light"; show(ThemeMode.LIGHT, false); tour() }
+
+    /** The Liquid glass style, which has a Home, a bar and Settings of its own. */
+    @Test fun glass() {
+        tag = "-glass"; show(ThemeMode.LIGHT, false, glass = true)
+        if (compose.onAllNodesWithText("Not now").fetchSemanticsNodes().isNotEmpty()) { compose.onNodeWithText("Not now").performClick(); pass() }
+        shot("home")
+        // The bar folds as the page moves down, and unfolds on the way back.
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.4f) }; pass()
+        if (compose.onAllNodesWithText("Not now").fetchSemanticsNodes().isNotEmpty()) { compose.onNodeWithText("Not now").performClick(); pass() }
+        shot("home-2")
+        compose.onNodeWithContentDescription("Show tabs").performClick(); pass()
+        compose.onNodeWithContentDescription("Library").performClick(); pass()
+        until(hasContentDescription("Low Tide")); shot("library")
+        compose.onNodeWithContentDescription("Sort and filter").performClick(); pass()
+        compose.onNodeWithText("Not started").assertExists(); compose.onNodeWithText("Not started").performClick(); pass()
+        compose.onNodeWithContentDescription("Search").performClick(); pass()
+        until(hasText("Browse by genre")); shot("search")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("kestrel")
+        until(hasText("Best match", substring = true)); pass(); shot("found")
+        // Beside the field, the button leads back to the tab before Search.
+        compose.onNodeWithContentDescription("Library").performClick(); pass()
+        until(hasContentDescription("Low Tide"))
+        compose.onNodeWithContentDescription("Settings").performClick(); pass(); shot("settings")
+        for (page in listOf("Appearance", "Subtitles", "Playback")) {
+            compose.onNodeWithText(page).performClick(); pass(); shot("settings-" + page.lowercase())
+            compose.onNodeWithContentDescription("Back").performClick(); pass()
+        }
+        compose.onNodeWithContentDescription("Home").performClick(); pass()
+        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.4f, endY = height * 0.8f) }; pass()
+        compose.onAllNodes(hasContentDescription("Add to watchlist") or hasContentDescription("Remove from watchlist")).fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        compose.onNodeWithContentDescription("Continue Paper Crown").performTouchInput { longClick() }; pass(); sheet("continue-glass")
+        compose.onNodeWithText("Details and episodes").performClick(); pass()
+        until(hasText("Resume S1", substring = true)); pass(); shot("title")
+        compose.onRoot().performTouchInput { swipeUp(endY = height * 0.35f) }; pass(); shot("title-2")
+    }
 
     private companion object {
         const val MANIFEST = """{"id":"t","name":"Test","version":"1.0.0","resources":["catalog","meta","stream"],"types":["series"],"idPrefixes":["tt"],

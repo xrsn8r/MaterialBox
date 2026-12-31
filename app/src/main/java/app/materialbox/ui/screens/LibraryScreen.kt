@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import androidx.compose.material3.MenuDefaults
+import app.materialbox.common.windowGlass
+import app.materialbox.common.LocalLiquidGlass
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
@@ -306,7 +309,11 @@ private fun ViewMenu(view: SavedView) {
     var open by remember { mutableStateOf(false) }
     Box {
         RoundButton(Icons.AutoMirrored.Rounded.Sort, "Sort and filter", { open = true }, on = view.changed, size = 48.dp)
-        DropdownMenu(open, { open = false }) {
+        val glass = LocalLiquidGlass.current; val shape = if (glass) RoundedCornerShape(26.dp) else MenuDefaults.shape
+        DropdownMenu(
+            open, { open = false }, if (glass && open) Modifier.windowGlass(shape, inside = true) else Modifier, shape = shape,
+            containerColor = if (glass) Color.Transparent else MenuDefaults.containerColor, shadowElevation = if (glass) 0.dp else MenuDefaults.ShadowElevation,
+        ) {
             @Composable
             fun Option(label: String, on: Boolean, onClick: () -> Unit) = DropdownMenuItem(
                 { Text(label) }, { onClick(); open = false }, trailingIcon = { if (on) Icon(Icons.Rounded.Check, "Chosen") },

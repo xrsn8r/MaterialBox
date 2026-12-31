@@ -1,10 +1,10 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.common.LocalLiquidGlass
+import app.materialbox.ui.components.backIcon
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Tune
 import app.materialbox.ui.veil
-import app.materialbox.ui.glassTint
-import app.materialbox.ui.LocalPageLight
 import app.materialbox.ui.components.left
 import app.materialbox.ui.components.RoundButton
 import app.materialbox.ui.components.MainButton
@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -37,8 +36,6 @@ import app.materialbox.data.WatchEntry
 import app.materialbox.data.model.Details
 import app.materialbox.data.model.EpisodeItem
 import app.materialbox.player.Episodes
-import app.materialbox.ui.frosted
-import dev.chrisbanes.haze.HazeState
 
 /** What the page's Play button starts. */
 internal class PlayTarget(val episode: EpisodeItem, val label: String, val shortLabel: String, val progress: Float?, val left: String?)
@@ -68,7 +65,8 @@ internal fun playTarget(details: Details, resume: WatchEntry?, watched: Set<Stri
 internal fun DetailsHeader(
     title: String,
     list: LazyListState,
-    haze: HazeState,
+    /** Draws the glass it floats on. */
+    glass: Modifier,
     play: PlayTarget?,
     onBack: () -> Unit,
     onPlay: (EpisodeItem) -> Unit,
@@ -80,11 +78,11 @@ internal fun DetailsHeader(
     BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
         val width = HEADER_HEIGHT + (maxWidth - HEADER_HEIGHT) * p.coerceIn(0f, 1f)
         Row(
-            Modifier.width(width).height(HEADER_HEIGHT).frosted(haze, tint = LocalPageLight.current?.tones?.lit ?: glassTint()),
+            Modifier.width(width).height(HEADER_HEIGHT).then(glass),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(HEADER_HEIGHT)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
+                Icon(backIcon(), "Back", Modifier.size(if (LocalLiquidGlass.current) 21.dp else 24.dp))
             }
             if (p > 0.05f) {
                 Text(

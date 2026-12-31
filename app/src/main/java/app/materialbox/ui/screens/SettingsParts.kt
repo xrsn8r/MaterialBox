@@ -1,5 +1,6 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.AppSwitch
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,7 +47,7 @@ internal fun SettingSwitch(title: String, about: String?, on: Boolean, onChange:
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (about != null) SettingNote(about, Modifier.padding(top = 2.dp))
         }
-        Switch(checked = on, onCheckedChange = null)
+        AppSwitch(on)
     }
 }
 

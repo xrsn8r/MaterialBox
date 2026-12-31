@@ -62,6 +62,7 @@ coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version
 libmpv = { module = "dev.jdtech.mpv:libmpv", version.ref = "libmpv" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
+backdrop = { module = "io.github.kyant0:backdrop", version = "2.0.2" }
 haze-blur-materials = { module = "dev.chrisbanes.haze:haze-blur-materials", version.ref = "haze" }
 material-color-utilities = { module = "com.materialkolor:material-color-utilities", version.ref = "materialColorUtilities" }
 junit = { module = "junit:junit", version.ref = "junit" }

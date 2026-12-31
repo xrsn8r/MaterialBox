@@ -1,5 +1,8 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.GlassContinue
+import app.materialbox.ui.components.GlassHero
+import app.materialbox.common.LocalLiquidGlass
 import kotlinx.coroutines.Job
 import app.materialbox.ui.PasskeyTip
 import app.materialbox.common.attempt
@@ -152,6 +155,8 @@ fun HomeScreen(
     val history by vm.history.collectAsStateWithLifecycle()
     var menuFor by remember { mutableStateOf<WatchEntry?>(null) }
     val resumer = rememberResumer()
+    val glass = LocalLiquidGlass.current
+    val watchlist by container.library.watchlist.collectAsStateWithLifecycle(emptyList())
     BatteryTip()
     PasskeyTip()
     val powerSave = LocalPowerSave.current
@@ -198,7 +203,17 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                if (cards.isNotEmpty()) item(key = "deck") {
+                if (glass) {
+                    val featured = cards.filter { it.entry == null }.map { it.item }; val watching = cards.mapNotNull { it.entry }
+                    if (featured.isEmpty()) item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
+                    else item(key = "hero") {
+                        GlassHero(
+                            featured, watchlist.map { it.id }.toSet(), onOpen, onPlay = { PlayOnOpen.ask(it); onOpen(it) },
+                            onSave = { item, on -> container.appScope.launch { container.setWatchlisted(item, on) } }, trailers = heroTrailers && !powerSave && !PlayerSession.active,
+                        )
+                    }
+                    if (watching.isNotEmpty()) item(key = "continue") { GlassContinue(watching, resumer.busyId, onPlay = { resumer.play(it) }, onMore = { menuFor = it }) }
+                } else if (cards.isNotEmpty()) item(key = "deck") {
                     Deck(
                         cards, onOpen, onPlay = { resumer.play(it) }, onMore = { menuFor = it }, busyId = resumer.busyId,
                         trailers = heroTrailers && !powerSave && !PlayerSession.active,
@@ -223,7 +238,6 @@ fun HomeScreen(
     }
 
     menuFor?.let { entry ->
-        val watchlist by container.library.watchlist.collectAsStateWithLifecycle(emptyList())
         val saved = watchlist.any { it.id == entry.item.id }
         ContinueSheet(
             entry,

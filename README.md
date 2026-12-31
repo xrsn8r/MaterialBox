@@ -16,6 +16,8 @@ MaterialBox hosts no content. It shows what your installed addons provide and pl
 **Browsing**
 - Home, search, catalogs and details all come from your addons. Every page takes the colour of the title you're
   on, with its artwork melting into it, and catalog rows can be reordered or hidden.
+- Two app styles on phones: Material, coloured by the title you're on, and Liquid glass, pure black with controls of
+  clear glass that bend what's behind them (Settings → Appearance).
 - Details pages with seasons, episodes, cast, collections, "More like this" and extra ratings (TMDB and MDBList,
   each optional with your own key).
 - Anime IDs: TVDB-keyed anime is shown with all its seasons; Kitsu, MAL and AniList-style IDs work too.

@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.common.LocalLiquidGlass
 import app.materialbox.common.animateScheme
 import app.materialbox.common.pureBlack
 import app.materialbox.common.attempt
@@ -132,8 +133,10 @@ fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val dark = LocalDarkTheme.current
     val black = LocalPureBlack.current
-    val target = remember(seed, dark, black, base) {
-        seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s.onPage(it, dark) } } ?: base
+    // Glass has no colour of its own, whatever is behind it.
+    val glass = LocalLiquidGlass.current
+    val target = remember(seed, dark, black, base, glass) {
+        seed?.takeIf { !glass }?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s.onPage(it, dark) } } ?: base
     }
     MaterialExpressiveTheme(
         colorScheme = animateScheme(target),
