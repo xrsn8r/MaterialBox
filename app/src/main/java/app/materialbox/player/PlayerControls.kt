@@ -142,8 +142,10 @@ internal fun Controls(
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onOpen: (Sheet) -> Unit,
+    /** What glass on the video shows. */
+    live: State<LivePicture?>? = null,
 ) {
-    if (LocalLiquidGlass.current) return GlassControls(title, episode, label, logo, state, moreOn, onMinimise, onTitle, onEpisodes, onNext, findingNext, onTogglePlay, onSeek, onSeekBy, onOpen)
+    if (LocalLiquidGlass.current) return GlassControls(live, title, episode, label, logo, state, moreOn, onMinimise, onTitle, onEpisodes, onNext, findingNext, onTogglePlay, onSeek, onSeekBy, onOpen)
     Box(
         Modifier
             .fillMaxSize()

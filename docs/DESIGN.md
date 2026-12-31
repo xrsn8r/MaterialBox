@@ -27,8 +27,21 @@ Minimal and quiet, so the artwork is what you notice. When adding a screen, use 
 | Profiles | A circle with a thin outline: `ProfilePicture` |
 | Cast | `PersonShape`, and nothing else uses it |
 
+## The two app styles
+`AppStyle` (phones, kept per device). Material is what this page describes. Liquid glass is a style of its own:
+
+- Pages are pure black, always dark, without coloured light. The font is Inter, and pages push in from the side.
+- Its glass is never Haze. `common/liquid` is a lens (the optics are [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass),
+  Apache 2.0) that bends what's behind it, has a hairline of light around it and swells under a finger. `LiquidSource` is
+  what glass shows. A piece of glass is never inside its own source.
+- Below Android 13 and in Battery Saver, a lens is a plain dark pane (`bends` says which).
+- Buttons at the top of a page share a capsule (`GlassTop`). `LiquidDock` is the bottom bar, `AppSlider` the slider.
+- **Player** (`GlassControls`): three lenses in the middle, capsules in the corners. Glass can't see a video, which goes
+  straight to the screen, so `rememberLivePicture` copies small pictures of it, only while the controls are up.
+- Check `appGlass` or `LocalLiquidGlass` only where the two really differ. Everything else stays shared.
+
 ## Glass
-Only for things that float over content: navigation, sheets, headers, the mini-player and player controls.
+In the Material style. Only for things that float over content: navigation, sheets, headers, the mini-player and player controls.
 Use `Modifier.frosted` or `GlassSheet`, tinted with `glassTint()`. It's a solid colour in Battery Saver.
 
 ## Layout and type

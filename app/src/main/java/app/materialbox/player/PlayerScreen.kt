@@ -2,6 +2,7 @@
 
 package app.materialbox.player
 
+import app.materialbox.common.bends
 import app.materialbox.common.liquid
 import app.materialbox.common.LiquidSource
 import app.materialbox.common.attempt
@@ -408,6 +409,7 @@ fun PlayerScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                     .padding(end = margin, bottom = lift)
 
+                val live = rememberLivePicture(surface, active = showControls && onScreen && appGlass != null && bends && ui.sheet == null, state.isPlaying)
                 if (!motion.inPip) CornerButtons(
                     skip, activeSegment.takeIf { skipMode == SkipMode.BUTTON }, upNext, upNextVisible, shown = m == 0f && aside == 0f, frost,
                     countdown = if (autoplay && upNext.request != null && !sleep.stopsAfterEpisode) countdown else null,
@@ -438,6 +440,7 @@ fun PlayerScreen(
                         onSeek = { controller.seekTo(it); ui.interactions++ },
                         onSeekBy = { controller.seekBy(it); ui.interactions++ },
                         onOpen = { ui.sheet = it; ui.interactions++ },
+                        live = live,
                     )
                 }
 
