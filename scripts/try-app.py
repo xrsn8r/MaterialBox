@@ -91,7 +91,7 @@ for seed in (11, 23, 42):
 # The other app style, with its own bottom bar, Home, Settings and player.
 for seed in (7, 31):
     fresh(); home(); tap("Settings"); tap("Appearance"); tap("Liquid glass"); time.sleep(2); shot(f"glass-style-{seed}")
-    home(); time.sleep(2); shot(f"glass-home-{seed}"); tap("Library"); tap("Search"); tap("Home"); alive("the Liquid glass style")
+    home(); time.sleep(2); shot(f"glass-home-{seed}"); tap("Search"); back(); home(); tap("Library"); tap("Home"); alive("the Liquid glass style")
     monkey("glass", seed, 5000, "--pct-touch", "55", "--pct-motion", "25", "--pct-nav", "5", "--pct-majornav", "5", "--pct-appswitch", "2", "--pct-anyevent", "0", "--pct-trackball", "0", "--pct-rotation", "3", "--pct-flip", "0")
 for seed in (5, 17):
     fresh(); adb("shell", "am", "force-stop", APP)
