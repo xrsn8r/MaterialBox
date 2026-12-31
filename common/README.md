@@ -11,6 +11,7 @@ compile these folders into themselves, so a fix here reaches all of them. Everyt
 | `ui` | colours, corners, profile pictures, dragging rows to another place | Compose |
 | `glass` | glass sheets and the tab bar's pill | Compose, Material 3 Expressive, Haze |
 | `liquid` | the Liquid glass style: lenses, the bottom bar, tabs, sliders and page tops | Android, Compose, Material 3, Backdrop, `android` |
+| `cover` | the page of a player in the Apple Music style: a cover's drifting colours, its bar and the phone's volume | Android, Compose, Material 3, `android` |
 | `android` | Battery Saver | Android |
 | `family` | MaterialBox and MB Music on one phone: who is signed in, continuing with that account, changing apps | Android, Compose, Material 3, `core` and `ui` |
 | `car` | what Android Auto can browse, search and play, and its covers (MB Music, MB Books) | Android, media3's session, OkHttp, `core` |
