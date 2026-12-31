@@ -98,7 +98,7 @@ private fun rememberIcon(app: FamilyApp, there: Boolean) = LocalContext.current.
     remember(app, there) { if (there) runCatching { packages.getApplicationIcon(app.id).toBitmap(192, 192).asImageBitmap() }.getOrNull() else null }
 }
 
-/** What an app does with the other one's account. */
+/** What an app does with another one's account. */
 class Joining(
     /** Signs in with the code and takes over that profile. Throws with the reason when it doesn't work. */
     val signIn: suspend (account: FamilyAccount, server: String, code: String, pin: String) -> Unit,
@@ -126,7 +126,7 @@ fun ContinueAs(family: Family, account: FamilyAccount, joining: Joining, onLater
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ProfilePicture(account.name, account.color, account.avatar, 84.dp)
         Text("Continue as ${account.name}?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-        Text("${family.other.title} is signed in on this phone. ${family.me.title} can use the same account and profile.", style = MaterialTheme.typography.bodyMedium, color = quiet, textAlign = TextAlign.Center)
+        Text("${account.of?.title ?: "Another app"} is signed in on this phone. ${family.me.title} can use the same account and profile.", style = MaterialTheme.typography.bodyMedium, color = quiet, textAlign = TextAlign.Center)
         if (account.locked) OutlinedTextField(
             pin, { pin = it.filter(Char::isDigit).take(4); problem = null }, label = { Text("PIN") }, singleLine = true, isError = problem != null,
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -146,8 +146,8 @@ fun ContinueAs(family: Family, account: FamilyAccount, joining: Joining, onLater
         Button({
             busy = true; problem = null
             scope.launch {
-                attempt { family.withCode { server, code -> joining.signIn(account, server, code, pin) } }.onSuccess {
-                    if (offersKey && key) attempt { family.aiKey()?.let { joining.useKey(it) } }
+                attempt { family.withCode(account.of ?: throw java.io.IOException("Try again.")) { server, code -> joining.signIn(account, server, code, pin) } }.onSuccess {
+                    if (offersKey && key) attempt { account.of?.let { family.aiKey(it) }?.let { joining.useKey(it) } }
                     onDone()
                 }.onFailure { problem = it.message ?: "That didn't work. Try again."; pin = "" }
                 busy = false
@@ -171,15 +171,15 @@ fun OfferFamilyAccount(family: Family, signedOut: Boolean, joining: Joining, she
     sheet(::close) { ContinueAs(family, shown, joining, ::close, ::close, Modifier.padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 24.dp)) }
 }
 
-/** Under a field for an OpenRouter key, when the other app has one. */
+/** Under a field for an OpenRouter key, when another app has one. */
 @Composable
 fun FamilyKeyButton(family: Family, useKey: suspend (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    val account by produceState<FamilyAccount?>(null, family) { value = family.account() }
-    if (account?.aiKey != true) return
+    val found by produceState<FamilyApp?>(null, family) { value = family.others.firstOrNull { family.account(it)?.aiKey == true } }
+    val keeper = found ?: return
     var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
-    TextButton({ busy = true; problem = null; scope.launch { attempt { useKey(family.aiKey() ?: throw java.io.IOException("${family.other.title} didn't answer.")) }.onFailure { problem = it.message }; busy = false } }, enabled = !busy) {
-        Text(if (busy) "Checking…" else "Use the key from ${family.other.title}")
+    TextButton({ busy = true; problem = null; scope.launch { attempt { useKey(family.aiKey(keeper) ?: throw java.io.IOException("${keeper.title} didn't answer.")) }.onFailure { problem = it.message }; busy = false } }, enabled = !busy) {
+        Text(if (busy) "Checking…" else "Use the key from ${keeper.title}")
     }
     problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
 }

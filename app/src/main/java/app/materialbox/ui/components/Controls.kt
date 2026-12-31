@@ -15,6 +15,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,6 +95,18 @@ fun RoundButton(
         modifier.size(size).then(if (LocalLiquidGlass.current && !on) Modifier.clearGlass().clip(CircleShape) else Modifier.clip(CircleShape).background(fill)).clickable(enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, Modifier.size(24.dp), tint = ink.copy(alpha = if (enabled) 1f else 0.4f)) }
+}
+
+/** The same with a few words, for what leads away from the page. */
+@Composable
+fun SmallButton(icon: ImageVector, text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.height(44.dp).then(if (LocalLiquidGlass.current) Modifier.clearGlass().clip(CircleShape) else Modifier.clip(CircleShape).background(veil())).clickable(role = Role.Button, onClick = onClick).padding(start = 14.dp, end = 18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+    }
 }
 
 /**

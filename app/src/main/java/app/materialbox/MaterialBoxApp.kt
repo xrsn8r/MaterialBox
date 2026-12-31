@@ -5,6 +5,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.withTimeoutOrNull
 import app.materialbox.common.FamilyMember
+import app.materialbox.data.model.MediaItem
 import app.materialbox.common.FamilyApp
 import app.materialbox.common.FamilyAccount
 import app.materialbox.common.Family
@@ -75,6 +76,12 @@ class MaterialBoxApp : Application(), SingletonImageLoader.Factory, FamilyMember
     }
     override suspend fun signInCode(): Pair<String, String> = container.sync.offerCode().let { it.server to it.code }
     override suspend fun aiKey(): String? = container.suggestions.key.first().ifBlank { null }
+    override suspend fun taste(): List<String> {
+        fun name(i: MediaItem) = i.title + (i.year?.let { " (${it.take(4)})" } ?: "")
+        val library = container.library
+        val seen = library.log.first().sortedByDescending { it.updatedAt }.distinctBy { it.item.id }
+        return seen.take(40).map { "Watched: ${name(it.item)}" } + library.watchlist.first().take(20).map { "Wants to watch: ${name(it)}" }
+    }
 
     // Installed here rather than in onCreate so crashes in library start-up code (content
     // providers such as androidx.startup run between the two) still reach the crash screen.

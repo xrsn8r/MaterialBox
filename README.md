@@ -41,10 +41,11 @@ MaterialBox hosts no content. It shows what your installed addons provide and pl
 - Simkl as a tracker: watched episodes and watchlist adds are sent to Simkl, never read back.
 - Clear error messages, offline copies of details pages, and automatic retry when the connection comes back.
 
-**Together with MB Music** (Android phones)
+**Together with MB Music and MB Books** (Android phones)
 - If [MB Music](https://github.com/xrsn8r/MaterialBox-Music) is on the same phone, set up once: the second app offers to continue
   with the same account and profile, and can take over your OpenRouter key.
 - A film's or show's page has a Soundtrack button that opens its music there. Hold your profile picture in Settings to change apps.
+- When a film or show was made from a book, manga or light novel, Read the book opens it in [MB Books](https://github.com/xrsn8r/MB-Books). That app can also use what you watch for its suggestions, once you turn that on there.
 
 **Android TV / Google TV**
 - The same APK opens a remote-friendly interface on TVs, tuned for low-power boxes like the onn 4K: a top tab bar,

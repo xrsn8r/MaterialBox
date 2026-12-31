@@ -67,6 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -177,6 +178,8 @@ fun DetailsScreen(
     }
     val art = rememberTmdbArt(initial)
     val music = remember { container.family.has(FamilyApp.MUSIC) }
+    // MB Books looks it up, so the button only shows when there is a book.
+    val book by produceState<String?>(null, ready?.item?.id) { val d = ready; value = if (d != null && container.family.has(FamilyApp.BOOKS)) container.family.bookOf(d.item.title, d.item.forFamily()) else null }
     val backdrop = ready?.background ?: initial.background ?: art?.backdrop ?: initial.poster
     LitBy(initial)
     val seed = rememberArtworkSeed(initial.colourSource ?: backdrop)
@@ -208,7 +211,8 @@ fun DetailsScreen(
                         onEpisode = { startEpisode(s.data, it) },
                         onChooseStream = if (streamPrefs.oneTap) { ep -> startEpisode(s.data, ep, manual = true) } else null,
                         onPlayOnTv = if (tvs.isNotEmpty()) { ep -> if (tvs.size == 1) sendToTv(tvs.first(), s.data.item, ep) else playOnPick = s.data.item to ep } else null,
-                        onSoundtrack = if (music) { { container.family.open(FamilyApp.MUSIC) { asSoundtrackOf(s.data) } } } else null,
+                        onSoundtrack = if (music) { { container.family.open(FamilyApp.MUSIC) { about(s.data) } } } else null,
+                        onBook = if (book != null) { { container.family.open(FamilyApp.BOOKS) { about(s.data) } } } else null,
                         ratings = ratings,
                         onRelated = { title ->
                             scope.launch {
@@ -308,11 +312,12 @@ internal fun TitleTop(item: MediaItem, backdrop: String?, logo: String?, lit: Li
     }
 }
 
-/** Asks MB Music for the music of [details], and lets it find the way back. */
-internal fun Intent.asSoundtrackOf(details: Details) {
+/** Tells another app which film or show it's about, and lets it find the way back. */
+internal fun Intent.about(details: Details) {
     putExtra(Family.TITLE, details.item.title); putExtra(Family.SHOW, details.movie == null)
-    putExtra(Family.ITEM, Json.encodeToString(MediaItem.serializer(), details.item.copy(description = null)))
+    putExtra(Family.ITEM, details.item.forFamily())
 }
+private fun MediaItem.forFamily() = Json.encodeToString(MediaItem.serializer(), copy(description = null))
 
 /** Lets a Play button on another page open a title and start it. */
 object PlayOnOpen {

@@ -252,11 +252,21 @@ class PhoneLookTest {
 
     /** Puts MB Music on the phone, signed in to nothing I can reach. */
     private fun withMusic() {
-        for (id in listOf(app.packageName, "app.materialbox.music")) shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+        for (id in listOf(app.packageName, "app.materialbox.music", "app.materialbox.books")) shadowOf(app.packageManager).installPackage(PackageInfo().apply {
             packageName = id; applicationInfo = ApplicationInfo().apply { packageName = id }
             signingInfo = SigningInfo(1, listOf(Signature(byteArrayOf(7))), null, null); @Suppress("DEPRECATION") signatures = arrayOf(Signature(byteArrayOf(7)))
         })
         Robolectric.buildContentProvider(MusicApp::class.java).create("app.materialbox.music.family")
+        Robolectric.buildContentProvider(BooksApp::class.java).create("app.materialbox.books.family")
+    }
+    class BooksApp : ContentProvider() {
+        override fun call(method: String, arg: String?, extras: Bundle?) = if (method == Family.BOOK && arg == "Paper Crown") Bundle().apply { putString("book", "The Paper Crown") } else null
+        override fun onCreate() = true
+        override fun query(uri: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
+        override fun getType(uri: Uri) = null
+        override fun insert(uri: Uri, values: ContentValues?) = null
+        override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<String>?) = 0
     }
     class MusicApp : ContentProvider() {
         override fun call(method: String, arg: String?, extras: Bundle?) =
@@ -290,8 +300,10 @@ class PhoneLookTest {
         if (compose.onAllNodes(hasContentDescription("Show Paper Crown")).fetchSemanticsNodes().isNotEmpty()) { compose.onNodeWithContentDescription("Show Paper Crown").performClick(); pass() }
         until(hasContentDescription("Continue Paper Crown"))
         compose.onNodeWithText("Two sisters", substring = true).performClick(); pass()
-        until(hasContentDescription("Soundtrack")); shot("family-title")
-        compose.onNodeWithContentDescription("Soundtrack").performClick(); pass()
+        until(hasText("Soundtrack")); until(hasText("Read the book")); shot("family-title")
+        compose.onNodeWithText("Read the book").performClick(); pass()
+        shadowOf(app).nextStartedActivity.let { assertEquals("app.materialbox.books", it.component?.packageName); assertEquals("Paper Crown", it.getStringExtra(Family.TITLE)) }
+        compose.onNodeWithText("Soundtrack").performClick(); pass()
         shadowOf(app).nextStartedActivity.let {
             assertEquals(Family.OPEN, it.action); assertEquals("Paper Crown", it.getStringExtra(Family.TITLE)); assertTrue(it.getBooleanExtra(Family.SHOW, false))
             assertTrue(it.getStringExtra(Family.ITEM), "tt1" in it.getStringExtra(Family.ITEM)!!)

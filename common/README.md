@@ -13,7 +13,7 @@ compile these folders into themselves, so a fix here reaches all of them. Everyt
 | `liquid` | the Liquid glass style: lenses, the bottom bar, tabs, sliders and page tops | Android, Compose, Material 3, Backdrop, `android` |
 | `cover` | the page of a player in the Apple Music style: a cover's drifting colours, its bar and the phone's volume | Android, Compose, Material 3, `android` |
 | `android` | Battery Saver | Android |
-| `family` | MaterialBox and MB Music on one phone: who is signed in, continuing with that account, changing apps | Android, Compose, Material 3, `core` and `ui` |
+| `family` | MaterialBox, MB Music and MB Books on one phone: who is signed in, continuing with that account, changing apps, and what one app knows that another can use (taste, the book of a film) | Android, Compose, Material 3, `core` and `ui` |
 | `car` | what Android Auto can browse, search and play, and its covers (MB Music, MB Books) | Android, media3's session, OkHttp, `core` |
 | `pages` | how pages slide, with the back gesture | Navigation |
 | `player` | swipes over a video | Android, Compose |

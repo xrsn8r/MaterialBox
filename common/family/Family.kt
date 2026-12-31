@@ -19,10 +19,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 enum class FamilyApp(val id: String, val title: String, val about: String, internal val certificate: String, internal val page: String) {
     BOX("app.materialbox", "MaterialBox", "Films, shows and anime", "388bf69740f247843a1f586fdc9963de8f915d5f23a2addc61ecbc32ba76c144", "https://github.com/xrsn8r/MaterialBox/releases/latest"),
     MUSIC("app.materialbox.music", "MB Music", "Your music", "19fec805f2c2cf5512a58317ca3342338bc9c8176968eca666db28a643defdfc", "https://github.com/xrsn8r/MaterialBox-Music/releases/latest"),
+    BOOKS("app.materialbox.books", "MB Books", "Books, manga and audiobooks", "388bf69740f247843a1f586fdc9963de8f915d5f23a2addc61ecbc32ba76c144", "https://github.com/xrsn8r/MB-Books/releases/latest"),
 }
 
-/** Who another app is signed in as. */
-data class FamilyAccount(val server: String, val profile: String, val name: String, val color: Long, val avatar: String?, /** It needs its PIN. */ val locked: Boolean, /** That app has an OpenRouter key. */ val aiKey: Boolean)
+/** Who another app, [of], is signed in as. */
+data class FamilyAccount(val server: String, val profile: String, val name: String, val color: Long, val avatar: String?, /** It needs its PIN. */ val locked: Boolean, /** That app has an OpenRouter key. */ val aiKey: Boolean, val of: FamilyApp? = null)
 
 /** What an app tells the others. Its Application is one. */
 interface FamilyMember {
@@ -32,12 +33,16 @@ interface FamilyMember {
     /** Something that signs one device in, once and only for a few minutes: the server's address and a code. */
     suspend fun signInCode(): Pair<String, String>
     suspend fun aiKey(): String?
+    /** What somebody watches or plays, as short lines like "Watched: Kites (2020)", newest first. Only for recommendations, and only when that was turned on in the app that asks. */
+    suspend fun taste(): List<String> = emptyList()
+    /** The title of the book that a film or show comes from. */
+    suspend fun bookOf(title: String, item: String?): String? = null
 }
 
 /** The other apps, seen from [me]. Only real ones count: [genuine] looks at what an app was signed with. */
 class Family(private val context: Context, val me: FamilyApp, private val genuine: (FamilyApp) -> Boolean = { signedByUs(context, it) }) {
     private val notes = context.getSharedPreferences("family", Context.MODE_PRIVATE)
-    val other: FamilyApp = FamilyApp.entries.first { it != me }
+    val others: List<FamilyApp> = FamilyApp.entries - me
 
     fun has(app: FamilyApp): Boolean = app == me || genuine(app)
     /** Whether the app called [id] may be told something. */
@@ -48,26 +53,34 @@ class Family(private val context: Context, val me: FamilyApp, private val genuin
         get() = notes.getBoolean("offered", false)
         set(value) = notes.edit().putBoolean("offered", value).apply()
 
-    /** Null when the other app isn't there, isn't signed in or doesn't answer. */
-    suspend fun account(): FamilyAccount? = attempt { asking { it.ask(ACCOUNT) } }.getOrNull()?.run {
-        FamilyAccount(getString("server") ?: return null, getString("profile") ?: return null, getString("name") ?: return null, getLong("color"), getString("avatar"), getBoolean("locked"), getBoolean("aiKey"))
+    /** The first of the others that's signed in. Null when none is there and answers. */
+    suspend fun account(): FamilyAccount? = others.firstNotNullOfOrNull { account(it) }
+    suspend fun account(app: FamilyApp): FamilyAccount? = attempt { asking(app) { it.ask(ACCOUNT) } }.getOrNull()?.run {
+        FamilyAccount(getString("server") ?: return null, getString("profile") ?: return null, getString("name") ?: return null, getLong("color"), getString("avatar"), getBoolean("locked"), getBoolean("aiKey"), app)
     }
 
-    /** Gives [block] a fresh code from the other app, which is kept awake until it's done: it may have to let this one in. */
-    suspend fun <T> withCode(block: suspend (server: String, code: String) -> T): T = asking { client ->
+    /** Gives [block] a fresh code from [app], which is kept awake until it's done: it may have to let this one in. */
+    suspend fun <T> withCode(app: FamilyApp, block: suspend (server: String, code: String) -> T): T = asking(app) { client ->
         val answer = client.ask(CODE)
-        val code = answer?.getString("code") ?: throw java.io.IOException(answer?.getString("problem") ?: "${other.title} didn't answer. Open it once, then try again.")
+        val code = answer?.getString("code") ?: throw java.io.IOException(answer?.getString("problem") ?: "${app.title} didn't answer. Open it once, then try again.")
         block(answer.getString("server").orEmpty(), code)
     }
 
-    suspend fun aiKey(): String? = attempt { asking { it.ask(AI_KEY) } }.getOrNull()?.getString("key")?.ifBlank { null }
+    suspend fun aiKey(app: FamilyApp): String? = attempt { asking(app) { it.ask(AI_KEY) } }.getOrNull()?.getString("key")?.ifBlank { null }
 
-    private suspend fun <T> asking(block: suspend (ContentProviderClient) -> T): T {
-        val client = if (has(other)) context.contentResolver.acquireContentProviderClient(Uri.parse("content://${other.id}.family")) else null
-        if (client == null) throw java.io.IOException("${other.title} isn't on this phone, or needs an update.")
+    /** What you watch and play in the others. [profile] is who's asking: what's behind a PIN is only for the same one. */
+    suspend fun taste(profile: String?): Map<FamilyApp, List<String>> = others.associateWith { app ->
+        attempt { asking(app) { it.ask(TASTE, profile) } }.getOrNull()?.getStringArrayList("lines").orEmpty().map { it.take(160) }.filter { it.isNotBlank() }.take(MOST_LINES)
+    }.filterValues { it.isNotEmpty() }
+
+    suspend fun bookOf(title: String, item: String?): String? = attempt { asking(FamilyApp.BOOKS) { c -> c.ask(BOOK, title, item?.let { Bundle().apply { putString(ITEM, it) } }) } }.getOrNull()?.getString("book")?.ifBlank { null }
+
+    private suspend fun <T> asking(app: FamilyApp, block: suspend (ContentProviderClient) -> T): T {
+        val client = if (app != me && has(app)) context.contentResolver.acquireContentProviderClient(Uri.parse("content://${app.id}.family")) else null
+        if (client == null) throw java.io.IOException("${app.title} isn't on this phone, or needs an update.")
         return client.use { block(it) }
     }
-    private suspend fun ContentProviderClient.ask(what: String): Bundle? = runInterruptible(Dispatchers.IO) { call(what, null, null) }
+    private suspend fun ContentProviderClient.ask(what: String, about: String? = null, more: Bundle? = null): Bundle? = runInterruptible(Dispatchers.IO) { call(what, about, more) }
 
     /** Changes to [app] with something to show there, or to where it can be downloaded. */
     fun open(app: FamilyApp, what: Intent.() -> Unit = {}): Boolean = runCatching {
@@ -85,6 +98,7 @@ class Family(private val context: Context, val me: FamilyApp, private val genuin
         fun text(intent: Intent, name: String, most: Int = 300): String? = runCatching { intent.getStringExtra(name) }.getOrNull()?.takeIf { it.isNotBlank() && it.length <= most }
 
         internal const val ACCOUNT = "account"; internal const val CODE = "code"; internal const val AI_KEY = "ai key"
+        internal const val TASTE = "taste"; internal const val BOOK = "book"; internal const val MOST_LINES = 60
 
         /** Its release, or a test build of mine next to another one. Anything unclear counts as somebody else's. */
         internal fun signedByUs(context: Context, app: FamilyApp): Boolean = runCatching {
@@ -115,6 +129,8 @@ class FamilyProvider : ContentProvider() {
                         { Bundle().apply { putString("problem", it.message) } },
                     )
                     Family.AI_KEY -> Bundle().apply { putString("key", member.aiKey()) }
+                    Family.TASTE -> { val a = member.account(); if (a?.locked == true && a.profile != arg) null else Bundle().apply { putStringArrayList("lines", ArrayList(member.taste().take(Family.MOST_LINES))) } }
+                    Family.BOOK -> arg?.takeIf { it.isNotBlank() && it.length <= 300 }?.let { t -> Bundle().apply { putString("book", member.bookOf(t, extras?.getString(Family.ITEM)?.takeIf { it.length <= 20_000 })) } }
                     else -> null
                 }
             }

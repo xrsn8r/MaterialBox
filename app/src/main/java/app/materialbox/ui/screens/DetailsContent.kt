@@ -71,6 +71,7 @@ internal fun DetailsContent(
     /** Shown when a TV is online: plays this episode there instead. */
     onPlayOnTv: ((EpisodeItem) -> Unit)? = null,
     onSoundtrack: (() -> Unit)? = null,
+    onBook: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var seasonIndex by rememberSaveable(details.item.id) {
@@ -125,6 +126,7 @@ internal fun DetailsContent(
                 onPlayOnTv = onPlayOnTv,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(top = 18.dp),
                 onSoundtrack = onSoundtrack,
+                onBook = onBook,
             )
         }
 

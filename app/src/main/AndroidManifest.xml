@@ -16,7 +16,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- My other app, for changing between them and signing in once. -->
-    <queries><package android:name="app.materialbox.music" /></queries>
+    <queries>
+        <package android:name="app.materialbox.music" />
+        <package android:name="app.materialbox.books" />
+    </queries>
 
     <application
         android:name=".MaterialBoxApp"

@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.5.0: Read the book
+
+- **Read the book:** when a film or show was made from a book, manga or light novel, its page has a button that opens it in MB Books. A series starts with its first book. It needs MB Books 0.15.0 or later on the same phone.
+- **MB Books joins the family:** set up once in any of the three apps and the others offer to continue with your account. Hold your profile picture in Settings to change apps.
+- **Title pages:** Soundtrack is now a button with its name on it, next to Read the book.
+- **Liquid glass:** sheets reach every edge of the screen.
+
 ## 2.4.0: Liquid glass
 
 - **A second app style for phones:** Liquid glass, under Settings → Appearance → App style. Pages are pure black, and the controls above them are clear glass that bends what's behind it. Material stays the usual one, and each device keeps its own choice.

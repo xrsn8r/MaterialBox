@@ -1,7 +1,10 @@
 package app.materialbox.ui.screens
 
+import app.materialbox.ui.components.SmallButton
+import androidx.compose.foundation.layout.Column
 import app.materialbox.common.LocalLiquidGlass
 import app.materialbox.ui.components.backIcon
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Tune
 import app.materialbox.ui.veil
@@ -126,8 +129,10 @@ internal fun DetailsActions(
     modifier: Modifier = Modifier,
     /** Its music in MB Music, when that's on this phone. */
     onSoundtrack: (() -> Unit)? = null,
-) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    /** The book it comes from in MB Books, once that found one. */
+    onBook: (() -> Unit)? = null,
+) = Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (target != null) MainButton(target.label, { onPlay(target.episode) }, Modifier.weight(1f, fill = false), Icons.Rounded.PlayArrow)
         RoundButton(
             if (onWatchlist) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,
@@ -135,7 +140,10 @@ internal fun DetailsActions(
         )
         if (target != null && onChooseStream != null) RoundButton(Icons.Rounded.Tune, "Choose quality", { onChooseStream(target.episode) })
         if (target != null && onPlayOnTv != null) RoundButton(Icons.Rounded.Tv, "Play on TV", { onPlayOnTv(target.episode) })
-        if (onSoundtrack != null) RoundButton(Icons.Rounded.MusicNote, "Soundtrack", onSoundtrack)
+    }
+    if (onSoundtrack != null || onBook != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (onBook != null) SmallButton(Icons.AutoMirrored.Rounded.MenuBook, "Read the book", onBook)
+        if (onSoundtrack != null) SmallButton(Icons.Rounded.MusicNote, "Soundtrack", onSoundtrack)
     }
 }
 
