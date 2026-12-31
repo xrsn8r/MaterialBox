@@ -84,7 +84,7 @@ internal fun GlassPage(content: @Composable () -> Unit) {
                 val title = top.title
                 if (title != null && gone > 0.01f) Text(
                     title, Modifier.graphicsLayer { alpha = gone.coerceIn(0f, 1f); val s = 0.86f + 0.14f * gone; scaleX = s; scaleY = s }.clearGlass().padding(horizontal = 18.dp, vertical = 11.dp).clearAndSetSemantics {},
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             top.action?.let { Box(Modifier.onSizeChanged { s -> top.wide = s.width }) { it() } }
