@@ -1,5 +1,6 @@
 package app.materialbox.ui
 
+import app.materialbox.data.sync.signInWithCode
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
