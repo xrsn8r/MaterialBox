@@ -3,6 +3,11 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.3.2: switching episodes is safe
+
+- **Fixed a crash after switching:** going to another episode or stream could close the app a little later, or leave you without the notification and lock-screen controls.
+- **Tidier players:** the phone and TV players are split into smaller parts, ready for the new app style. They look and work the same.
+
 ## 2.3.1: steadier everywhere
 
 - Fixed: the phone app could close by itself while Home was refreshing.
