@@ -63,7 +63,13 @@ def fresh():
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity", check=True); time.sleep(5)
     tap("Not now", need=False, tries=4)  # The tip about running in the background.
-    tap("Settings"); tap("Addons"); tap("Manifest URL"); adb("shell", "input", "text", "http://10.0.2.2:8899/manifest.json"); time.sleep(1); tap("Add")
+    tap("Settings"); tap("Addons")
+    # What's typed before the keyboard is there gets lost on a slow emulator.
+    for _ in range(4):
+        tap("Manifest URL"); adb("shell", "input", "text", "http://10.0.2.2:8899/manifest.json"); time.sleep(1)
+        if find(r"http://10\.0\.2\.2:8899/manifest\.json", tries=3, need=False): break
+        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * 45)
+    tap("Add")
     find("Messy"); adb("shell", "input", "keyevent", "111"); time.sleep(1)
     messy.calm = False
 
