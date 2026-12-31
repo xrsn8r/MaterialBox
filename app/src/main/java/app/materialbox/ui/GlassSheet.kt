@@ -1,7 +1,6 @@
 package app.materialbox.ui
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.BottomSheetDefaults
 import app.materialbox.common.windowGlass
 import app.materialbox.common.LocalLiquidGlass
 import app.materialbox.common.GlassSheetFrame
@@ -28,8 +27,8 @@ fun GlassSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val still = LocalStill.current
-    if (LocalLiquidGlass.current && still == null) return GlassSheetFrame(onDismissRequest, modifier, sheetState, Color.Transparent, blurs = false, Modifier.windowGlass(BottomSheetDefaults.ExpandedShape, inside = true), content)
+    if (LocalLiquidGlass.current && still == null) return GlassSheetFrame(onDismissRequest, modifier, sheetState, Color.Transparent, blurs = false, { Modifier.windowGlass(it, inside = true) }, content = content)
     val tint = glassTint()
     val behind = if (still != null && !LocalPowerSave.current) Modifier.over(still, tint.copy(alpha = 0.76f), without = tint) else Modifier.background(tint)
-    GlassSheetFrame(onDismissRequest, modifier, sheetState, tint, still == null && Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current, behind, content = content)
+    GlassSheetFrame(onDismissRequest, modifier, sheetState, tint, still == null && Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current, { behind }, content = content)
 }

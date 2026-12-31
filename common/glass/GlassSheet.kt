@@ -1,5 +1,14 @@
 package app.materialbox.common
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -64,7 +73,9 @@ fun GlassSheetFrame(
     sheetState: SheetState = rememberModalBottomSheetState(),
     tint: Color,
     blurs: Boolean,
-    instead: Modifier = Modifier.background(tint),
+    instead: @Composable (Shape) -> Modifier = { Modifier.background(tint) },
+    /** What's in it runs on under the navigation bar, and leaves room for that at its own end. */
+    under: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val backdrop = LocalSheetBackdrop.current?.takeIf { blurs }
@@ -72,11 +83,15 @@ fun GlassSheetFrame(
         backdrop.sheets++
         onDispose { backdrop.sheets-- }
     }
-    val shape = BottomSheetDefaults.ExpandedShape
+    // Its corners become square as it reaches the top, so it fills the screen.
+    val most = with(LocalDensity.current) { 28.dp.toPx() }
+    val corner by remember(sheetState, most) { derivedStateOf { runCatching { sheetState.requireOffset() }.getOrDefault(most).coerceIn(0f, most) } }
+    val shape = RoundedCornerShape(topStart = corner, topEnd = corner, bottomStart = 0f, bottomEnd = 0f)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
+        shape = shape,
         // The glass, handle and insets are drawn below, so the glass reaches every edge.
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -85,14 +100,14 @@ fun GlassSheetFrame(
     ) {
         Box {
             Box(
-                Modifier.matchParentSize().taller()
+                Modifier.matchParentSize().beyond { 1f - corner / most }
                     .then(
                         if (backdrop != null) Modifier.hazeBlur(backdrop.all, HazeMaterials.regular(tint))
-                        else instead,
+                        else instead(shape),
                     )
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape),
             )
-            Column(Modifier.fillMaxWidth().windowInsetsPadding(BottomSheetDefaults.modalWindowInsets)) {
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(BottomSheetDefaults.modalWindowInsets.let { if (under) it.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top) else it })) {
                 BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
                 content()
             }
@@ -100,9 +115,12 @@ fun GlassSheetFrame(
     }
 }
 
-/** Runs on past the bottom edge, which opening sheets lift for a moment as they settle. */
-private fun Modifier.taller() = layout { measurable, constraints ->
-    val extra = 64.dp.roundToPx()
-    val placeable = measurable.measure(constraints.copy(minHeight = constraints.minHeight + extra, maxHeight = constraints.maxHeight + extra))
-    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+/**
+ * Runs on past the bottom edge, which opening sheets lift for a moment as they settle, and a little past the sides, so there's no rim
+ * along them. The one at the top goes as well once the sheet is [up] there.
+ */
+private fun Modifier.beyond(up: () -> Float) = layout { measurable, constraints ->
+    val below = 64.dp.roundToPx(); val rim = 2.dp.roundToPx(); val above = (rim * up()).roundToInt()
+    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth + 2 * rim, constraints.maxHeight + below + above))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-rim, -above) }
 }
