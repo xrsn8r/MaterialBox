@@ -125,6 +125,7 @@ header.top h1 { font-size: 28px; flex: 1; }
   color: #fff; font-size: 26px; font-weight: 700; flex: none;
 }
 .avatar .character { width: 100%; height: 100%; border-radius: inherit; }
+.portrait { position: relative; display: block; overflow: hidden; } .portrait img { position: absolute; max-width: none; }
 .looks { display: flex; gap: 6px; flex-wrap: wrap; }
 .look { padding: 4px; border-radius: 50%; background: none; }
 .look .avatar { width: 52px; height: 52px; font-size: 21px; }

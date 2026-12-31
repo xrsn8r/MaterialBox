@@ -6,14 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -36,13 +30,8 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 
 // The page of a player in the Apple Music style: the cover's own colours, drifting very slowly.
-
-/** What draws the next picture of an endless movement. Compose's own way stands still in tests. */
-internal val LocalFrames = staticCompositionLocalOf<suspend ((Long) -> Unit) -> Unit> { { onFrame -> withInfiniteAnimationFrameNanos(onFrame) } }
 
 /** Behind everything where a cover's colours aren't. */
 internal val CoverNight = Color(0xFF0E0E11)
@@ -69,7 +58,9 @@ private fun DriftingArt(art: ImageBitmap, playing: Boolean, modifier: Modifier) 
         fun picture(turn: Float, side: Float, center: Offset, brush: Brush?) = withTransform({ rotate(turn, center) }) {
             val from = center - Offset(side / 2, side / 2); val box = Size(side, side)
             fun draw() = drawImage(art, dstOffset = IntOffset(from.x.roundToInt(), from.y.roundToInt()), dstSize = IntSize(side.roundToInt(), side.roundToInt()), colorFilter = Vivid)
-            if (brush == null) draw() else drawContext.canvas.run { saveLayer(Rect(from, box), Paint()); draw(); drawRect(brush, from, box, blendMode = BlendMode.DstIn); restore() }
+            // The fade reaches past the picture. Turned, its edge falls between pixels, and would stay as a hairline.
+            val past = Rect(from, box).inflate(2f)
+            if (brush == null) draw() else drawContext.canvas.run { saveLayer(past, Paint()); draw(); drawRect(brush, past.topLeft, past.size, blendMode = BlendMode.DstIn); restore() }
         }
         // Behind it all one that covers the page at any angle.
         picture((t * 480 * DEGREES) % 360f, long * 1.16f, Offset(size.width * (0.5f + 0.05f * sin(t * 1_900)), size.height * (0.5f + 0.04f * cos(t * 1_500))), null)
@@ -79,30 +70,6 @@ private fun DriftingArt(art: ImageBitmap, playing: Boolean, modifier: Modifier) 
             picture((-t * (700 + 260 * i) * DEGREES + 130f * (i + 1)) % 360f, side, center, Brush.radialGradient(0f to Color.Black.copy(alpha = 0.85f), 0.45f to Color.Black.copy(alpha = 0.6f), 1f to Color.Transparent, center = center, radius = side / 2))
         }
     })
-}
-
-/**
- * A clock that gets going and comes to rest slowly, in seconds, and starts over at [wrap]. It stands still in battery
- * saver, and for someone who turned animations off. It ticks about 15 times a second, which is enough for something
- * soft that moves by a pixel or so each time. Read it only while drawing.
- */
-@Composable
-private fun rememberDrift(on: Boolean, wrap: Float): State<Float> {
-    val at = remember { mutableFloatStateOf(0f) }; val speed = remember { mutableFloatStateOf(0f) }
-    val runs = on && !LocalPowerSave.current; val frame = LocalFrames.current
-    LaunchedEffect(runs, wrap) {
-        if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) return@LaunchedEffect
-        var before = 0L
-        while (runs || speed.floatValue > 0f) {
-            frame { t ->
-                val seconds = if (before == 0L) 0f else ((t - before) / 1e9f).coerceAtMost(0.1f); before = t
-                speed.floatValue = if (runs) (speed.floatValue + seconds / 0.9f).coerceAtMost(1f) else (speed.floatValue - seconds / 1.4f).coerceAtLeast(0f)
-                at.floatValue = (at.floatValue + speed.floatValue * seconds) % wrap
-            }
-            delay(55)
-        }
-    }
-    return at
 }
 
 /** How much a picture has to be darkened for white text on it. */

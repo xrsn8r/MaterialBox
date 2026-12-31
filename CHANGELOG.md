@@ -3,6 +3,13 @@
 Each release's notes are also on the [Releases](https://github.com/xrsn8r/MaterialBox/releases) page and in the
 app's "What's new" sheet.
 
+## 2.6.0: Who's watching?
+
+- **New profile pictures:** 12 faces, six from anime and six from shows. Choose one under Settings, or on your server's web page. They bring their own colour, and show on your phone, TV, computer and the web.
+- **The originals stay:** all 14 characters and the first letter are still there, in any colour.
+- **A profile page in glass:** with the Liquid glass style, everyone is a drop of glass over a slow blob of their colour, in pairs. The PIN's keys are glass too.
+- The web pages need server 1.23.0 for the new pictures. Until it's updated they show the first letter instead.
+
 ## 2.5.0: Read the book
 
 - **Read the book:** when a film or show was made from a book, manga or light novel, its page has a button that opens it in MB Books. A series starts with its first book. It needs MB Books 0.15.0 or later on the same phone.

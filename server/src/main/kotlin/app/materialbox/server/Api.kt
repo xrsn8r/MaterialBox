@@ -35,7 +35,7 @@ import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import kotlin.time.Duration.Companion.minutes
 
-const val SERVER_VERSION = "1.22.0"
+const val SERVER_VERSION = "1.23.0"
 
 /** Limits that keep one bad request from filling the disk. */
 object Limits {

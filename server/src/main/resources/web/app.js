@@ -3,7 +3,7 @@
 // Text from the server or addons is only ever set with textContent (never as HTML).
 "use strict";
 
-import { CHARACTERS, character } from "./characters.js";
+import { CHARACTERS, PORTRAITS, character } from "./characters.js";
 import { TOKEN_KEY, Unauthorized, ago, api, confirmDialog, el, hex, icon, toast } from "./lib.js";
 import { owner, securityCard, signInForms, setUpNotice } from "./security.js";
 
@@ -141,10 +141,10 @@ async function addProfile() {
 function profileCard(p) {
   const name = el("input", { id: "profile-name", value: p.name, maxlength: "40", "aria-label": "Profile name" });
   let color = Number(p.color);
-  let look = CHARACTERS.some((c) => c.id === p.avatar) ? p.avatar : "";
+  let look = [...PORTRAITS, ...CHARACTERS].some((c) => c.id === p.avatar) ? p.avatar : "";
   const looks = el("div", { class: "looks", role: "radiogroup", "aria-label": "Picture" });
-  const drawLooks = () => looks.replaceChildren(...[{ id: "", name: "First letter" }, ...CHARACTERS].map((c) => el("button", {
-    class: "look", role: "radio", "aria-checked": String(c.id === look), "aria-label": c.name, title: c.name,
+  const drawLooks = () => looks.replaceChildren(...[...PORTRAITS, { id: "", name: "First letter" }, ...CHARACTERS].map((c) => el("button", {
+    class: "look", role: "radio", "aria-checked": String(c.id === look), "aria-label": c.from ? `${c.name}, ${c.from}` : c.name, title: c.from ? `${c.name}, ${c.from}` : c.name,
     onclick: () => { look = c.id; drawLooks(); looks.querySelector('[aria-checked="true"]').focus(); },
   }, avatar({ name: name.value || p.name, color, avatar: c.id }))));
   drawLooks();

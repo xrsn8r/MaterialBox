@@ -12,6 +12,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,7 +62,7 @@ import androidx.compose.ui.unit.sp
 val PROFILE_COLORS = listOf(0xFF6B45E0, 0xFF0B8A6B, 0xFFC2410C, 0xFF2563EB, 0xFFBE185D, 0xFF7C6F00)
 
 /**
- * A profile's picture: a circle in its colour with its character, or the first letter of its name.
+ * A profile's picture: a circle with a face from a show, or in its colour with its character or the first letter of its name.
  * [outline] (0 to 1) is how clearly the thin ring around it shows; it's drawn just outside [size].
  */
 @Composable
@@ -60,7 +70,10 @@ fun ProfilePicture(
     name: String, color: Long, avatar: String?, size: Dp,
     modifier: Modifier = Modifier, outline: () -> Float = { 0f }, busy: Boolean = false,
 ) {
-    val base = Color(color)
+    val portrait = ProfilePortraits.byId(avatar)
+    val base = Color(profileLight(color, avatar))
+    // Offline, before it was ever shown.
+    var missing by remember(portrait) { mutableStateOf(false) }
     Box(
         modifier.size(size)
             .drawBehind {
@@ -74,6 +87,15 @@ fun ProfilePicture(
     ) {
         val character = ProfileCharacters.byId(avatar)
         when {
+            portrait != null && !missing -> {
+                // The whole picture, so large and so far to a side that the face fills the circle.
+                val wide = size / (2 * portrait.r); val tall = wide / portrait.aspect
+                AsyncImage(
+                    portrait.url, null, Modifier.requiredSize(wide, tall).offset(wide * (0.5f - portrait.x), tall * (0.5f - portrait.y)),
+                    contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.High, onError = { missing = true },
+                )
+                if (busy) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), Alignment.Center) { CircularProgressIndicator(color = Color.White, modifier = Modifier.size(size * 0.4f)) }
+            }
             busy -> CircularProgressIndicator(color = Color.White, modifier = Modifier.size(size * 0.4f))
             character != null -> CharacterArt(character, base, Modifier.fillMaxSize())
             else -> Text(name.trim().take(1).uppercase(), color = Color.White, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold)
@@ -102,7 +124,7 @@ private const val BOX = 113.6f
 private const val LEFT = -6.8f
 private const val TOP = -14.2f
 
-/** Every character, the name's first letter, and the colours. */
+/** Faces from anime and shows, then the original characters and the name's first letter, which come in any of the colours. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileLookPicker(
@@ -110,18 +132,33 @@ fun ProfileLookPicker(
     onAvatar: (String?) -> Unit, onColor: (Long) -> Unit, modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        val chosen = ProfileCharacters.byId(avatar)
-        FlowRow(Modifier.fillMaxWidth().selectableGroup(), Arrangement.SpaceBetween, Arrangement.spacedBy(6.dp), maxItemsInEachRow = 5) {
-            for (c in listOf(null) + ProfileCharacters.all) Choice(chosen == c, c?.name ?: "First letter", { onAvatar(c?.id) }) {
+        val portrait = ProfilePortraits.byId(avatar); val chosen = ProfileCharacters.byId(avatar)
+        for ((title, some) in ProfilePortraits.all.groupBy { it.anime }.map { (anime, some) -> (if (anime) "Anime" else "Shows") to some }) Looks(title, portrait?.takeIf { it in some }?.let { if (it.name == it.from) it.name else "${it.name}, ${it.from}" }) {
+            for (p in some) Choice(portrait == p, "${p.name}, ${p.from}", { onAvatar(p.id) }) { ProfilePicture(name, color, p.id, 48.dp, Modifier.clearAndSetSemantics {}) }
+        }
+        Text("Pictures from AniList, TVmaze and Metahub", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Looks("Originals", null) {
+            for (c in listOf(null) + ProfileCharacters.all) Choice(portrait == null && chosen == c, c?.name ?: "First letter", { onAvatar(c?.id) }) {
                 ProfilePicture(name.ifBlank { "A" }, color, c?.id, 48.dp, Modifier.clearAndSetSemantics {})
             }
         }
-        FlowRow(Modifier.fillMaxWidth().selectableGroup(), Arrangement.SpaceBetween) {
+        // Portraits bring their own.
+        if (portrait == null) FlowRow(Modifier.fillMaxWidth().selectableGroup(), Arrangement.SpaceBetween) {
             PROFILE_COLORS.forEachIndexed { i, c ->
                 Choice(c == color, "Colour ${i + 1}", { onColor(c) }) { Box(Modifier.size(36.dp).background(Color(c), CircleShape)) }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Looks(title: String, chosen: String?, pictures: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        if (chosen != null) Text(chosen, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    FlowRow(Modifier.fillMaxWidth().selectableGroup(), Arrangement.SpaceBetween, Arrangement.spacedBy(6.dp), maxItemsInEachRow = if (title == "Originals") 5 else 6) { pictures() }
 }
 
 @Composable

@@ -464,14 +464,24 @@ class DesktopTest {
             assertEquals(a.shapes.map { Triple(it.tone.toString(), it.path, it.width) }, w["shapes"]!!.jsonArray.map { s -> s.jsonArray.let { Triple(it[0].jsonPrimitive.content, it[1].jsonPrimitive.content, it[2].jsonPrimitive.content.toFloat()) } }, a.id)
         }
         // The server only keeps short plain names.
-        assertTrue(apps.all { it.id.matches(Regex("[a-z]{1,20}")) } && apps.map { it.id }.toSet().size == apps.size)
+        val faces = app.materialbox.common.ProfilePortraits.all; val ids = apps.map { it.id } + faces.map { it.id }
+        assertTrue(ids.all { it.matches(Regex("[a-z]{1,20}")) } && ids.toSet().size == ids.size)
+        val webFaces = Json.parseToJsonElement("[" + js.substringAfter("PORTRAITS = [").substringBefore("\n];") + "]").jsonArray.map { it.jsonObject }
+        assertEquals(faces.size, webFaces.size)
+        faces.zip(webFaces).forEach { (a, w) ->
+            fun text(k: String) = w[k]!!.jsonPrimitive.content
+            assertEquals(listOf(a.id, a.name, a.from, a.url, "#%06x".format(a.color and 0xFFFFFF), a.anime.toString()), listOf("id", "name", "from", "url", "color", "anime").map(::text))
+            assertEquals(listOf(a.aspect, a.x, a.y, a.r), listOf("aspect", "x", "y", "r").map { text(it).toFloat() }, a.id)
+            // The circle stays inside of the picture.
+            assertTrue(a.x - a.r > -0.001f && a.x + a.r < 1.001f && a.y - a.r * a.aspect > -0.001f && a.y + a.r * a.aspect < 1.001f, a.id)
+        }
         val colors = java.io.File("../server/src/main/resources/web/app.js").readText().substringAfter("const COLORS = [").substringBefore("]").split(",").map { it.trim().removePrefix("0x").toLong(16) }
         assertEquals(app.materialbox.common.PROFILE_COLORS, colors)
     }
 
     /** The characters to choose from. */
     @Test fun profileLooksDraw() {
-        val scene = androidx.compose.ui.ImageComposeScene(460, 560) {
+        val scene = androidx.compose.ui.ImageComposeScene(460, 760) {
             app.materialbox.desktop.ui.MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
                 androidx.compose.material3.Surface {
                     app.materialbox.common.ProfileLookPicker("Alex", 0xFF2563EB, "ninja", {}, {}, androidx.compose.ui.Modifier.padding(30.dp))
@@ -481,7 +491,7 @@ class DesktopTest {
         val image = scene.render(1_000_000_000L); scene.close()
         System.getenv("MB_SHOTS")?.let { d -> java.io.File(d, "desk-looks.png").writeBytes(image.encodeToData()!!.bytes) }
         val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
-        val white = (0 until 460 step 4).sumOf { x -> (0 until 400 step 4).count { y -> bitmap.getColor(x, y) == 0xFFFFFFFF.toInt() } }
+        val white = (0 until 460 step 4).sumOf { x -> (0 until 760 step 4).count { y -> bitmap.getColor(x, y) == 0xFFFFFFFF.toInt() } }
         assertTrue(white > 200, "expected the characters' white bodies, found $white")
     }
 

@@ -1,5 +1,12 @@
 package app.materialbox.ui
 
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import app.materialbox.common.pureBlack
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.foundation.layout.padding
@@ -70,6 +77,84 @@ class ProfilePickerTest {
         compose.onNodeWithText("Save").performClick()
         assertEquals(listOf(Triple("Alex", 0xFF2563EB, "fox"), Triple("Alex", 0xFF2563EB, null)), saved)
     }
+
+    /** A face from a show brings its own colour, so there are none to choose. The original pictures stay. */
+    @Test fun aProfileGetsAFaceFromAShow() {
+        val saved = mutableListOf<String?>()
+        compose.setContent {
+            MaterialBoxTheme(ThemeMode.DARK, glass = true) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.layout.Column(Modifier.safeDrawingPadding().padding(24.dp)) {
+                        app.materialbox.ui.screens.ProfileEditor(SyncProfile("a", "Alex", 0xFF6B45E0, avatar = "fox"), busy = false, error = null) { _, _, a -> saved += a }
+                    }
+                }
+            }
+        }
+        for (p in app.materialbox.common.ProfilePortraits.all) compose.onNodeWithContentDescription("${p.name}, ${p.from}").assertExists()
+        for (c in app.materialbox.common.ProfileCharacters.all) compose.onNodeWithContentDescription(c.name).assertExists()
+        compose.onNodeWithContentDescription("Colour 4").assertExists()
+        compose.onNodeWithContentDescription("Rem, Re:Zero").performClick()
+        compose.onNodeWithContentDescription("Colour 4").assertDoesNotExist()
+        faces(); shot("profile-editor-glass")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithContentDescription("Fox").performClick()
+        compose.onNodeWithContentDescription("Colour 4").assertExists()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(listOf("rem", "fox"), saved)
+    }
+
+    /** Waits for pictures from MB_FACES, for looking at the design. */
+    private fun faces() { repeat(25) { Thread.sleep(20); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); compose.waitForIdle() } }
+
+    @org.junit.Before fun pictures() {
+        val dir = System.getenv("MB_FACES")
+        coil3.SingletonImageLoader.setUnsafe(coil3.ImageLoader.Builder(androidx.test.core.app.ApplicationProvider.getApplicationContext()).components {
+            add(coil3.intercept.Interceptor { chain ->
+                val url = chain.request.data.toString(); val id = app.materialbox.common.ProfilePortraits.all.firstOrNull { it.url == url }?.id
+                val file = File(dir ?: "none", "$id.jpg")
+                if (file.exists()) chain.withRequest(chain.request.newBuilder().data(file).build()).proceed() else coil3.request.ErrorResult(null, chain.request, java.io.IOException("offline"))
+            })
+        }.build())
+    }
+
+    @org.junit.After fun usualPictures() = coil3.SingletonImageLoader.reset()
+
+    private val everyone = listOf(
+        SyncProfile("a", "Alex", 0xFF0B8A6B, avatar = "frieren"), SyncProfile("b", "Robin", 0xFFC2410C, locked = true, avatar = "walter"),
+        SyncProfile("c", "Sam", 0xFF2563EB, avatar = "ai"), SyncProfile("d", "Kids", 0xFFC2410C, avatar = "fox"),
+        SyncProfile("e", "Grandma", 0xFFBE185D), SyncProfile("f", "Guest", 0xFF7C6F00, avatar = "steve"),
+    )
+
+    private fun pairs(n: Int, name: String) {
+        var people by mutableStateOf(everyone.take(n)); val picked = mutableListOf<String>()
+        compose.setContent { MaterialBoxTheme(ThemeMode.DARK, glass = true) { CompositionLocalProvider(LocalContentColor provides Color.White) { GlassProfiles(people, null) { picked += it.id } } } }
+        faces(); shot(name)
+        compose.onNodeWithContentDescription("Robin, locked").performClick()
+        compose.onNodeWithContentDescription("Alex").performClick()
+        // The last of many is reached by scrolling.
+        val last = everyone[n - 1]; compose.onNodeWithContentDescription(last.name + if (last.locked) ", locked" else "").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(listOf("b", "a", last.id), picked)
+    }
+    @Test fun glassPairs() = pairs(4, "glass-pairs")
+    @Test fun glassForTwo() = pairs(2, "glass-pairs-2")
+    @Test fun glassForMany() = pairs(6, "glass-pairs-6")
+    @Test @Config(sdk = [36], qualifiers = "w360dp-h640dp-xhdpi") fun glassOnASmallPhone() = pairs(5, "glass-pairs-small")
+    @Test @Config(sdk = [36], qualifiers = "w914dp-h411dp-land-xhdpi") fun glassOnItsSide() = pairs(4, "glass-pairs-land")
+
+    private fun glassPin(name: String) {
+        val tried = mutableListOf<String>()
+        compose.setContent { MaterialBoxTheme(ThemeMode.DARK, glass = true) { CompositionLocalProvider(LocalContentColor provides Color.White) {
+            PinEntry(everyone[1], isCurrent = false, check = { tried += it; PinResult.WRONG }, onUnlocked = {}, onCancel = {})
+        } } }
+        for (d in "12") compose.onNodeWithText(d.toString()).performClick()
+        faces(); compose.onNodeWithContentDescription("2 of 4 digits entered").assertExists(); shot(name)
+        for (k in listOf("1", "0", "Choose another profile", "Robin")) compose.onNodeWithText(k).assertIsDisplayed()
+        for (d in "34") compose.onNodeWithText(d.toString()).performClick()
+        compose.waitForIdle(); assertEquals(listOf("1234"), tried); compose.onNodeWithText("Wrong PIN").assertExists()
+    }
+    @Test fun glassPinPage() = glassPin("glass-pin")
+    @Test @Config(sdk = [36], qualifiers = "w360dp-h640dp-xhdpi") fun glassPinOnASmallPhone() = glassPin("glass-pin-small")
+    @Test @Config(sdk = [36], qualifiers = "w914dp-h411dp-land-xhdpi") fun glassPinOnItsSide() = glassPin("glass-pin-land")
 
     @Test fun lockedProfilesShowALock() {
         var picked: SyncProfile? = null

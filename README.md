@@ -98,6 +98,11 @@ the minified app on an emulator and taps at random, with a made-up addon that mi
 releases, [common/README.md](common/README.md) for the code MB Music and MB Tube use too, [desktop/README.md](desktop/README.md) for the Windows app and [server/README.md](server/README.md) for the
 sync server. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
+## Pictures
+
+The faces to choose from for a profile aren't part of this repository. The apps load them from [AniList](https://anilist.co),
+[TVmaze](https://www.tvmaze.com) (CC BY-SA) and Metahub, and they belong to the makers of those shows.
+
 ## Versions
 
 From 1.0.0 on, version numbers follow the usual pattern: bug fixes bump the last number (1.0.1), new features the

@@ -3,6 +3,7 @@ package app.materialbox.desktop.ui
 import app.materialbox.common.ProfilePicture
 import app.materialbox.common.ProfileLookPicker
 import app.materialbox.common.ProfileHaze
+import app.materialbox.common.profileLight
 import app.materialbox.common.pureBlack
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.verticalScroll
@@ -90,7 +91,7 @@ fun ProfilePicker(profiles: List<SyncProfile>, current: String?, onDone: () -> U
     MaterialBoxTheme(ThemeMode.DARK, pureBlack = true) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {
-                ProfileHaze((locked?.let(::listOf) ?: profiles).map { Color(it.color) })
+                ProfileHaze((locked?.let(::listOf) ?: profiles).map { Color(profileLight(it.color, it.avatar)) })
                 AnimatedContent(locked, Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { l ->
                     Box(Modifier.fillMaxSize(), Alignment.Center) {
                         if (l != null) PinPage(l, isCurrent = l.id == current, check = { sync.checkPin(l.id, it) }, onCancel = { locked = null }) { choose(l) }

@@ -1,6 +1,8 @@
 package app.materialbox.ui
 
 import app.materialbox.common.ProfilePicture
+import app.materialbox.common.LocalLiquidGlass
+import app.materialbox.common.profileLight
 import app.materialbox.common.ProfileHaze
 import app.materialbox.common.pureBlack
 import kotlin.math.roundToInt
@@ -174,10 +176,11 @@ fun ProfilePickerAtLaunch() {
             val pinProfile = profiles.firstOrNull { it.id == pinFor }
             // Everyone's colours together, until one of them is picked.
             val chosen = pinProfile ?: profiles.firstOrNull { it.id == switching }
-            ProfileBackground(chosen?.let(::listOf) ?: profiles)
+            val glass = LocalLiquidGlass.current && !LocalAppContainer.current.isTv
+            if (glass) Box(Modifier.fillMaxSize().background(Color.Black)) else ProfileBackground(chosen?.let(::listOf) ?: profiles)
             val biometricOn by LocalAppContainer.current.settings.biometricUnlock.collectAsStateWithLifecycle(initialValue = false)
             val screen = LocalConfiguration.current
-            if (!LocalAppContainer.current.isTv && screen.screenHeightDp > screen.screenWidthDp) ProfilePager(
+            if (!glass && !LocalAppContainer.current.isTv && screen.screenHeightDp > screen.screenWidthDp) ProfilePager(
                 profiles, state.profileId, switching, biometricOn, check = { p, pin -> sync.checkPin(p.id, pin) }, onOpen = ::open,
             ) else AnimatedContent(
                 pinProfile,
@@ -186,9 +189,8 @@ fun ProfilePickerAtLaunch() {
                 modifier = Modifier.fillMaxSize(),
             ) { target ->
                 if (target == null) {
-                    ProfileGrid(profiles, state.profileId, switching) { p ->
-                        if (p.locked) pinFor = p.id else open(p)
-                    }
+                    val pick = { p: SyncProfile -> if (p.locked) pinFor = p.id else open(p) }
+                    if (glass) GlassProfiles(profiles, switching, pick) else ProfileGrid(profiles, state.profileId, switching, pick)
                 } else {
                     PinEntry(
                         profile = target,
@@ -367,7 +369,7 @@ internal fun ProfileAvatar(p: SyncProfile, size: Dp, outline: () -> Float = { 0f
 @Composable
 internal fun ProfileBackground(profiles: List<SyncProfile>) {
     val grain = remember { grainBrush() }
-    ProfileHaze(profiles.map { Color(it.color) }, Modifier.drawWithContent {
+    ProfileHaze(profiles.map { Color(profileLight(it.color, it.avatar)) }, Modifier.drawWithContent {
         drawContent()
         drawRect(grain, alpha = 0.06f, blendMode = BlendMode.Overlay)
     })

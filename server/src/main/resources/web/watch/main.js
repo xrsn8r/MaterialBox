@@ -1,5 +1,5 @@
 import { api, accept, library, lastProfile, local, signOut, signedIn, SignedOut } from './store.js';
-import { character } from '../characters.js';
+import { character, light } from '../characters.js';
 import * as passkeys from '../passkeys.js';
 import * as addons from './addons.js';
 import * as filters from './filters.js';
@@ -55,7 +55,7 @@ function drawNav(current) {
     ...TABS.map(([to, label, ic]) => el('a', { href: '#' + to, 'aria-current': current === to ? 'page' : null }, icon(ic), el('span', { text: label }))),
     el('a', { class: 'me', href: '#settings', 'aria-current': current === 'settings' ? 'page' : null, 'aria-label': `Settings, ${profile.name}` }, person(profile), el('span', { text: 'Settings' })));
 }
-const person = (p) => el('span', { class: 'person', '--person': argb(p.color) }, character(p.avatar, p.color) || (p.name.trim()[0] || '?').toUpperCase());
+const person = (p) => el('span', { class: 'person', '--person': light(p) }, character(p.avatar, p.color) || (p.name.trim()[0] || '?').toUpperCase());
 
 /** A quiet list: what there is, and how it's set. */
 function settingsPage() {
@@ -168,7 +168,7 @@ async function whoIsWatching(live) {
 const haze = (who, cls, ...content) => page.replaceChildren(el('section', { class: 'gate who ' + cls },
   el('div', { class: 'haze', 'aria-hidden': 'true' }, [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
     const a = ((i + .5) / 8) * 2 * Math.PI + Math.PI * .6;
-    return el('i', { '--person': argb(who[Math.floor((i * who.length) / 8)].color), '--x': 50 + 55 * Math.cos(a) + '%', '--y': 45 + 45 * Math.sin(a) + '%' });
+    return el('i', { '--person': light(who[Math.floor((i * who.length) / 8)]), '--x': 50 + 55 * Math.cos(a) + '%', '--y': 45 + 45 * Math.sin(a) + '%' });
   })), content));
 
 function people(current) {

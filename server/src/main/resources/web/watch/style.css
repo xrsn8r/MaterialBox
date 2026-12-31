@@ -60,6 +60,7 @@ nav a { display: grid; place-items: center; width: 60px; height: 50px; border-ra
 nav a[aria-current] { background: var(--veil); color: var(--text); }
 nav span:not(.person) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .person .character { width: 100%; height: 100%; border-radius: 50%; }
+.portrait { position: relative; display: block; overflow: hidden; } .portrait img { position: absolute; max-width: none; }
 .person { overflow: hidden; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--person); color: #fff; font: 700 15px 'MB Round', sans-serif; }
 nav a[aria-current] .person { outline: 2px solid var(--text); outline-offset: 2px; }
 @media (min-width: 800px) {

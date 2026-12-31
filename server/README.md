@@ -158,7 +158,8 @@ cd ~/materialbox/server && docker compose rm -sf solver && docker compose up -d
 
 Open `https://<your domain>` in any browser and sign in. For each profile:
 
-- **Profile & addons:** rename it, choose its character and colour, or delete it; add and remove its addons, or copy addons
+- **Profile & addons:** rename it, choose its picture (a face from a show, or one of the original characters in any
+  colour), or delete it; add and remove its addons, or copy addons
   from another profile.
 - **Library:** see Continue watching, the watchlist and watch history, and remove anything.
 - **Settings:** theme, pure black, trailer previews, autoplay, skipping, and which

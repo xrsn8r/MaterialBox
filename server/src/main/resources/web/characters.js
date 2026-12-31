@@ -18,14 +18,51 @@ export const CHARACTERS = [
   {"id":"ninja","name":"Ninja","shapes":[["l","M14 104C14 88 30 82 50 82C70 82 86 88 86 104Z",0],["t","M74 44Q88 36 94 42Q88 48 78 49Z",0],["t","M76 48Q90 52 92 62Q82 60 74 53Z",0],["d","M18 55A32 30 0 1 0 82 55A32 30 0 1 0 18 55Z",0],["l","M21 49Q50 42 79 49Q82 56 79 63Q50 69 21 63Q18 56 21 49Z",0],["t","M21.5 42Q50 33 78.5 42L80 49Q50 41 20 49Z",0],["d","M32.6 56A4.4 5.1 0 1 0 41.4 56A4.4 5.1 0 1 0 32.6 56Z",0],["d","M58.6 56A4.4 5.1 0 1 0 67.4 56A4.4 5.1 0 1 0 58.6 56Z",0],["d","M31 50L41 52.5",2.8],["d","M69 50L59 52.5",2.8]]}
 ];
 
+// Faces from anime and shows, the same as the apps' (common/ui/ProfilePortraits.kt). The face is a circle around x, y, in
+// parts of the picture's width and height, with a radius of r in parts of its width.
+export const PORTRAITS = [
+  {"id": "roxy", "name": "Roxy", "from": "Mushoku Tensei", "url": "https://s4.anilist.co/file/anilistcdn/character/large/b88350-QU1iwgZ887U8.png", "aspect": 0.6667, "x": 0.5, "y": 0.4, "r": 0.5, "color": "#4468e8", "anime": true},
+  {"id": "rem", "name": "Rem", "from": "Re:Zero", "url": "https://s4.anilist.co/file/anilistcdn/character/large/b88575-Ayu8UPDA8NS6.png", "aspect": 0.6667, "x": 0.5, "y": 0.355, "r": 0.5, "color": "#3fa4ea", "anime": true},
+  {"id": "eren", "name": "Eren", "from": "Attack on Titan", "url": "https://s4.anilist.co/file/anilistcdn/character/large/b40882-dsj7IP943WFF.jpg", "aspect": 0.6667, "x": 0.5, "y": 0.44, "r": 0.5, "color": "#2e9a63", "anime": true},
+  {"id": "frieren", "name": "Frieren", "from": "Frieren", "url": "https://s4.anilist.co/file/anilistcdn/character/large/b176754-PCnpqIOkjhFk.png", "aspect": 0.6667, "x": 0.5, "y": 0.36, "r": 0.5, "color": "#e0a63c", "anime": true},
+  {"id": "maomao", "name": "Maomao", "from": "The Apothecary Diaries", "url": "https://s4.anilist.co/file/anilistcdn/character/large/b126824-MqsCncTO1qpv.png", "aspect": 0.6667, "x": 0.5, "y": 0.36, "r": 0.5, "color": "#17a79a", "anime": true},
+  {"id": "ai", "name": "Ai", "from": "Oshi no Ko", "url": "https://s4.anilist.co/file/anilistcdn/character/large/b172759-cccVhJ2fQA92.png", "aspect": 0.6667, "x": 0.5, "y": 0.42, "r": 0.5, "color": "#d93ba6", "anime": true},
+  {"id": "walter", "name": "Walter White", "from": "Breaking Bad", "url": "https://static.tvmaze.com/uploads/images/original_untouched/0/2404.jpg", "aspect": 0.6667, "x": 0.5, "y": 0.415, "r": 0.4, "color": "#6c9e2f", "anime": false},
+  {"id": "steve", "name": "Steve", "from": "Stranger Things", "url": "https://static.tvmaze.com/uploads/images/original_untouched/602/1506068.jpg", "aspect": 0.7141, "x": 0.47, "y": 0.36, "r": 0.42, "color": "#db3a2c", "anime": false},
+  {"id": "joel", "name": "Joel", "from": "The Last of Us", "url": "https://images.metahub.space/background/medium/tt3581920/img", "aspect": 1.7778, "x": 0.19, "y": 0.28, "r": 0.125, "color": "#b0752f", "anime": false},
+  {"id": "mark", "name": "Mark", "from": "Severance", "url": "https://static.tvmaze.com/uploads/images/original_untouched/407/1018894.jpg", "aspect": 0.8529, "x": 0.5, "y": 0.43, "r": 0.42, "color": "#2f8fa8", "anime": false},
+  {"id": "daenerys", "name": "Daenerys", "from": "Game of Thrones", "url": "https://static.tvmaze.com/uploads/images/original_untouched/567/1418483.jpg", "aspect": 0.7143, "x": 0.54, "y": 0.34, "r": 0.4, "color": "#8c78d0", "anime": false},
+  {"id": "wednesday", "name": "Wednesday", "from": "Wednesday", "url": "https://static.tvmaze.com/uploads/images/original_untouched/432/1082139.jpg", "aspect": 0.6665, "x": 0.5, "y": 0.225, "r": 0.235, "color": "#6a3cc8", "anime": false}
+];
+
+/** The colour that stands for a profile. */
+export const light = (p) => PORTRAITS.find((x) => x.id === p.avatar)?.color ?? '#' + (Number(p.color) % 0x1000000).toString(16).padStart(6, '0');
+
+function portrait(p) {
+  const box = document.createElement('span');
+  box.className = 'character portrait';
+  box.style.background = p.color;
+  const img = document.createElement('img');
+  const wide = 50 / p.r;
+  Object.assign(img.style, { width: `${wide}%`, height: `${wide / p.aspect}%`, left: `${50 - p.x * wide}%`, top: `${50 - (p.y * wide) / p.aspect}%` });
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  img.onerror = () => img.remove();
+  img.src = p.url;
+  box.append(img);
+  return box;
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 const mix = (color, to, part) => '#' + [65536, 256, 1].map((unit) => {
   const c = Math.floor(Number(color) / unit) % 256;
   return Math.round(c + (to - c) * part).toString(16).padStart(2, '0');
 }).join('');
 
-/** A character as an SVG, or null for none or one this version doesn't know. */
+/** A portrait, or a character as an SVG. Null for none or one this version doesn't know. */
 export function character(id, color) {
+  const face = PORTRAITS.find((p) => p.id === id);
+  if (face) return portrait(face);
   const found = CHARACTERS.find((c) => c.id === id);
   if (!found) return null;
   const fills = { l: '#ffffff', d: mix(color, 0, 0.72), t: mix(color, 255, 0.55) };

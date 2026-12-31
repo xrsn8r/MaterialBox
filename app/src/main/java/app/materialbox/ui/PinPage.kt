@@ -2,6 +2,8 @@
 
 package app.materialbox.ui
 
+import app.materialbox.common.LocalLiquidGlass
+import app.materialbox.common.clearGlass
 import kotlinx.coroutines.CoroutineScope
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -163,6 +165,7 @@ internal fun PinEntry(
     /** Offer fingerprint unlock (the device-only setting is on). */
     biometric: Boolean = false,
 ) {
+    val glass = LocalLiquidGlass.current
     val pad = rememberPinPad(profile, isCurrent, check, onUnlocked)
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -178,7 +181,7 @@ internal fun PinEntry(
         screen.screenHeightDp < 760 -> 66.dp
         else -> 76.dp
     }
-    Box(
+    val page = @Composable { Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
             // Number buttons on a TV remote type straight into the PIN.
             val digit = (ev.key.nativeKeyCode - KeyEvent.KEYCODE_0).takeIf { it in 0..9 }
@@ -187,7 +190,8 @@ internal fun PinEntry(
         contentAlignment = Alignment.Center,
     ) {
         val header = @Composable {
-            ProfileAvatar(profile, if (keySize < 76.dp) 64.dp else 80.dp, outline = { 0.22f })
+            if (glass) GlassDrop(profile, if (screen.screenHeightDp < 480) 92.dp else if (keySize < 76.dp) 108.dp else 132.dp)
+            else ProfileAvatar(profile, if (keySize < 76.dp) 64.dp else 80.dp, outline = { 0.22f })
             Spacer(Modifier.height(16.dp))
             Text(profile.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(28.dp))
@@ -205,7 +209,7 @@ internal fun PinEntry(
                 onFingerprint = if (useBiometric) ({ pad.askBiometric(context) }) else null,
             )
         }
-        val other = @Composable { TextButton(onClick = onCancel) { Text("Choose another profile", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+        val other = @Composable { TextButton(onClick = onCancel) { Text("Choose another profile", color = if (glass) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant) } }
 
         if (wide) Row(
             Modifier.safeDrawingPadding().padding(horizontal = 24.dp),
@@ -224,7 +228,8 @@ internal fun PinEntry(
             other()
             Spacer(Modifier.height(8.dp))
         }
-    }
+    } }
+    if (glass) GlassPinBackdrop(profile, page) else page()
 }
 
 @Composable
@@ -261,7 +266,7 @@ internal fun Keypad(keySize: DpSize, shape: Shape, canDelete: Boolean, onDigit: 
     }
 }
 
-/** A faint disc in the haze that brightens when it's tapped. [plain]: only the icon, until then. */
+/** A faint disc in the haze, or a drop of glass, that brightens when it's tapped. [plain]: only the icon, until then. */
 @Composable
 private fun PinKey(size: DpSize, shape: Shape, modifier: Modifier = Modifier, plain: Boolean = false, onClick: () -> Unit, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
@@ -270,9 +275,10 @@ private fun PinKey(size: DpSize, shape: Shape, modifier: Modifier = Modifier, pl
     // A quick tap still gets its full flash.
     val flash = remember { Animatable(0f) }
     val on = MaterialTheme.colorScheme.onSurface
-    val rest = if (plain) 0f else 0.07f
+    val glass = LocalLiquidGlass.current && !plain
+    val rest = if (plain || glass) 0f else 0.07f
     Box(
-        modifier.size(size).clip(shape)
+        modifier.size(size).then(if (glass) Modifier.clearGlass(shape) else Modifier).clip(shape)
             .drawBehind { drawRect(on.copy(alpha = rest + 0.22f * flash.value)) }
             // The remote's focus on TVs.
             .then(if (focused) Modifier.border(3.dp, on, shape) else Modifier)

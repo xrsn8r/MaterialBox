@@ -8,8 +8,8 @@ compile these folders into themselves, so a fix here reaches all of them. Everyt
 | `core` | small helpers | Kotlin |
 | `sync` | end-to-end encrypted syncing through the sync server (MB Music, MB Tube) | OkHttp, kotlinx.serialization |
 | `updates` | finding and checking releases on GitHub (MB Music, MB Tube) | the same |
-| `ui` | colours, corners, profile pictures, dragging rows to another place | Compose |
-| `glass` | glass sheets and the tab bar's pill | Compose, Material 3 Expressive, Haze |
+| `ui` | colours, corners, profile pictures, dragging rows to another place | Compose, Coil |
+| `glass` | glass sheets, the tab bar's pill, and a slow clock for colours that drift | Compose, Material 3 Expressive, Haze |
 | `liquid` | the Liquid glass style: lenses, the bottom bar, tabs, sliders and page tops | Android, Compose, Material 3, Backdrop, `android` |
 | `cover` | the page of a player in the Apple Music style: a cover's drifting colours, its bar and the phone's volume | Android, Compose, Material 3, `android` |
 | `android` | Battery Saver | Android |
