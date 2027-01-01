@@ -25,7 +25,7 @@ jobs:
       - name: Install Android SDK platform 37.2
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
 
       # The minified release (debug-signed here) catches R8 problems that unit tests can't see.
       - name: Unit tests, debug and release APKs
@@ -50,7 +50,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Sync server tests
         run: ./gradlew -p server test installDist
@@ -91,7 +91,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Windows app tests and build
         shell: bash
